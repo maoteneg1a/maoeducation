@@ -222,6 +222,30 @@ describe('ámbito, matrícula y aislamiento de Preparatoria',()=>{
   expect(db.preparatoryProgram.update).not.toHaveBeenCalled()
   expect(db.preparatoryValue.upsert).not.toHaveBeenCalled()
  })
+ it('muestra el Proyecto evaluado una sola vez y conserva las competencias históricas', async () => {
+  db.preparatoryProgram.findFirst.mockResolvedValue({
+   ...program(), selections: { p1: ['PROYECTO'], p2: [], p3: [] },
+  })
+  db.preparatoryValue.findMany.mockResolvedValue([
+   { itemKey: 'PROYECTO', periodId: 'p1', code: 'A+', notes: 'Observación del proyecto' },
+   { itemKey: item.competencyCode, periodId: 'p1', code: 'B+', notes: '' },
+  ])
+
+  const report = await preparatoryReport('school', 'parallel', 'year', 'student')
+  const projectRows = report?.rows.filter(row => row.key === 'PROYECTO')
+  expect(projectRows).toHaveLength(1)
+  expect(projectRows?.[0]).toMatchObject({
+   ambit: 'project', historicalCompetency: false,
+   periods: {
+    p1: { selected: true, code: 'A+', notes: 'Observación del proyecto' },
+    p2: { selected: false, code: null, notes: '' },
+    p3: { selected: false, code: null, notes: '' },
+   },
+  })
+  expect(report?.rows.find(row => row.key === item.competencyCode)).toMatchObject({
+   historicalCompetency: true, periods: { p1: { code: 'B+' } },
+  })
+ })
  it('impide redefinir catálogo o escala cuando ya hay valoraciones',async()=>{
   db.preparatoryValue.count.mockResolvedValue(1)
   await expect(configureProgram({...teacher,roles:['admin']},'parallel',{expectedRevision:3,enabled:true,reviewed:true,scaleVersion:'2025-INSTRUCTIVO',ambitTeachers:program().ambitTeachers,distribution:CATALOG.items.map(i=>({key:i.key,ambit:i.ambit}))})).rejects.toThrow('históricas')

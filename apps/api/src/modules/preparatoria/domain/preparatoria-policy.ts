@@ -60,9 +60,11 @@ const defaultCompetencyAmbits = new Map(CATALOG.items.map(item => [item.competen
 
 /** Reconstruye las etiquetas y los permisos de las competencias ya valoradas. */
 export function historicalCompetencies(indicators: CatalogItem[]): CatalogItem[] {
+  const indicatorKeys = new Set(indicators.map(indicator => indicator.key))
   const byCode = new Map<string, CatalogItem>()
   for (const indicator of indicators) {
     const code = indicator.competencyCode
+    if (indicatorKeys.has(code)) continue
     const current = byCode.get(code)
     if (!current) {
       byCode.set(code, { ...indicator, key: code, code, text: indicator.competencyText })
