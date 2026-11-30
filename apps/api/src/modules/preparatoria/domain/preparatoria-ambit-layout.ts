@@ -31,10 +31,11 @@ const workbookAssignments = new Map<string, WorkbookAmbit>([
   ['I.CI.1.10.1', 'expression'],
 ])
 
-export function preparatoryBulletinLayout(institutionCode: string, yearName: string) {
+export function preparatoryAmbitLayout(institutionCode: string, yearName: string) {
   const useWorkbook = institutionCode === 'UEEU' && yearName === '2026-2027'
   return {
     ambits: useWorkbook ? workbookAmbits : AMBITS,
+    curricularAmbitFor: (ambit: AmbitId) => useWorkbook ? byCurricularAmbit[ambit] : ambit,
     ambitFor(item: { code: string; ambit: AmbitId }) {
       return useWorkbook ? workbookAssignments.get(item.code) ?? byCurricularAmbit[item.ambit] : item.ambit
     },

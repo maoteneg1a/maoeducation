@@ -6,7 +6,7 @@ import { actorOf, hasPermission, isAuthority } from '../../../shared/infrastruct
 import { STUDENT_ENROLLMENT_ORDER } from '../../../shared/infrastructure/services/enrollment-query'
 import { AMBITS, CATALOG, UEEU_FIRST_TERM_INDICATOR_KEYS, type CatalogItem, configureSchema, historicalCompetencies, selectionSchema, valuesSchema, isPreparatoryLevel, scaleFor, uniqueKeys } from '../domain/preparatoria-policy'
 import { preparatoryTeacherScope } from '../domain/preparatoria-scope'
-import { preparatoryBulletinLayout } from '../domain/preparatoria-bulletin-layout'
+import { preparatoryAmbitLayout } from '../domain/preparatoria-ambit-layout'
 
 export type PrepActor = AccessTokenPayload
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue
@@ -17,6 +17,14 @@ function parse<T>(schema: { safeParse: (v: unknown) => { success: true; data: T 
   if (!result.success) throw new BadRequestError('Datos de Preparatoria inválidos. Revisa la selección, valoraciones y versión antes de guardar.')
   return result.data
 }
+type TeacherAssignments = Record<string, unknown> & {
+  indicatorOverrides?: { byKey: Record<string, string>; teacherIds: string[] }
+}
+
+function teacherFor(item: Pick<CatalogItem, 'key' | 'ambit'>, data: ReturnType<typeof unpack>) {
+  return data.indicatorTeachers[item.key] ?? data.ambitTeachers[item.ambit]
+}
+
 function unpack(program: { catalog: unknown; selections: unknown; ambitTeachers: unknown }) {
   const catalog = program.catalog as CatalogItem[]
   const storedSelections = program.selections as Record<string, string[]>
@@ -31,7 +39,11 @@ function unpack(program: { catalog: unknown; selections: unknown; ambitTeachers:
   const selections = Object.fromEntries(Object.entries(storedSelections).map(([periodId, keys]) => [
     periodId, [...new Set(keys.flatMap(key => indicatorKeys.has(key) ? [key] : indicatorsByCompetency.get(key) ?? []))],
   ]))
-  return { catalog, selections, storedSelections, ambitTeachers: program.ambitTeachers as Record<string, string> }
+  const assignments = program.ambitTeachers as TeacherAssignments
+  const ambitTeachers = Object.fromEntries(AMBITS.flatMap(({ id }) =>
+    typeof assignments[id] === 'string' ? [[id, assignments[id] as string]] : [],
+  ))
+  return { catalog, selections, storedSelections, ambitTeachers, indicatorTeachers: assignments.indicatorOverrides?.byKey ?? {} }
 }
 
 type GradeScope = { institutionId: string; academicYearId: string; levelId: string }
@@ -68,7 +80,8 @@ async function context(actor: PrepActor, parallelId: string, periodId?: string) 
   if (!parallel || !isPreparatoryLevel(parallel.level)) throw new NotFoundError('Paralelo de Preparatoria no encontrado')
   const authority = isAuthority(actorOf(actor))
   const program = await prisma.preparatoryProgram.findFirst({ where: { institutionId: actor.institutionId, parallelId: parallel.id, academicYearId: parallel.academicYearId } })
-  const directlyAssigned = !!program?.enabled && Object.values(program.ambitTeachers as Record<string, string>).includes(actor.sub)
+  const assignments = program ? unpack(program) : null
+  const directlyAssigned = !!program?.enabled && !!assignments?.catalog.some(item => teacherFor(item, assignments) === actor.sub)
   if (!authority && (!actor.roles.includes('teacher') || (!directlyAssigned && parallel.tutorId !== actor.sub))) throw new ForbiddenError()
   const canConfigure = canWrite(actor) && authority
   // Las asignaciones de materias y los horarios no determinan quién puede valorar ámbitos.
@@ -86,16 +99,30 @@ export async function preparatoryContext(actor: PrepActor, parallelId: string) {
   const ctx = await context(actor, parallelId)
   const data = ctx.program ? unpack(ctx.program) : null
   const viewAll = ctx.authority || ctx.coordinator === actor.sub
-  const visibleAmbits = AMBITS.filter(a => viewAll || data?.ambitTeachers[a.id] === actor.sub)
+  const layout = preparatoryAmbitLayout(ctx.parallel.institution.code, ctx.parallel.academicYear.name)
+  const catalog = data?.catalog
+    .filter(item => viewAll || teacherFor(item, data) === actor.sub)
+    .map(item => ({ ...item, displayAmbit: layout.ambitFor(item) }))
+  const visibleAmbits = AMBITS.filter(a => viewAll || catalog?.some(item => item.ambit === a.id))
+    .map(a => {
+      const displayAmbit = layout.curricularAmbitFor(a.id)
+      return displayAmbit === a.id ? a : { ...a, displayAmbit }
+    })
+  const editableItemKeys = canWrite(actor) && ctx.program?.enabled && data
+    ? data.catalog.filter(item => ctx.authority || teacherFor(item, data) === actor.sub).map(item => item.key)
+    : []
+  const displayAmbits = layout.ambits.filter(ambit => viewAll || catalog?.some(item => item.displayAmbit === ambit.id))
   const curriculumLocked = ctx.canConfigure && !!await prisma.preparatoryProgram.findFirst({
     where: { ...gradePrograms(ctx.parallel), values: { some: {} } }, select: { id: true },
   })
   return {
     parallel: { id: ctx.parallel.id, name: ctx.parallel.name, levelName: ctx.parallel.level.name, yearId: ctx.parallel.academicYearId, yearName: ctx.parallel.academicYear.name, tutorName: ctx.parallel.tutor ? `${ctx.parallel.tutor.profile?.lastName ?? ''} ${ctx.parallel.tutor.profile?.firstName ?? ''}`.trim() : null },
     periods: ctx.parallel.academicYear.academicPeriods.map(p => ({ id: p.id, name: p.name, isActive: p.isActive, isClosed: p.isClosed })),
-    program: ctx.program && data ? { ...ctx.program, catalog: data.catalog.filter(item => visibleAmbits.some(a => a.id === item.ambit)), selections: data.selections } : null, ambits: visibleAmbits, catalogSource: CATALOG.source,
+    program: ctx.program && data ? { ...ctx.program, catalog: catalog ?? [], selections: data.selections, ambitTeachers: data.ambitTeachers, indicatorTeachers: ctx.canConfigure ? data.indicatorTeachers : {} } : null,
+    ambits: visibleAmbits, displayAmbits, catalogSource: CATALOG.source,
     teachers: ctx.teachers, canConfigure: ctx.canConfigure, curriculumLocked,
-    editableAmbits: canWrite(actor) && ctx.program?.enabled ? AMBITS.filter(a => ctx.authority || data?.ambitTeachers[a.id] === actor.sub).map(a => a.id) : [],
+    editableAmbits: visibleAmbits.filter(a => catalog?.some(item => item.ambit === a.id && editableItemKeys.includes(item.key))).map(a => a.id),
+    editableItemKeys,
     canComment: canWrite(actor) && (ctx.authority || ctx.coordinator === actor.sub),
     scale: scaleFor(ctx.program?.scaleVersion ?? '2026-00082A'),
   }
@@ -159,6 +186,17 @@ export async function configureProgram(actor: PrepActor, parallelId: string, bod
     if (input.enabled && !ctx.teachers.some(t => t.id === teacherId)) throw new BadRequestError(`Asigna un docente activo de la institución a ${a.name}`)
     if (teacherId && !ctx.teachers.some(t => t.id === teacherId)) throw new BadRequestError('El responsable debe ser un docente activo de esta institución')
   }
+  const indicatorTeachers = input.indicatorTeachers ?? existing.indicatorTeachers
+  for (const [key, teacherId] of Object.entries(indicatorTeachers)) {
+    if (!distribution.has(key) || !ctx.teachers.some(t => t.id === teacherId)) {
+      throw new BadRequestError('El indicador y el docente deben pertenecer al catálogo y a esta institución')
+    }
+  }
+  const assignments = Object.fromEntries(AMBITS.flatMap(({ id }) => input.ambitTeachers[id] ? [[id, input.ambitTeachers[id]]] : []))
+  const assignedTeachers = Object.values(indicatorTeachers)
+  const ambitTeachers = assignedTeachers.length
+    ? { ...assignments, indicatorOverrides: { byKey: indicatorTeachers, teacherIds: [...new Set(assignedTeachers)] } }
+    : assignments
   const catalog = existing.catalog.map(item => ({ ...item, ambit: distribution.get(item.key)! }))
   const distributionChanged = existing.catalog.some(item => item.ambit !== distribution.get(item.key))
   await mutate(actor, ctx, input.expectedRevision, 'preparatoria.configure', async (tx, program) => {
@@ -190,9 +228,9 @@ export async function configureProgram(actor: PrepActor, parallelId: string, bod
         })
       }
     }
-    const update = { enabled: input.enabled, catalog: json(catalog), scaleVersion: input.scaleVersion, ambitTeachers: json(input.ambitTeachers), reviewedAt: new Date(), reviewedBy: actor.sub }
+    const update = { enabled: input.enabled, catalog: json(catalog), scaleVersion: input.scaleVersion, ambitTeachers: json(ambitTeachers), reviewedAt: new Date(), reviewedBy: actor.sub }
     await tx.preparatoryProgram.update({ where: { id: program.id }, data: update })
-    return { oldValue: { enabled: program.enabled, catalog: existing.catalog, scaleVersion: program.scaleVersion, ambitTeachers: existing.ambitTeachers }, newValue: update, result: null }
+    return { oldValue: { enabled: program.enabled, catalog: existing.catalog, scaleVersion: program.scaleVersion, ambitTeachers: program.ambitTeachers }, newValue: update, result: null }
   })
   return preparatoryContext(actor, parallelId)
 }
@@ -203,11 +241,11 @@ export async function selectPeriodLearning(actor: PrepActor, parallelId: string,
   const input = parse(selectionSchema, body)
   if (!ctx.program?.enabled) throw new BadRequestError('El programa no está activado')
   const data = unpack(ctx.program)
-  const editable = new Set(AMBITS.filter(a => canWrite(actor) && (ctx.authority || data.ambitTeachers[a.id] === actor.sub)).map(a => a.id))
+  const editable = new Set(data.catalog.filter(item => canWrite(actor) && (ctx.authority || teacherFor(item, data) === actor.sub)).map(item => item.key))
   const existing = data.selections[periodId] ?? []
   if (!uniqueKeys(input.itemKeys) || input.itemKeys.some(key => !data.catalog.some(item => item.key === key))) throw new BadRequestError('La selección contiene indicadores desconocidos o repetidos')
   const changed = new Set([...existing, ...input.itemKeys].filter(key => existing.includes(key) !== input.itemKeys.includes(key)))
-  if ([...changed].some(key => !editable.has(data.catalog.find(item => item.key === key)!.ambit))) throw new ForbiddenError('Solo puedes seleccionar aprendizajes de tus ámbitos asignados')
+  if ([...changed].some(key => !editable.has(key))) throw new ForbiddenError('Solo puedes cambiar los indicadores a tu cargo')
   if (!canWrite(actor)) throw new ForbiddenError()
   await mutate(actor, ctx, input.expectedRevision, 'preparatoria.selection', async (tx, program) => {
     const selections = { ...data.storedSelections, [periodId]: input.itemKeys }
@@ -228,7 +266,7 @@ export async function preparatorySheet(actor: PrepActor, parallelId: string, per
   ])
   const studentIds = new Set(enrollments.map(e => e.student.id))
   const data = unpack(ctx.program), viewAll = ctx.authority || ctx.coordinator === actor.sub
-  const visibleKeys = new Set(data.catalog.filter(item => viewAll || data.ambitTeachers[item.ambit] === actor.sub).map(item => item.key))
+  const visibleKeys = new Set(data.catalog.filter(item => viewAll || teacherFor(item, data) === actor.sub).map(item => item.key))
   return { revision: ctx.program.revision, selectedKeys: (data.selections[periodId] ?? []).filter(key => visibleKeys.has(key)),
     students: enrollments.map(e => ({ id: e.student.id, name: `${e.student.profile?.lastName ?? ''} ${e.student.profile?.firstName ?? ''}`.trim(), document: e.student.profile?.dni ?? '' })),
     values: values.filter(v => studentIds.has(v.studentId) && visibleKeys.has(v.itemKey)), comments: viewAll ? comments.filter(c => studentIds.has(c.studentId)) : [],
@@ -244,7 +282,7 @@ export async function savePreparatoryValues(actor: PrepActor, parallelId: string
   for (const value of input.values) {
     const item = data.catalog.find(i => i.key === value.itemKey)
     if (!item || !data.selections[periodId]?.includes(value.itemKey)) throw new BadRequestError('El aprendizaje no está seleccionado para este período')
-    if (!ctx.authority && data.ambitTeachers[item.ambit] !== actor.sub) throw new ForbiddenError('Este ámbito está asignado a otro docente')
+    if (!ctx.authority && teacherFor(item, data) !== actor.sub) throw new ForbiddenError('Este indicador está asignado a otro docente')
   }
   if (input.comments.length && !ctx.authority && ctx.coordinator !== actor.sub) throw new ForbiddenError('Las recomendaciones generales las registra el docente coordinador')
   await mutate(actor, ctx, input.expectedRevision, 'preparatoria.values', async (tx, program) => {
@@ -286,7 +324,7 @@ export async function preparatoryReport(institutionId: string, parallelId: strin
     prisma.preparatoryComment.findMany({ where: { institutionId, programId: program.id, studentId } }),
   ])
   const data = unpack(program)
-  const layout = preparatoryBulletinLayout(parallel.institution.code, parallel.academicYear.name)
+  const layout = preparatoryAmbitLayout(parallel.institution.code, parallel.academicYear.name)
   const restricted = !!viewer && viewer.roles.includes('teacher') && !viewer.roles.some(role => ['admin','rector'].includes(role)) && parallel.tutorId !== viewer.sub
   const evaluated = new Set(values.map(value => value.itemKey))
   const keys = new Set([...Object.values(data.selections).flat(), ...evaluated])
@@ -296,7 +334,7 @@ export async function preparatoryReport(institutionId: string, parallelId: strin
     ...historicalCompetencies(data.catalog).filter(item => evaluated.has(item.key)).map(item => ({ ...item, historicalCompetency: true })),
   ]
   return { catalogVersion: program.catalogVersion, scaleVersion: program.scaleVersion, scale: scaleFor(program.scaleVersion), ambits: layout.ambits,
-    rows: rows.filter(item => !restricted || data.ambitTeachers[item.ambit] === viewer!.sub).map(item => ({ ...item, ambit: layout.ambitFor(item), periods: Object.fromEntries(periods.map(periodId => {
+    rows: rows.filter(item => !restricted || teacherFor(item, data) === viewer!.sub).map(item => ({ ...item, ambit: layout.ambitFor(item), periods: Object.fromEntries(periods.map(periodId => {
       const value = values.find(v => v.itemKey === item.key && v.periodId === periodId)
       const selected = item.historicalCompetency
         ? !!value && (data.storedSelections[periodId]?.includes(item.key) ?? false)
