@@ -166,12 +166,12 @@ describe('ámbito, matrícula y aislamiento de Preparatoria',()=>{
   const groups = Object.fromEntries(report!.rows.map(row => [row.key, row.ambit]))
   expect(workbookKeys.map(key => groups[key])).toEqual(['personal', 'personal', 'personal', 'discovery', 'discovery', 'discovery', 'expression'])
   expect(groups[unlistedMathKey]).toBe('discovery')
-  expect(report!.ambits.map(ambit => ambit.name)).toEqual([
-   'Ámbito 1 · Personal Social y Cultural',
-   'Ámbito 2 · Descubrimiento del Medio Natural',
-   'Ámbito 3 · Expresión y Comunicación',
-   'Ámbito 4 · Proyecto',
+  expect(report!.ambits.slice(0, 3).map(ambit => ambit.name)).toEqual([
+   'Currículo Integrado · Personal, Social y Cultural',
+   'Currículo Integrado · Descubrimiento del Medio Natural',
+   'Currículo Integrado · Expresión y Comunicación',
   ])
+  expect(report!.ambits.at(-1)?.name).toBe('Proyecto institucional')
   expect(report!.rows.find(row => row.key === workbookKeys[0])?.periods.p1).toEqual({ selected: true, code: 'B+', notes: 'Observación conservada' })
   const restricted = await preparatoryReport('school', 'parallel', 'year', 'student', mathTeacher)
   expect(restricted!.rows.map(row => row.key)).toEqual(expect.arrayContaining([...workbookKeys.slice(0, 4), unlistedMathKey]))
@@ -183,7 +183,7 @@ describe('ámbito, matrícula y aislamiento de Preparatoria',()=>{
   expect(context.program?.catalog.find(item => item.key === workbookKeys[0])).toMatchObject({ ambit: 'math', displayAmbit: 'personal' })
   expect(context.program?.catalog.find(item => item.key === unlistedMathKey)).toMatchObject({ ambit: 'math', displayAmbit: 'discovery' })
   const tutorContext = await preparatoryContext(teacher, 'parallel')
-  expect(tutorContext.displayAmbits).toEqual(report!.ambits)
+  expect(tutorContext.displayAmbits.map(ambit => ambit.id)).toEqual(['personal', 'discovery', 'expression', 'project'])
   expect(tutorContext.program?.catalog.find(item => item.key === 'I.CI.1.10.1')?.displayAmbit).toBe('expression')
   await expect(selectPeriodLearning(mathTeacher, 'parallel', 'p1', {
    expectedRevision: 3, itemKeys: workbookKeys.slice(0, 4),
@@ -193,9 +193,34 @@ describe('ámbito, matrícula y aislamiento de Preparatoria',()=>{
   db.parallel.findFirst.mockResolvedValueOnce({ ...course, institution: { code: 'UEEU' } }).mockResolvedValueOnce(course)
   for (let i = 0; i < 2; i++) {
    const standard = await preparatoryReport('school', 'parallel', 'year', 'student')
-   expect(standard!.ambits).toEqual(AMBITS)
-   expect(standard!.rows.find(row => row.key === workbookKeys[0])?.ambit).toBe('math')
+   expect(standard!.rows.find(row => row.key === workbookKeys[0])?.ambit).toBe('discovery')
   }
+ })
+ it('separa las materias del especialista y conserva sus valoraciones históricas en el boletín', async () => {
+  const specialist = { ...teacher, sub: 'specialist' }
+  const keys = ['I.ECA.1.2.1', 'I.EF.1.2.1']
+  db.preparatoryProgram.findFirst.mockResolvedValue({
+   ...program(), selections: { p1: [item.key, ...keys], p2: ['PROYECTO'] },
+   ambitTeachers: {
+    ...program().ambitTeachers,
+    indicatorOverrides: { byKey: Object.fromEntries(keys.map(key => [key, specialist.sub])), teacherIds: [specialist.sub] },
+   },
+  })
+  db.preparatoryValue.findMany.mockResolvedValue([{ itemKey: keys[0], periodId: 'p2', code: 'B+', notes: 'Valoración histórica' }])
+
+  const context = await preparatoryContext(specialist, 'parallel')
+  expect(context.editableItemKeys).toEqual(keys)
+  expect(context.program?.catalog.map(indicator => indicator.gradingGroup)).toEqual(['eca-culture', 'ef-games'])
+
+  const report = await preparatoryReport('school', 'parallel', 'year', 'student')
+  expect(report?.rows.map(row => [row.key, row.ambit])).toEqual([
+   [item.key, 'personal'], [keys[0], 'eca-culture'], [keys[1], 'ef-games'], ['PROYECTO', 'project'],
+  ])
+  expect(report?.rows.find(row => row.key === keys[0])?.periods.p2).toEqual({
+   selected: false, code: 'B+', notes: 'Valoración histórica',
+  })
+  expect(db.preparatoryProgram.update).not.toHaveBeenCalled()
+  expect(db.preparatoryValue.upsert).not.toHaveBeenCalled()
  })
  it('impide redefinir catálogo o escala cuando ya hay valoraciones',async()=>{
   db.preparatoryValue.count.mockResolvedValue(1)

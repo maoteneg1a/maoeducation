@@ -8,6 +8,39 @@ const workbookAmbits = [
 ] as const
 
 type WorkbookAmbit = typeof workbookAmbits[number]['id']
+type GradingGroup = { id: string; name: string; subject: string }
+
+const integratedSubject = 'Currículo Integrado'
+const artSubject = 'Educación Cultural y Artística (ECA)'
+const physicalSubject = 'Educación Física'
+const projectSubject = 'Proyecto institucional'
+
+const gradingGroups: GradingGroup[] = [
+  { id: 'personal', name: 'Personal, Social y Cultural', subject: integratedSubject },
+  { id: 'discovery', name: 'Descubrimiento del Medio Natural', subject: integratedSubject },
+  { id: 'expression', name: 'Expresión y Comunicación', subject: integratedSubject },
+  { id: 'eca-personal', name: 'Identidad y Expresión Personal', subject: artSubject },
+  { id: 'eca-collective', name: 'Relación y Creación Colectiva', subject: artSubject },
+  { id: 'eca-culture', name: 'Arte, Cultura y Entorno', subject: artSubject },
+  { id: 'ef-games', name: 'Prácticas lúdicas', subject: physicalSubject },
+  { id: 'ef-gymnastics', name: 'Prácticas gimnásticas', subject: physicalSubject },
+  { id: 'ef-expression', name: 'Prácticas corporales expresivo-comunicativas', subject: physicalSubject },
+  { id: 'project', name: projectSubject, subject: projectSubject },
+]
+
+// Competencias de las matrices ECA y EF del currículo piloto de Preparatoria.
+const blockByCompetency = new Map([
+  ['CE.ECA.1.1', 'eca-personal'],
+  ['CE.ECA.1.2', 'eca-culture'],
+  ['CE.ECA.1.3', 'eca-personal'],
+  ['CE.ECA.1.4', 'eca-collective'],
+  ['CE.EF.1.1', 'ef-games'],
+  ['CE.EF.1.2', 'ef-games'],
+  ['CE.EF.1.3', 'ef-gymnastics'],
+  ['CE.EF.1.4', 'ef-gymnastics'],
+  ['CE.EF.1.5', 'ef-expression'],
+  ['CE.EF.1.6', 'ef-expression'],
+])
 
 const byCurricularAmbit: Record<AmbitId, WorkbookAmbit> = {
   identity: 'personal',
@@ -35,6 +68,13 @@ export function preparatoryAmbitLayout(institutionCode: string, yearName: string
   const useWorkbook = institutionCode === 'UEEU' && yearName === '2026-2027'
   return {
     ambits: useWorkbook ? workbookAmbits : AMBITS,
+    gradingGroups,
+    gradingGroupFor(item: { code: string; ambit: AmbitId; competencyCode: string }) {
+      if (item.code === 'PROYECTO') return 'project'
+      return blockByCompetency.get(item.competencyCode)
+        ?? (useWorkbook ? workbookAssignments.get(item.code) : undefined)
+        ?? byCurricularAmbit[item.ambit]
+    },
     curricularAmbitFor: (ambit: AmbitId) => useWorkbook ? byCurricularAmbit[ambit] : ambit,
     ambitFor(item: { code: string; ambit: AmbitId }) {
       return useWorkbook ? workbookAssignments.get(item.code) ?? byCurricularAmbit[item.ambit] : item.ambit

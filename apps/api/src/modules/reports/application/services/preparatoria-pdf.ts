@@ -35,7 +35,7 @@ export function drawPreparatoryBulletin(doc: PDFKit.PDFDocument, data: BulletinP
   function learningHeader() {
     const headingHeight = Math.max(26, ...data.periods.map(p => height(p.name, colWidth - 8, 8, true) + 12))
     doc.rect(left, y, width, headingHeight).fill('#edf2f8')
-    text('Ámbito / aprendizaje evaluado', left + 6, y + 6, labelWidth - 12, 9, true)
+    text('Materia / aprendizaje evaluado', left + 6, y + 6, labelWidth - 12, 9, true)
     data.periods.forEach((p, i) => text(p.name, left + labelWidth + i * colWidth + 4, y + 6, colWidth - 8, 8, true))
     y += headingHeight
   }
