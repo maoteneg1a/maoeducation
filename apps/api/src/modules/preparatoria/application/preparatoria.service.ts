@@ -103,7 +103,7 @@ export async function preparatoryContext(actor: PrepActor, parallelId: string) {
   const layout = preparatoryAmbitLayout(ctx.parallel.institution.code, ctx.parallel.academicYear.name)
   const catalog = data?.catalog
     .filter(item => viewAll || teacherFor(item, data) === actor.sub)
-    .map(item => ({ ...item, displayAmbit: layout.ambitFor(item) }))
+    .map(item => ({ ...item, displayAmbit: layout.ambitFor(item), gradingGroup: layout.gradingGroupFor(item) }))
   const visibleAmbits = AMBITS.filter(a => viewAll || catalog?.some(item => item.ambit === a.id))
     .map(a => {
       const displayAmbit = layout.curricularAmbitFor(a.id)
@@ -120,7 +120,7 @@ export async function preparatoryContext(actor: PrepActor, parallelId: string) {
     parallel: { id: ctx.parallel.id, name: ctx.parallel.name, levelName: ctx.parallel.level.name, yearId: ctx.parallel.academicYearId, yearName: ctx.parallel.academicYear.name, tutorName: ctx.parallel.tutor ? `${ctx.parallel.tutor.profile?.lastName ?? ''} ${ctx.parallel.tutor.profile?.firstName ?? ''}`.trim() : null },
     periods: ctx.parallel.academicYear.academicPeriods.map(p => ({ id: p.id, name: p.name, isActive: p.isActive, isClosed: p.isClosed })),
     program: ctx.program && data ? { ...ctx.program, catalog: catalog ?? [], selections: data.selections, ambitTeachers: data.ambitTeachers, indicatorTeachers: ctx.canConfigure ? data.indicatorTeachers : {} } : null,
-    ambits: visibleAmbits, displayAmbits, catalogSource: CATALOG.source,
+    ambits: visibleAmbits, displayAmbits, gradingGroups: layout.gradingGroups, catalogSource: CATALOG.source,
     teachers: ctx.teachers, canConfigure: ctx.canConfigure, curriculumLocked,
     editableAmbits: visibleAmbits.filter(a => catalog?.some(item => item.ambit === a.id && editableItemKeys.includes(item.key))).map(a => a.id),
     editableItemKeys,
@@ -333,8 +333,12 @@ export async function preparatoryReport(institutionId: string, parallelId: strin
     ...data.catalog.filter(item => keys.has(item.key)).map(item => ({ ...item, historicalCompetency: false })),
     ...historicalCompetencies(data.catalog).filter(item => evaluated.has(item.key)).map(item => ({ ...item, historicalCompetency: true })),
   ]
-  return { catalogVersion: program.catalogVersion, scaleVersion: program.scaleVersion, scale: scaleFor(program.scaleVersion), ambits: layout.ambits,
-    rows: rows.filter(item => !restricted || teacherFor(item, data) === viewer!.sub).map(item => ({ ...item, ambit: layout.ambitFor(item), periods: Object.fromEntries(periods.map(periodId => {
+  const ambits: readonly { id: string; name: string }[] = layout.gradingGroups.map(group => ({
+    id: group.id,
+    name: group.subject === group.name ? group.name : `${group.subject} · ${group.name}`,
+  }))
+  return { catalogVersion: program.catalogVersion, scaleVersion: program.scaleVersion, scale: scaleFor(program.scaleVersion), ambits,
+    rows: rows.filter(item => !restricted || teacherFor(item, data) === viewer!.sub).map(item => ({ ...item, ambit: layout.gradingGroupFor(item), periods: Object.fromEntries(periods.map(periodId => {
       const value = values.find(v => v.itemKey === item.key && v.periodId === periodId)
       const selected = item.historicalCompetency
         ? !!value && (data.storedSelections[periodId]?.includes(item.key) ?? false)

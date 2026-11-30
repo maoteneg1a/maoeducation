@@ -95,6 +95,7 @@ function PreparatoryWorkspace({ options, onExit }: { options: PrepOption[]; onEx
    ?? options.find(p=>p.isActiveYear)?.id
    ?? options[0].id
  const [periodChoice,setPeriod] = useState('')
+ const [subjectChoice, setSubject] = useState('')
  const [search,setSearch] = useState(''), [ambit,setAmbit] = useState(''), [studentChoice,setStudentChoice] = useState('')
  const [ownOnly,setOwnOnly] = useState(true)
  const [values,setValues] = useState<Record<string,PrepValue>>({}), [comments,setComments] = useState<Record<string,PrepComment>>({})
@@ -121,30 +122,65 @@ function PreparatoryWorkspace({ options, onExit }: { options: PrepOption[]; onEx
   try {await prepApi.save(parallelId,periodId,{expectedRevision:baseRevision,values:Object.values(values),comments:Object.values(comments)});clear();await refresh();toast.success('Valoraciones guardadas')} catch(e){toast.error(getErrorMessage(e))} finally{setSaving(false)}
  }
  const students = sheet.data?.students.filter(s=>normalize(`${s.name} ${s.document}`).includes(normalize(search)))??[]
- const displayAmbits = ctx?.displayAmbits ?? ctx?.ambits ?? []
- const items = ctx?.program?.catalog.filter(i=>sheet.data?.selectedKeys.includes(i.key)&&(!ownOnly||ctx.canConfigure||editableKeys.has(i.key)||!editableKeys.size)&&(!ambit||(i.displayAmbit??i.ambit)===ambit))??[]
+ const catalog = ctx?.program?.catalog ?? []
+ const visibleCatalog = catalog.filter(item => !ownOnly || ctx?.canConfigure || !editableKeys.size || editableKeys.has(item.key))
+ const selectedKeys = new Set(sheet.data?.selectedKeys ?? [])
+ const selectedItems = visibleCatalog.filter(item => selectedKeys.has(item.key))
+ const gradingGroupIds = new Set(visibleCatalog.map(item => item.gradingGroup))
+ const gradingGroups = ctx?.gradingGroups?.filter(group => gradingGroupIds.has(group.id)) ?? []
+ const subjects = [...new Set(gradingGroups.map(group => group.subject))]
+ const selectedGroupIds = new Set(selectedItems.map(item => item.gradingGroup))
+ const subject = subjects.includes(subjectChoice)
+  ? subjectChoice
+  : gradingGroups.find(group => selectedGroupIds.has(group.id))?.subject ?? subjects[0]
+ const displayGroups = subject
+  ? gradingGroups.filter(group => group.subject === subject)
+  : ctx?.displayAmbits ?? ctx?.ambits ?? []
+ const groupsById = new Map(displayGroups.map(group => [group.id, group.name]))
+ const activeGroup = groupsById.has(ambit) ? ambit : ''
+ const groupId = (item: (typeof catalog)[number]) => item.gradingGroup ?? item.displayAmbit ?? item.ambit
+ const items = selectedItems.filter(item => {
+  const id = groupId(item)
+  return (!subject || groupsById.has(id)) && (!activeGroup || id === activeGroup)
+ })
+ const groupLabel = (item: (typeof catalog)[number]) => groupsById.get(groupId(item))
+ const showOwnFilter = !ctx?.canConfigure && editableKeys.size > 0 && catalog.some(item => !editableKeys.has(item.key))
  const open = (p:typeof panel)=>void change(()=>setPanel(p))
  return <section className="min-w-0 space-y-5 p-4 sm:p-6">
   <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold">Calificar Preparatoria</h1><p className="text-muted-foreground">Valoración cualitativa por estudiante y período.</p></div>{onExit&&<Button variant="outline" disabled={saving} onClick={()=>void change(onExit)}>Calificaciones por asignatura</Button>}</div>
   <div className="flex flex-wrap gap-3">{options.length === 1
    ? <p className="self-end py-2 text-sm font-medium">{preparatoryParallelLabel(options[0])}</p>
-   : <label className="grid gap-1 text-sm">Curso, jornada y año<select className={selectClass} value={parallelId} disabled={saving} onChange={e=>{const next=e.target.value;void change(()=>{setParallel(next);setPeriod('');setAmbit('');setStudentChoice('')})}}>{options.map(p=><option key={p.id} value={p.id}>{preparatoryParallelLabel(p)}</option>)}</select></label>}<label className="grid gap-1 text-sm">Período<select className={selectClass} value={periodId} disabled={saving} onChange={e=>{const next=e.target.value;void change(()=>setPeriod(next))}}>{ctx?.periods.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label></div>
+   : <label className="grid gap-1 text-sm">Curso, jornada y año<select className={selectClass} value={parallelId} disabled={saving} onChange={e=>{const next=e.target.value;void change(()=>{setParallel(next);setPeriod('');setSubject('');setAmbit('');setStudentChoice('')})}}>{options.map(p=><option key={p.id} value={p.id}>{preparatoryParallelLabel(p)}</option>)}</select></label>}<label className="grid gap-1 text-sm">Período<select className={selectClass} value={periodId} disabled={saving} onChange={e=>{const next=e.target.value;void change(()=>setPeriod(next))}}>{ctx?.periods.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label></div>
   {periodClosed&&<p className="rounded border p-3 text-sm">Período cerrado: solo consulta.</p>}
   {context.isLoading&&<p role="status">Cargando Preparatoria…</p>}
   {context.isError&&<p role="alert" className="text-destructive">{getErrorMessage(context.error)} <Button variant="outline" onClick={()=>void context.refetch()}>Reintentar</Button></p>}
   {ctx&&<>
    <div className="flex flex-wrap gap-2">{ctx.program?.enabled&&<>{!!editableKeys.size&&!periodClosed&&<Button variant="outline" onClick={()=>open('selection')}>Elegir aprendizajes</Button>}{ctx.canConfigure&&<Button variant="outline" onClick={()=>open('history')}><History className="h-4 w-4 mr-2"/>Historial</Button>}<Button asChild variant="outline"><Link to={`/reports?report=bulletin&yearId=${encodeURIComponent(ctx.parallel.yearId)}&parallelId=${encodeURIComponent(ctx.parallel.id)}`}><FileText className="h-4 w-4 mr-2"/>Boletines</Link></Button></>}</div>
    {!ctx.program?.enabled?<div className="rounded-xl border p-6 bg-muted/30"><h2 className="font-semibold">Evaluación pendiente de activación</h2><p className="mt-2 text-sm text-muted-foreground">La autoridad puede activarla para este paralelo en Configuración.</p>{ctx.canConfigure&&<Button variant="outline" className="mt-3" asChild><Link to={`/settings/preparatoria?parallelId=${encodeURIComponent(ctx.parallel.id)}`}>Ir a Configuración de Preparatoria</Link></Button>}</div>:<>
-    <div className="flex flex-wrap gap-3"><label className="relative flex-1 min-w-52"><span className="sr-only">Buscar estudiante</span><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground"/><Input className="pl-9" placeholder="Buscar por nombre o identificación…" value={search} onChange={e=>setSearch(e.target.value)}/></label><select aria-label="Filtrar ámbito" className={selectClass} value={ambit} onChange={e=>setAmbit(e.target.value)}><option value="">Todos los ámbitos</option>{displayAmbits.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>{!ctx.canConfigure&&!!editableKeys.size&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ownOnly} onChange={e=>setOwnOnly(e.target.checked)}/>Solo indicadores a mi cargo</label>}</div>
+    <div className="flex flex-wrap items-end gap-3">
+     {!!subjects.length && <label className="grid gap-1 text-sm">Materia
+      <select className={selectClass} value={subject} onChange={e=>{setSubject(e.target.value);setAmbit('')}}>
+       {subjects.map(name=><option key={name} value={name}>{name}</option>)}
+      </select>
+     </label>}
+     {displayGroups.length > 1 && <label className="grid gap-1 text-sm">Ámbito o bloque
+      <select className={selectClass} value={activeGroup} onChange={e=>setAmbit(e.target.value)}>
+       <option value="">Todos</option>
+       {displayGroups.map(group=><option key={group.id} value={group.id}>{group.name}</option>)}
+      </select>
+     </label>}
+     <label className="relative flex-1 min-w-52"><span className="sr-only">Buscar estudiante</span><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground"/><Input className="pl-9" placeholder="Buscar por nombre o identificación…" value={search} onChange={e=>setSearch(e.target.value)}/></label>
+     {showOwnFilter&&<label className="flex items-center gap-2 self-center text-sm"><input type="checkbox" checked={ownOnly} onChange={e=>setOwnOnly(e.target.checked)}/>Solo indicadores a mi cargo</label>}
+    </div>
     <p className="text-sm text-muted-foreground">Pendiente = sin valorar. NE = no trabajado. No se calcula un promedio numérico. {dirty&&<strong className="text-amber-700">Hay cambios sin guardar.</strong>}</p>
     {sheet.isError?<p role="alert">{getErrorMessage(sheet.error)}</p>:sheet.isLoading?<p role="status">Cargando estudiantes…</p>:<>
      <label className="grid gap-1 text-sm md:hidden">Estudiante<select className={selectClass} value={students.some(s=>s.id===studentChoice)?studentChoice:students[0]?.id??''} onChange={e=>setStudentChoice(e.target.value)}>{students.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-     {!items.length&&<p className="rounded-lg border p-6">Selecciona los aprendizajes que se trabajarán en este período desde «Elegir aprendizajes».</p>}
-     <div className="overflow-x-auto rounded-xl border hidden md:block"><table className="w-full text-sm"><thead><tr><th className="p-3 text-left sticky left-0 bg-muted z-10 min-w-60">Estudiante</th>{items.map(i=><th key={i.key} className="p-3 min-w-64 max-w-80 text-left align-top bg-muted"><span className="text-xs text-muted-foreground">{displayAmbits.find(a=>a.id===(i.displayAmbit??i.ambit))?.name}</span><div>{i.code}</div><p className="font-normal mt-1">{i.text}</p></th>)}</tr></thead><tbody>{students.map(s=><tr key={s.id} className="border-t"><th className="p-3 text-left sticky left-0 bg-background z-10 font-medium">{s.name}<span className="block text-xs text-muted-foreground">{s.document}</span>{ctx.canComment&&!periodClosed&&<details className="mt-2"><summary className="cursor-pointer text-xs">Fortalezas y recomendaciones</summary><textarea aria-label={`Recomendaciones de ${s.name}`} className="border rounded w-full p-2 font-normal" maxLength={4000} value={comments[s.id]?.text??sheet.data?.comments.find(c=>c.studentId===s.id)?.text??''} onChange={e=>{captureRevision();setComments(p=>({...p,[s.id]:{studentId:s.id,text:e.target.value}}))}}/></details>}</th>{items.map(i=><td key={i.key} className="p-3 align-top">{cell(s.id,s.name,i.key,i.ambit)}</td>)}</tr>)}</tbody></table></div>
-     <div className="md:hidden space-y-3">{students.filter(s=>s.id===(students.some(x=>x.id===studentChoice)?studentChoice:students[0]?.id)).map(s=><div key={s.id}><h2 className="font-semibold mb-3">{s.name}</h2>{items.map(i=><div className="border rounded-lg p-3 mb-3" key={i.key}><p className="text-xs text-muted-foreground">{displayAmbits.find(a=>a.id===(i.displayAmbit??i.ambit))?.name} · {i.code}</p><p className="my-2 text-sm">{i.text}</p>{cell(s.id,s.name,i.key,i.ambit)}</div>)}{ctx.canComment&&!periodClosed&&<label className="grid text-sm gap-1">Fortalezas y recomendaciones<textarea className="border rounded p-2" maxLength={4000} value={comments[s.id]?.text??sheet.data?.comments.find(c=>c.studentId===s.id)?.text??''} onChange={e=>{captureRevision();setComments(p=>({...p,[s.id]:{studentId:s.id,text:e.target.value}}))}}/></label>}</div>)}</div>
+     {!items.length&&<p className="rounded-lg border p-6">{activeGroup ? 'Este ámbito o bloque no tiene aprendizajes seleccionados para el período.' : subject ? 'Esta materia no tiene aprendizajes seleccionados para el período.' : 'Selecciona los aprendizajes del período desde «Elegir aprendizajes».'}</p>}
+     <div className="overflow-x-auto rounded-xl border hidden md:block"><table className="w-full text-sm"><thead><tr><th className="p-3 text-left sticky left-0 bg-muted z-10 min-w-60">Estudiante</th>{items.map(i=><th key={i.key} className="p-3 min-w-64 max-w-80 text-left align-top bg-muted"><span className="text-xs text-muted-foreground">{groupLabel(i)}</span><div>{i.code}</div><p className="font-normal mt-1">{i.text}</p></th>)}</tr></thead><tbody>{students.map(s=><tr key={s.id} className="border-t"><th className="p-3 text-left sticky left-0 bg-background z-10 font-medium">{s.name}<span className="block text-xs text-muted-foreground">{s.document}</span>{ctx.canComment&&!periodClosed&&<details className="mt-2"><summary className="cursor-pointer text-xs">Fortalezas y recomendaciones</summary><textarea aria-label={`Recomendaciones de ${s.name}`} className="border rounded w-full p-2 font-normal" maxLength={4000} value={comments[s.id]?.text??sheet.data?.comments.find(c=>c.studentId===s.id)?.text??''} onChange={e=>{captureRevision();setComments(p=>({...p,[s.id]:{studentId:s.id,text:e.target.value}}))}}/></details>}</th>{items.map(i=><td key={i.key} className="p-3 align-top">{cell(s.id,s.name,i.key,i.ambit)}</td>)}</tr>)}</tbody></table></div>
+     <div className="md:hidden space-y-3">{students.filter(s=>s.id===(students.some(x=>x.id===studentChoice)?studentChoice:students[0]?.id)).map(s=><div key={s.id}><h2 className="font-semibold mb-3">{s.name}</h2>{items.map(i=><div className="border rounded-lg p-3 mb-3" key={i.key}><p className="text-xs text-muted-foreground">{groupLabel(i)} · {i.code}</p><p className="my-2 text-sm">{i.text}</p>{cell(s.id,s.name,i.key,i.ambit)}</div>)}{ctx.canComment&&!periodClosed&&<label className="grid text-sm gap-1">Fortalezas y recomendaciones<textarea className="border rounded p-2" maxLength={4000} value={comments[s.id]?.text??sheet.data?.comments.find(c=>c.studentId===s.id)?.text??''} onChange={e=>{captureRevision();setComments(p=>({...p,[s.id]:{studentId:s.id,text:e.target.value}}))}}/></label>}</div>)}</div>
      {!students.length&&<p className="p-4 text-muted-foreground">No hay estudiantes que coincidan con la búsqueda.</p>}
     </>}
-    <div className="flex flex-wrap items-center gap-3"><Button disabled={!dirty||saving||periodClosed} onClick={()=>void save()}><Save className="h-4 w-4 mr-2"/>{saving?'Guardando…':'Guardar valoraciones'}</Button><Button variant="outline" disabled={saving} onClick={()=>void change(()=>void refresh())}>Recargar</Button><span role="status" className="text-sm text-muted-foreground">{dirty?'Hay cambios sin guardar · ':''}{sheet.data?.students.length??0} estudiantes · {sheet.data?.selectedKeys.length??0} aprendizajes seleccionados</span></div>
+    <div className="flex flex-wrap items-center gap-3"><Button disabled={!dirty||saving||periodClosed} onClick={()=>void save()}><Save className="h-4 w-4 mr-2"/>{saving?'Guardando…':'Guardar valoraciones'}</Button><Button variant="outline" disabled={saving} onClick={()=>void change(()=>void refresh())}>Recargar</Button><span role="status" className="text-sm text-muted-foreground">{dirty?'Hay cambios sin guardar · ':''}{sheet.data?.students.length??0} estudiantes · {items.length} aprendizajes visibles</span></div>
    </>}
    <Dialog open={!!panel} onOpenChange={o=>{if(!o)setPanel(null)}}><DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto"><DialogHeader><DialogTitle>{panel==='history'?'Historial de cambios':ctx.periods.find(period=>period.id===periodId)?.name??'Aprendizajes del período'}</DialogTitle><DialogDescription><span className="block font-medium text-foreground mb-1">{preparatoryParallelLabel(ctx.parallel)}</span>{panel==='selection'?'Selecciona los ámbitos e indicadores que trabajará este paralelo. Las valoraciones históricas se conservan.':null}</DialogDescription></DialogHeader>{panel==='selection'?<LearningSelection ctx={ctx} options={options} periodId={periodId} done={async()=>{setPanel(null);await refresh()}}/>:panel==='history'?<ProgramHistory parallelId={parallelId}/>:null}</DialogContent></Dialog>
   </>}
