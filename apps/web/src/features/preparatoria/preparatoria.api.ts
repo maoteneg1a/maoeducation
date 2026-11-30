@@ -5,7 +5,7 @@ export interface PrepOption { id: string; name: string; levelName: string; yearI
 export interface PrepContext {
  parallel: { id: string; name: string; levelName: string; yearId: string; yearName: string; tutorName: string | null }
  periods: { id: string; name: string; isActive: boolean; isClosed: boolean }[]
- program: null | { id: string; enabled: boolean; revision: number; catalogVersion: string; scaleVersion: string; catalog: Indicator[]; selections: Record<string,string[]>; ambitTeachers: Record<string,string>; indicatorTeachers?: Record<string,string>; reviewedAt: string | null }
+ program: null | { id: string; enabled: boolean; revision: number; catalogVersion: string; scaleVersion: string; catalog: Indicator[]; selections: Record<string,string[]>; ambitTeachers: Record<string,string>; indicatorTeachers?: Record<string,string | null>; reviewedAt: string | null }
  ambits: PrepAmbit[]; displayAmbits?: PrepAmbit[]; catalogSource: string; teachers: { id: string; name: string }[]
  canConfigure: boolean; curriculumLocked: boolean; editableAmbits: string[]; editableItemKeys: string[]; canComment: boolean; scale: { code: string; label: string }[]
 }

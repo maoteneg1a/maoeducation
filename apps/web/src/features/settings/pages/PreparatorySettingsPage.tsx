@@ -9,6 +9,7 @@ import { getErrorMessage } from '@/shared/lib/utils'
 import { preparatoryParallelLabel } from '@/features/preparatoria/parallel-label'
 import { prepApi, type PrepContext } from '@/features/preparatoria/preparatoria.api'
 
+const unassigned = '__unassigned__'
 const selectClass = 'rounded-md border bg-background px-3 py-2 text-sm max-w-full disabled:opacity-60'
 const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase()
 
@@ -67,6 +68,8 @@ function ProgramConfiguration({ ctx, done }: { ctx: PrepContext; done: (updated:
   const [teachers, setTeachers] = useState(ctx.program?.ambitTeachers ?? {})
   const [indicatorTeachers, setIndicatorTeachers] = useState(ctx.program?.indicatorTeachers ?? {})
   const [indicatorFilter, setIndicatorFilter] = useState('')
+  const [teacherFilter, setTeacherFilter] = useState('')
+  const [ambitFilter, setAmbitFilter] = useState('')
   const [distribution, setDistribution] = useState(
     () => Object.fromEntries((ctx.program?.catalog ?? []).map(item => [item.key, item.ambit])),
   )
@@ -74,7 +77,25 @@ function ProgramConfiguration({ ctx, done }: { ctx: PrepContext; done: (updated:
   const teacherIds = new Set(ctx.ambits.map(ambit => teachers[ambit.id] ?? ''))
   const commonTeacher = teacherIds.size === 1 ? (teachers[ctx.ambits[0].id] ?? '') : ''
   const teacherOptions = ctx.teachers.map(teacher => <option key={teacher.id} value={teacher.id}>{teacher.name}</option>)
+  const displayAmbits = ctx.displayAmbits ?? ctx.ambits
   const matchingItems = program?.catalog.filter(item => normalize(item.code + ' ' + item.text).includes(normalize(filter)))
+  const shownIndicators = program?.catalog.filter(item => {
+    const override = indicatorTeachers[item.key]
+    const responsible = override === undefined ? teachers[distribution[item.key]] : override
+    return (!teacherFilter || (responsible || unassigned) === teacherFilter) &&
+      (!ambitFilter || (item.displayAmbit ?? item.ambit) === ambitFilter) &&
+      normalize(item.code + ' ' + item.text).includes(normalize(indicatorFilter.trim()))
+  }) ?? []
+  const activating = !!program && !program.enabled && enabled
+
+  function setIndicatorTeacher(key: string, choice: string) {
+    setIndicatorTeachers(previous => {
+      const next = { ...previous }
+      if (choice === '') delete next[key]
+      else next[key] = choice === unassigned ? null : choice
+      return next
+    })
+  }
 
   async function prepare() {
     setBusy(true)
@@ -103,7 +124,7 @@ function ProgramConfiguration({ ctx, done }: { ctx: PrepContext; done: (updated:
         reviewed: true,
         scaleVersion: scale,
         ambitTeachers: Object.fromEntries(Object.entries(teachers).filter(([, teacherId]) => teacherId)),
-        indicatorTeachers: Object.fromEntries(Object.entries(indicatorTeachers).filter(([, teacherId]) => teacherId)),
+        indicatorTeachers,
         distribution: program.catalog.map(item => ({ key: item.key, ambit: distribution[item.key] })),
       })
       toast.success('Configuración guardada')
@@ -115,32 +136,77 @@ function ProgramConfiguration({ ctx, done }: { ctx: PrepContext; done: (updated:
     }
   }
 
+  if (!program) return <Button disabled={busy} onClick={() => void prepare()}>Preparar este paralelo</Button>
+
   return (
     <div className="space-y-4">
       <section className="space-y-3 rounded-lg border p-4">
-        <h2 className="font-semibold">Ámbitos de {ctx.parallel.levelName} · {ctx.parallel.yearName}</h2>
-        <p className="text-sm text-muted-foreground">El catálogo se comparte entre los paralelos del año. La vista de calificación y la boleta usan los grupos de presentación de la institución.</p>
-        {curriculumLocked && <p className="text-sm text-muted-foreground">La distribución está protegida porque el grado ya tiene valoraciones.</p>}
-        {!program ? <Button disabled={busy} onClick={() => void prepare()}>Preparar este paralelo</Button> :
-          <details>
-            <summary className="cursor-pointer text-sm font-medium">Revisar distribución · {program.catalog.length} indicadores</summary>
-            <p className="my-3 text-xs text-muted-foreground">{ctx.catalogSource}</p>
-            <Input aria-label="Buscar indicador" className="my-3" placeholder="Buscar indicador…" value={filter} onChange={event => setFilter(event.target.value)} />
-            <div className="max-h-80 space-y-3 overflow-y-auto">
-              {matchingItems?.map(item => (
-                <label key={item.key} className="grid gap-1 border-b pb-3 text-sm">
-                  <span>{item.code} · {item.text}</span>
-                  <select className={selectClass} disabled={busy || curriculumLocked} value={distribution[item.key]} onChange={event => setDistribution(previous => ({ ...previous, [item.key]: event.target.value }))}>
-                    {ctx.ambits.map(ambit => <option key={ambit.id} value={ambit.id}>{ambit.name}</option>)}
+        <h2 className="font-semibold">Quién califica cada indicador</h2>
+        <p className="text-sm text-muted-foreground">Elige un docente o «Sin responsable». Esto solo se aplica al paralelo seleccionado.</p>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <Input aria-label="Buscar indicador" placeholder="Buscar código o descripción…" value={indicatorFilter} onChange={event => setIndicatorFilter(event.target.value)} />
+          <select aria-label="Filtrar por docente" className={selectClass} value={teacherFilter} onChange={event => setTeacherFilter(event.target.value)}>
+            <option value="">Todos los docentes</option>
+            <option value={unassigned}>Sin responsable</option>
+            {teacherOptions}
+          </select>
+          <select aria-label="Filtrar por ámbito" className={selectClass} value={ambitFilter} onChange={event => setAmbitFilter(event.target.value)}>
+            <option value="">Todos los ámbitos</option>
+            {displayAmbits.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
+          </select>
+        </div>
+        <p className="text-xs text-muted-foreground" role="status">{shownIndicators.length} de {program.catalog.length} indicadores</p>
+        {shownIndicators.length === 0 ? <p className="text-sm">No hay indicadores con esos filtros.</p> :
+          <div className="max-h-[28rem] divide-y overflow-y-auto rounded-md border">
+            {shownIndicators.map(item => {
+              const defaultTeacher = ctx.teachers.find(teacher => teacher.id === teachers[distribution[item.key]])
+              const override = indicatorTeachers[item.key]
+              return (
+                <label key={item.key} className="grid items-center gap-2 px-3 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]">
+                  <span><strong>{item.code}</strong> · {item.text}</span>
+                  <select aria-label={`Responsable de ${item.code}`} className={selectClass} disabled={busy} value={override === null ? unassigned : override ?? ''} onChange={event => setIndicatorTeacher(item.key, event.target.value)}>
+                    <option value="">{defaultTeacher ? `${defaultTeacher.name} (del ámbito)` : 'Usar el responsable del ámbito'}</option>
+                    <option value={unassigned}>Sin responsable</option>
+                    {teacherOptions}
                   </select>
                 </label>
-              ))}
-            </div>
-          </details>}
+              )
+            })}
+          </div>}
       </section>
-      {program && <>
-        <section className="space-y-3 rounded-lg border p-4">
-          <h2 className="font-semibold">Evaluación de este paralelo</h2>
+
+      {activating && <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={reviewed} disabled={busy} onChange={event => setReviewed(event.target.checked)} />
+        Confirmo la activación de la evaluación en este paralelo.
+      </label>}
+      <Button disabled={busy || (activating && !reviewed)} onClick={() => void save()}>{busy ? 'Guardando…' : 'Guardar cambios'}</Button>
+
+      <details className="space-y-4 rounded-lg border p-4">
+        <summary className="cursor-pointer font-semibold">Opciones avanzadas</summary>
+        <section className="space-y-3">
+          <h2 className="font-medium">Responsables predeterminados por ámbito</h2>
+          <label className="grid max-w-lg gap-1 text-sm">
+            Cambiar el responsable predeterminado de todos los ámbitos
+            <select className={selectClass} value={commonTeacher} disabled={busy} onChange={event => {
+              const teacherId = event.target.value
+              if (teacherId) setTeachers(Object.fromEntries(ctx.ambits.map(ambit => [ambit.id, teacherId])))
+            }}>
+              <option value="">Elegir docente</option>
+              {teacherOptions}
+            </select>
+          </label>
+          {ctx.ambits.map(ambit => (
+            <label key={ambit.id} className="grid items-center gap-2 text-sm sm:grid-cols-2">
+              {ambit.name}
+              <select className={selectClass} disabled={busy} value={teachers[ambit.id] ?? ''} onChange={event => setTeachers(previous => ({ ...previous, [ambit.id]: event.target.value }))}>
+                <option value="">Sin responsable predeterminado</option>
+                {teacherOptions}
+              </select>
+            </label>
+          ))}
+        </section>
+        <section className="space-y-3 border-t pt-3">
+          <h2 className="font-medium">Evaluación del paralelo</h2>
           <label className="grid max-w-sm gap-1 text-sm">
             Escala aplicable
             <select className={selectClass} value={scale} disabled={busy} onChange={event => setScale(event.target.value)}>
@@ -148,74 +214,27 @@ function ProgramConfiguration({ ctx, done }: { ctx: PrepContext; done: (updated:
               <option value="2025-INSTRUCTIVO">Instructivo 2025 (régimen anterior)</option>
             </select>
           </label>
-          <p className="text-xs text-muted-foreground">La escala queda protegida cuando este paralelo tiene valoraciones.</p>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={enabled} disabled={busy} onChange={event => setEnabled(event.target.checked)} />
             Activar evaluación de Preparatoria en este paralelo
           </label>
         </section>
-        <section className="space-y-3 rounded-lg border p-4">
-          <h2 className="font-semibold">Docentes de este paralelo</h2>
-          <p className="text-sm text-muted-foreground">Tutor {ctx.parallel.tutorName ?? 'sin asignar'}. Puedes elegir cualquier docente activo de la institución.</p>
-          <label className="grid max-w-lg gap-1 text-sm">
-            Asignar todos los ámbitos a
-            <select
-              className={selectClass}
-              value={commonTeacher}
-              disabled={busy}
-              onChange={event => {
-                const teacherId = event.target.value
-                if (teacherId) setTeachers(Object.fromEntries(ctx.ambits.map(ambit => [ambit.id, teacherId])))
-              }}
-            >
-              <option value="">{Object.values(teachers).some(Boolean) ? 'Asignación por ámbito' : 'Seleccionar docente'}</option>
-              {teacherOptions}
-            </select>
-          </label>
-          <details>
-            <summary className="cursor-pointer text-sm font-medium">Responsables por ámbito curricular</summary>
-            <div className="mt-3 space-y-3">
-              {(ctx.displayAmbits ?? ctx.ambits).map(group => (
-                <fieldset key={group.id} className="space-y-2 rounded-md border p-3">
-                  <legend className="px-1 text-sm font-medium">{group.name}</legend>
-              {ctx.ambits.filter(ambit => (ambit.displayAmbit ?? ambit.id) === group.id).map(ambit => (
-                <label key={ambit.id} className="grid items-center gap-2 text-sm sm:grid-cols-2">
-                  {ambit.name}
-                  <select className={selectClass} disabled={busy} value={teachers[ambit.id] ?? ''} onChange={event => setTeachers(previous => ({ ...previous, [ambit.id]: event.target.value }))}>
-                    <option value="">Seleccionar docente</option>
-                    {teacherOptions}
-                  </select>
-                </label>
-              ))}
-                </fieldset>
-              ))}
-            </div>
-          </details>
-          <details open>
-            <summary className="cursor-pointer text-sm font-medium">Especialistas por indicador</summary>
-            <p className="my-2 text-sm text-muted-foreground">La excepción aplica solo a este paralelo. Sin excepción, califica el responsable del ámbito. Para incluir un indicador en la boleta, selecciónalo en el período correspondiente desde «Elegir aprendizajes».</p>
-            <Input aria-label="Buscar indicador para asignar docente" placeholder="Código o descripción, por ejemplo I.EF." value={indicatorFilter} onChange={event => setIndicatorFilter(event.target.value)} />
-            <div className="mt-3 max-h-80 space-y-2 overflow-y-auto">
-              {program.catalog.filter(item => indicatorTeachers[item.key] || indicatorFilter.trim())
-                .filter(item => normalize(item.code + ' ' + item.text).includes(normalize(indicatorFilter.trim())))
-                .map(item => (
-                  <label key={item.key} className="grid gap-1 border-b pb-2 text-sm">
-                    <span><strong>{item.code}</strong> · {item.text}</span>
-                    <select className={selectClass} disabled={busy} value={indicatorTeachers[item.key] ?? ''} onChange={event => setIndicatorTeachers(previous => ({ ...previous, [item.key]: event.target.value }))}>
-                      <option value="">Usar responsable del ámbito</option>
-                      {teacherOptions}
-                    </select>
-                  </label>
-                ))}
-            </div>
-          </details>
-        </section>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={reviewed} disabled={busy} onChange={event => setReviewed(event.target.checked)} />
-          He revisado la distribución del grado, la escala y los responsables del paralelo.
-        </label>
-        <Button disabled={!reviewed || busy} onClick={() => void save()}>Guardar configuración</Button>
-      </>}
+        <details className="border-t pt-3">
+          <summary className="cursor-pointer text-sm font-medium">Distribución del catálogo por ámbito</summary>
+          <p className="my-2 text-xs text-muted-foreground">Esta distribución se comparte entre los paralelos del grado. {curriculumLocked ? 'Está protegida porque ya existen valoraciones.' : ctx.catalogSource}</p>
+          <Input aria-label="Buscar en la distribución del catálogo" className="my-3" placeholder="Buscar indicador…" value={filter} onChange={event => setFilter(event.target.value)} />
+          <div className="max-h-80 space-y-3 overflow-y-auto">
+            {matchingItems?.map(item => (
+              <label key={item.key} className="grid gap-1 border-b pb-3 text-sm">
+                <span>{item.code} · {item.text}</span>
+                <select className={selectClass} disabled={busy || curriculumLocked} value={distribution[item.key]} onChange={event => setDistribution(previous => ({ ...previous, [item.key]: event.target.value }))}>
+                  {ctx.ambits.map(ambit => <option key={ambit.id} value={ambit.id}>{ambit.name}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+        </details>
+      </details>
     </div>
   )
 }
