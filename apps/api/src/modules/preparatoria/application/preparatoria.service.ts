@@ -18,11 +18,12 @@ function parse<T>(schema: { safeParse: (v: unknown) => { success: true; data: T 
   return result.data
 }
 type TeacherAssignments = Record<string, unknown> & {
-  indicatorOverrides?: { byKey: Record<string, string>; teacherIds: string[] }
+  indicatorOverrides?: { byKey: Record<string, string | null>; teacherIds: string[] }
 }
 
 function teacherFor(item: Pick<CatalogItem, 'key' | 'ambit'>, data: ReturnType<typeof unpack>) {
-  return data.indicatorTeachers[item.key] ?? data.ambitTeachers[item.ambit]
+  const override = data.indicatorTeachers[item.key]
+  return override === undefined ? data.ambitTeachers[item.ambit] : override
 }
 
 function unpack(program: { catalog: unknown; selections: unknown; ambitTeachers: unknown }) {
@@ -183,18 +184,17 @@ export async function configureProgram(actor: PrepActor, parallelId: string, bod
   if (distribution.size !== existing.catalog.length || input.distribution.length !== existing.catalog.length || existing.catalog.some(item => !distribution.has(item.key))) throw new BadRequestError('La distribución debe incluir el catálogo completo, sin duplicados')
   for (const a of AMBITS) {
     const teacherId = input.ambitTeachers[a.id]
-    if (input.enabled && !ctx.teachers.some(t => t.id === teacherId)) throw new BadRequestError(`Asigna un docente activo de la institución a ${a.name}`)
     if (teacherId && !ctx.teachers.some(t => t.id === teacherId)) throw new BadRequestError('El responsable debe ser un docente activo de esta institución')
   }
   const indicatorTeachers = input.indicatorTeachers ?? existing.indicatorTeachers
   for (const [key, teacherId] of Object.entries(indicatorTeachers)) {
-    if (!distribution.has(key) || !ctx.teachers.some(t => t.id === teacherId)) {
+    if (!distribution.has(key) || (teacherId !== null && !ctx.teachers.some(t => t.id === teacherId))) {
       throw new BadRequestError('El indicador y el docente deben pertenecer al catálogo y a esta institución')
     }
   }
   const assignments = Object.fromEntries(AMBITS.flatMap(({ id }) => input.ambitTeachers[id] ? [[id, input.ambitTeachers[id]]] : []))
-  const assignedTeachers = Object.values(indicatorTeachers)
-  const ambitTeachers = assignedTeachers.length
+  const assignedTeachers = Object.values(indicatorTeachers).filter((id): id is string => id !== null)
+  const ambitTeachers = Object.keys(indicatorTeachers).length
     ? { ...assignments, indicatorOverrides: { byKey: indicatorTeachers, teacherIds: [...new Set(assignedTeachers)] } }
     : assignments
   const catalog = existing.catalog.map(item => ({ ...item, ambit: distribution.get(item.key)! }))
@@ -282,7 +282,7 @@ export async function savePreparatoryValues(actor: PrepActor, parallelId: string
   for (const value of input.values) {
     const item = data.catalog.find(i => i.key === value.itemKey)
     if (!item || !data.selections[periodId]?.includes(value.itemKey)) throw new BadRequestError('El aprendizaje no está seleccionado para este período')
-    if (!ctx.authority && teacherFor(item, data) !== actor.sub) throw new ForbiddenError('Este indicador está asignado a otro docente')
+    if (!ctx.authority && teacherFor(item, data) !== actor.sub) throw new ForbiddenError('Este indicador no está a tu cargo; puede estar asignado a otro docente o sin responsable')
   }
   if (input.comments.length && !ctx.authority && ctx.coordinator !== actor.sub) throw new ForbiddenError('Las recomendaciones generales las registra el docente coordinador')
   await mutate(actor, ctx, input.expectedRevision, 'preparatoria.values', async (tx, program) => {

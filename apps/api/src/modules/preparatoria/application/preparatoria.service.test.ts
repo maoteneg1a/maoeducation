@@ -97,6 +97,29 @@ describe('ámbito, matrícula y aislamiento de Preparatoria',()=>{
   const completeReport = await preparatoryReport('school', 'parallel', 'year', 'student', teacher)
   expect(completeReport?.rows.find(row => row.key === item.key)?.periods.p1?.code).toBe('A+')
  })
+ it('deja un indicador sin responsable, sin heredar el docente del ámbito ni borrar su valoración', async () => {
+  const admin = { ...teacher, roles: ['admin'] }
+  const original = program()
+  const ambitTeachers = Object.fromEntries(Object.entries(original.ambitTeachers).filter(([ambit]) => ambit !== 'artistic'))
+  await configureProgram(admin, 'parallel', {
+   expectedRevision: 3, enabled: true, reviewed: true, scaleVersion: original.scaleVersion,
+   ambitTeachers, indicatorTeachers: { [item.key]: null },
+   distribution: CATALOG.items.map(indicator => ({ key: indicator.key, ambit: indicator.ambit })),
+  })
+  const assignments = { ...ambitTeachers, indicatorOverrides: { byKey: { [item.key]: null }, teacherIds: [] } }
+  expect(db.preparatoryProgram.update).toHaveBeenCalledWith(expect.objectContaining({
+   data: expect.objectContaining({ ambitTeachers: assignments }),
+  }))
+  db.preparatoryProgram.findFirst.mockResolvedValue({ ...original, ambitTeachers: assignments })
+  expect((await preparatoryContext(admin, 'parallel')).program?.indicatorTeachers[item.key]).toBeNull()
+  expect((await preparatoryContext(teacher, 'parallel')).editableItemKeys).not.toContain(item.key)
+  await expect(savePreparatoryValues(teacher, 'parallel', 'p1', {
+   expectedRevision: 3, values: [{ studentId: 'student', itemKey: item.key, code: 'A+' }],
+  })).rejects.toMatchObject({ statusCode: 403 })
+  db.preparatoryValue.findMany.mockResolvedValue([{ itemKey: item.key, periodId: 'p1', code: 'B+', notes: '' }])
+  const report = await preparatoryReport('school', 'parallel', 'year', 'student', teacher)
+  expect(report?.rows.find(row => row.key === item.key)?.periods.p1?.code).toBe('B+')
+ })
  it('rechaza estudiantes ajenos a la matrícula activa dentro de la transacción',async()=>{
   db.studentEnrollment.count.mockResolvedValue(0)
   await expect(savePreparatoryValues(teacher,'parallel','p1',{expectedRevision:3,values:[{studentId:'foreign',itemKey:item.key,code:'A+'}]})).rejects.toThrow('matrícula activa')

@@ -86,7 +86,7 @@ export const configureSchema = z.object({
   expectedRevision: revision, enabled: z.boolean(), reviewed: z.literal(true),
   scaleVersion: z.enum(['2026-00082A', '2025-INSTRUCTIVO']),
   ambitTeachers: z.record(z.string().min(1)),
-  indicatorTeachers: z.record(z.string().min(1)).optional(),
+  indicatorTeachers: z.record(z.string().min(1).nullable()).optional(),
   distribution: z.array(z.object({ key: z.string(), ambit }).strict()).max(500),
 }).strict()
 export const selectionSchema = z.object({ expectedRevision: revision, itemKeys: z.array(z.string()).max(500) }).strict()
