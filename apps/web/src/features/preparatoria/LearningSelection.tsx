@@ -22,6 +22,7 @@ export function LearningSelection({ ctx, options, periodId, done }: {
   const [keys, setKeys] = useState(program.selections[periodId] ?? [])
   const [search, setSearch] = useState('')
   const [ambit, setAmbit] = useState('')
+  const [listed, setListed] = useState('all')
   const [busy, setBusy] = useState(false)
   const [source, setSource] = useState(ctx.parallel.id)
   const [sourcePeriod, setSourcePeriod] = useState('')
@@ -30,10 +31,13 @@ export function LearningSelection({ ctx, options, periodId, done }: {
     queryFn: () => prepApi.context(source),
   })
   const isClosed = ctx.periods.find(period => period.id === periodId)?.isClosed
-  const canEdit = (ambitId: string) => !isClosed && ctx.editableAmbits.includes(ambitId)
+  const editableKeys = new Set(ctx.editableItemKeys)
+  const canEdit = (key: string) => !isClosed && editableKeys.has(key)
   const selectedKeys = new Set(keys)
+  const displayAmbits = ctx.displayAmbits ?? ctx.ambits
   const visibleItems = program.catalog.filter(item =>
-    (!ambit || item.ambit === ambit) && normalize(item.code + ' ' + item.text).includes(normalize(search)),
+    (listed !== 'selected' || selectedKeys.has(item.key)) &&
+    (!ambit || (item.displayAmbit ?? item.ambit) === ambit) && normalize(item.code + ' ' + item.text).includes(normalize(search)),
   )
 
   function updateSelection(itemKeys: string[], checked: boolean) {
@@ -50,7 +54,7 @@ export function LearningSelection({ ctx, options, periodId, done }: {
   function copySelection() {
     const selected = sourceContext.data?.program?.selections[sourcePeriod]
     if (!selected) return
-    const editableItems = program.catalog.filter(item => canEdit(item.ambit))
+    const editableItems = program.catalog.filter(item => canEdit(item.key))
     const editableKeys = new Set(editableItems.map(item => item.key))
     setKeys(previous => [
       ...previous.filter(key => !editableKeys.has(key)),
@@ -76,10 +80,12 @@ export function LearningSelection({ ctx, options, periodId, done }: {
     <div className="space-y-4">
       <fieldset className="space-y-2 rounded-lg border p-3">
         <legend className="px-1 text-sm font-medium">Ámbitos del período</legend>
-        <p className="text-sm text-muted-foreground">Marca un ámbito para incluir todos sus indicadores. Puedes ajustar la selección individual abajo.</p>
+        <p className="text-sm text-muted-foreground">Marca un ámbito para incluir sus indicadores a tu cargo. Puedes ajustar la selección individual abajo.</p>
         <div className="grid gap-2 sm:grid-cols-2">
-          {ctx.ambits.map(area => {
-            const areaKeys = program.catalog.filter(item => item.ambit === area.id).map(item => item.key)
+          {displayAmbits.map(area => {
+            const areaKeys = program.catalog
+              .filter(item => (item.displayAmbit ?? item.ambit) === area.id && canEdit(item.key))
+              .map(item => item.key)
             const count = areaKeys.filter(key => selectedKeys.has(key)).length
             return (
               <label key={area.id} className="flex items-start gap-2 rounded-md border p-2 text-sm">
@@ -87,10 +93,10 @@ export function LearningSelection({ ctx, options, periodId, done }: {
                   ref={input => { if (input) input.indeterminate = count > 0 && count < areaKeys.length }}
                   className="mt-0.5"
                   checked={count > 0 && count === areaKeys.length}
-                  disabled={busy || !canEdit(area.id) || !areaKeys.length}
+                  disabled={busy || !areaKeys.length}
                   onCheckedChange={checked => updateSelection(areaKeys, checked)}
                 />
-                <span>{area.name} <span className="whitespace-nowrap text-muted-foreground">· {count}/{areaKeys.length}</span></span>
+                <span>{area.name} {!!areaKeys.length && <span className="whitespace-nowrap text-muted-foreground">· {count}/{areaKeys.length}</span>}</span>
               </label>
             )
           })}
@@ -107,7 +113,7 @@ export function LearningSelection({ ctx, options, periodId, done }: {
             <option value="">Período de origen</option>
             {sourceContext.data?.periods.map(period => <option key={period.id} value={period.id}>{period.name}</option>)}
           </select>
-          <Button variant="outline" disabled={busy || isClosed || !sourcePeriod || !ctx.editableAmbits.length || sourceContext.isFetching} onClick={copySelection}>Copiar selección</Button>
+          <Button variant="outline" disabled={busy || isClosed || !sourcePeriod || !editableKeys.size || sourceContext.isFetching} onClick={copySelection}>Copiar selección</Button>
         </div>
         {sourceContext.isError && <p role="alert">No se pudo consultar el origen.</p>}
       </details>
@@ -116,22 +122,32 @@ export function LearningSelection({ ctx, options, periodId, done }: {
         <Input aria-label="Buscar indicador" className="flex-1" placeholder="Buscar indicador…" value={search} onChange={event => setSearch(event.target.value)} />
         <select aria-label="Filtrar indicadores por ámbito" className={selectClass} value={ambit} onChange={event => setAmbit(event.target.value)}>
           <option value="">Todos los ámbitos</option>
-          {ctx.ambits.map(area => <option key={area.id} value={area.id}>{area.name}</option>)}
+          {displayAmbits.map(area => <option key={area.id} value={area.id}>{area.name}</option>)}
         </select>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <select aria-label="Estado de selección" className={selectClass} value={listed} onChange={event => setListed(event.target.value)}>
+          <option value="all">Todos los indicadores</option>
+          <option value="selected">Solo seleccionados</option>
+        </select>
+        <Button variant="outline" disabled={busy || !visibleItems.some(item => canEdit(item.key) && selectedKeys.has(item.key))}
+          onClick={() => updateSelection(visibleItems.filter(item => canEdit(item.key)).map(item => item.key), false)}>
+          Quitar seleccionados del filtro
+        </Button>
       </div>
       <div className="max-h-80 space-y-3 overflow-y-auto">
         {visibleItems.map(item => (
           <label key={item.key} className="flex gap-3 border-b pb-3 text-sm">
-            <Checkbox className="mt-1" disabled={!canEdit(item.ambit) || busy} checked={selectedKeys.has(item.key)} onCheckedChange={checked => updateSelection([item.key], checked)} />
+            <Checkbox className="mt-1" disabled={!canEdit(item.key) || busy} checked={selectedKeys.has(item.key)} onCheckedChange={checked => updateSelection([item.key], checked)} />
             <span>
-              <span className="block text-xs text-muted-foreground">{ctx.ambits.find(area => area.id === item.ambit)?.name}</span>
+              <span className="block text-xs text-muted-foreground">{displayAmbits.find(area => area.id === (item.displayAmbit ?? item.ambit))?.name}</span>
               <strong>{item.code}</strong> · {item.text}
             </span>
           </label>
         ))}
       </div>
       <div className="flex items-center gap-3">
-        <Button disabled={busy || !ctx.editableAmbits.length || isClosed} onClick={() => void save()}>Guardar selección</Button>
+        <Button disabled={busy || !editableKeys.size || isClosed} onClick={() => void save()}>Guardar selección</Button>
         <span className="text-sm">{program.catalog.filter(item => selectedKeys.has(item.key)).length} indicadores seleccionados</span>
       </div>
     </div>

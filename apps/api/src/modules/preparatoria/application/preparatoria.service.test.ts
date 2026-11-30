@@ -70,6 +70,33 @@ describe('ámbito, matrícula y aislamiento de Preparatoria',()=>{
   await expect(savePreparatoryValues(teacher,'parallel','p1',{expectedRevision:3,values:[{studentId:'student',itemKey:item.key,code:'A+'}]})).rejects.toThrow('otro docente')
   expect(db.$transaction).not.toHaveBeenCalled()
  })
+ it('delega un indicador a un especialista y conserva su valoración en la boleta del tutor', async () => {
+  const specialist = { ...teacher, sub: 'specialist' }
+  const neighboring = CATALOG.items.find(candidate => candidate.ambit === item.ambit && candidate.key !== item.key)!
+  db.preparatoryProgram.findFirst.mockResolvedValue({
+   ...program(), selections: { p1: [item.key, neighboring.key] },
+   ambitTeachers: { ...program().ambitTeachers, indicatorOverrides: { byKey: { [item.key]: specialist.sub }, teacherIds: [specialist.sub] } },
+  })
+  db.preparatoryValue.findMany.mockResolvedValue([{ studentId: 'student', itemKey: item.key, periodId: 'p1', code: 'A+', notes: '' }])
+  expect((await preparatoryContext(specialist, 'parallel')).editableItemKeys).toEqual([item.key])
+  expect((await preparatoryContext(teacher, 'parallel')).editableItemKeys).not.toContain(item.key)
+  await expect(savePreparatoryValues(teacher, 'parallel', 'p1', {
+   expectedRevision: 3, values: [{ studentId: 'student', itemKey: item.key, code: 'A+' }],
+  })).rejects.toMatchObject({ statusCode: 403 })
+  await expect(selectPeriodLearning(specialist, 'parallel', 'p1', {
+   expectedRevision: 3, itemKeys: [item.key],
+  })).rejects.toMatchObject({ statusCode: 403 })
+  await savePreparatoryValues(specialist, 'parallel', 'p1', {
+   expectedRevision: 3, values: [{ studentId: 'student', itemKey: item.key, code: 'A+' }],
+  })
+  expect(db.preparatoryValue.upsert).toHaveBeenCalledWith(expect.objectContaining({
+   update: { code: 'A+', notes: '', recordedBy: specialist.sub },
+  }))
+  const ownReport = await preparatoryReport('school', 'parallel', 'year', 'student', specialist)
+  expect(ownReport?.rows.map(row => row.key)).toEqual([item.key])
+  const completeReport = await preparatoryReport('school', 'parallel', 'year', 'student', teacher)
+  expect(completeReport?.rows.find(row => row.key === item.key)?.periods.p1?.code).toBe('A+')
+ })
  it('rechaza estudiantes ajenos a la matrícula activa dentro de la transacción',async()=>{
   db.studentEnrollment.count.mockResolvedValue(0)
   await expect(savePreparatoryValues(teacher,'parallel','p1',{expectedRevision:3,values:[{studentId:'foreign',itemKey:item.key,code:'A+'}]})).rejects.toThrow('matrícula activa')
@@ -128,7 +155,16 @@ describe('ámbito, matrícula y aislamiento de Preparatoria',()=>{
   expect(restricted!.rows).toHaveLength(5)
   const context = await preparatoryContext(mathTeacher, 'parallel')
   expect(context.editableAmbits).toEqual(['math'])
-  expect(context.program?.catalog.find(item => item.key === workbookKeys[0])?.ambit).toBe('math')
+  expect(context.displayAmbits.map(ambit => ambit.id)).toEqual(['personal', 'discovery'])
+  expect(context.program?.catalog.filter(item => item.displayAmbit === 'personal').map(item => item.key)).toEqual(workbookKeys.slice(0, 3))
+  expect(context.program?.catalog.find(item => item.key === workbookKeys[0])).toMatchObject({ ambit: 'math', displayAmbit: 'personal' })
+  expect(context.program?.catalog.find(item => item.key === unlistedMathKey)).toMatchObject({ ambit: 'math', displayAmbit: 'discovery' })
+  const tutorContext = await preparatoryContext(teacher, 'parallel')
+  expect(tutorContext.displayAmbits).toEqual(report!.ambits)
+  expect(tutorContext.program?.catalog.find(item => item.key === 'I.CI.1.10.1')?.displayAmbit).toBe('expression')
+  await expect(selectPeriodLearning(mathTeacher, 'parallel', 'p1', {
+   expectedRevision: 3, itemKeys: workbookKeys.slice(0, 4),
+  })).rejects.toMatchObject({ statusCode: 403 })
   expect(db.preparatoryProgram.update).not.toHaveBeenCalled()
   expect(db.preparatoryValue.upsert).not.toHaveBeenCalled()
   db.parallel.findFirst.mockResolvedValueOnce({ ...course, institution: { code: 'UEEU' } }).mockResolvedValueOnce(course)

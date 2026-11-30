@@ -65,6 +65,8 @@ function ProgramConfiguration({ ctx, done }: { ctx: PrepContext; done: (updated:
   const [enabled, setEnabled] = useState(ctx.program?.enabled ?? false)
   const [scale, setScale] = useState(ctx.program?.scaleVersion ?? '2026-00082A')
   const [teachers, setTeachers] = useState(ctx.program?.ambitTeachers ?? {})
+  const [indicatorTeachers, setIndicatorTeachers] = useState(ctx.program?.indicatorTeachers ?? {})
+  const [indicatorFilter, setIndicatorFilter] = useState('')
   const [distribution, setDistribution] = useState(
     () => Object.fromEntries((ctx.program?.catalog ?? []).map(item => [item.key, item.ambit])),
   )
@@ -82,6 +84,7 @@ function ProgramConfiguration({ ctx, done }: { ctx: PrepContext; done: (updated:
       setEnabled(prepared.program?.enabled ?? false)
       setScale(prepared.program?.scaleVersion ?? '2026-00082A')
       setTeachers(prepared.program?.ambitTeachers ?? {})
+      setIndicatorTeachers(prepared.program?.indicatorTeachers ?? {})
       setDistribution(Object.fromEntries((prepared.program?.catalog ?? []).map(item => [item.key, item.ambit])))
     } catch (error) {
       toast.error(getErrorMessage(error))
@@ -100,6 +103,7 @@ function ProgramConfiguration({ ctx, done }: { ctx: PrepContext; done: (updated:
         reviewed: true,
         scaleVersion: scale,
         ambitTeachers: Object.fromEntries(Object.entries(teachers).filter(([, teacherId]) => teacherId)),
+        indicatorTeachers: Object.fromEntries(Object.entries(indicatorTeachers).filter(([, teacherId]) => teacherId)),
         distribution: program.catalog.map(item => ({ key: item.key, ambit: distribution[item.key] })),
       })
       toast.success('Configuración guardada')
@@ -115,7 +119,7 @@ function ProgramConfiguration({ ctx, done }: { ctx: PrepContext; done: (updated:
     <div className="space-y-4">
       <section className="space-y-3 rounded-lg border p-4">
         <h2 className="font-semibold">Ámbitos de {ctx.parallel.levelName} · {ctx.parallel.yearName}</h2>
-        <p className="text-sm text-muted-foreground">Todos los paralelos del grado comparten los ocho ámbitos y la distribución de indicadores durante este año lectivo.</p>
+        <p className="text-sm text-muted-foreground">El catálogo se comparte entre los paralelos del año. La vista de calificación y la boleta usan los grupos de presentación de la institución.</p>
         {curriculumLocked && <p className="text-sm text-muted-foreground">La distribución está protegida porque el grado ya tiene valoraciones.</p>}
         {!program ? <Button disabled={busy} onClick={() => void prepare()}>Preparar este paralelo</Button> :
           <details>
@@ -169,9 +173,12 @@ function ProgramConfiguration({ ctx, done }: { ctx: PrepContext; done: (updated:
             </select>
           </label>
           <details>
-            <summary className="cursor-pointer text-sm font-medium">Especialistas por ámbito (opcional)</summary>
+            <summary className="cursor-pointer text-sm font-medium">Responsables por ámbito curricular</summary>
             <div className="mt-3 space-y-3">
-              {ctx.ambits.map(ambit => (
+              {(ctx.displayAmbits ?? ctx.ambits).map(group => (
+                <fieldset key={group.id} className="space-y-2 rounded-md border p-3">
+                  <legend className="px-1 text-sm font-medium">{group.name}</legend>
+              {ctx.ambits.filter(ambit => (ambit.displayAmbit ?? ambit.id) === group.id).map(ambit => (
                 <label key={ambit.id} className="grid items-center gap-2 text-sm sm:grid-cols-2">
                   {ambit.name}
                   <select className={selectClass} disabled={busy} value={teachers[ambit.id] ?? ''} onChange={event => setTeachers(previous => ({ ...previous, [ambit.id]: event.target.value }))}>
@@ -180,6 +187,26 @@ function ProgramConfiguration({ ctx, done }: { ctx: PrepContext; done: (updated:
                   </select>
                 </label>
               ))}
+                </fieldset>
+              ))}
+            </div>
+          </details>
+          <details open>
+            <summary className="cursor-pointer text-sm font-medium">Especialistas por indicador</summary>
+            <p className="my-2 text-sm text-muted-foreground">La excepción aplica solo a este paralelo. Sin excepción, califica el responsable del ámbito. Para incluir un indicador en la boleta, selecciónalo en el período correspondiente desde «Elegir aprendizajes».</p>
+            <Input aria-label="Buscar indicador para asignar docente" placeholder="Código o descripción, por ejemplo I.EF." value={indicatorFilter} onChange={event => setIndicatorFilter(event.target.value)} />
+            <div className="mt-3 max-h-80 space-y-2 overflow-y-auto">
+              {program.catalog.filter(item => indicatorTeachers[item.key] || indicatorFilter.trim())
+                .filter(item => normalize(item.code + ' ' + item.text).includes(normalize(indicatorFilter.trim())))
+                .map(item => (
+                  <label key={item.key} className="grid gap-1 border-b pb-2 text-sm">
+                    <span><strong>{item.code}</strong> · {item.text}</span>
+                    <select className={selectClass} disabled={busy} value={indicatorTeachers[item.key] ?? ''} onChange={event => setIndicatorTeachers(previous => ({ ...previous, [item.key]: event.target.value }))}>
+                      <option value="">Usar responsable del ámbito</option>
+                      {teacherOptions}
+                    </select>
+                  </label>
+                ))}
             </div>
           </details>
         </section>
