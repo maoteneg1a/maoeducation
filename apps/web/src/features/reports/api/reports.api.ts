@@ -1,5 +1,6 @@
 import type { PrepReport } from '@/features/preparatoria/preparatoria.api'
 import { apiClient, apiGet, apiPut } from '@/shared/lib/api-client'
+import type { BoardData } from '@/features/course-boards/api/course-boards.api'
 
 export interface GradesReportData {
   assignment: {
@@ -191,6 +192,15 @@ export function getMyGrades(params: { periodId: string; studentId?: string | nul
 export function getGradesReport(params: { courseAssignmentId: string; periodId: string }) {
   return apiGet<GradesReportData>('reports/grades', params)
 }
+
+export interface ConsolidatedOptionsData {
+  years: Array<{ id: string; name: string; isActive: boolean }>
+  yearId: string
+  parallels: Array<{ id: string; name: string }>
+  periods: Array<{ id: string; name: string; isActive: boolean }>
+}
+export const getConsolidatedOptions = (yearId?: string) => apiGet<ConsolidatedOptionsData>('reports/consolidated-options', yearId ? { yearId } : undefined)
+export const getAcademicConsolidated = (parallelId: string, periodId: string) => apiGet<BoardData['matrix']>('reports/consolidated', { parallelId, periodId })
 
 export function getAttendanceReport(params: { courseAssignmentId?: string; parallelId?: string; startDate: string; endDate: string }) {
   return apiGet<AttendanceReportData>('reports/attendance', params)

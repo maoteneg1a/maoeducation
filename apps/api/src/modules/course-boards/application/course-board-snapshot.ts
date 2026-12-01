@@ -6,6 +6,8 @@ import { DEFAULT_QUALITATIVE_VALUE_SCALE } from '../../reports/infrastructure/pr
 import { DEFAULT_QUALITATIVE_REPORTING_POLICY, qualitativeReportCode, usesQualitativeReporting, type QualitativeReportingPolicy } from '../../../shared/domain/qualitative-reporting'
 import { boardConfig } from '../domain/course-board-config'
 import type { BoardSnapshot } from '../domain/course-board.types'
+import { isPreparatoryLevel } from '../../preparatoria/domain/preparatoria-policy'
+import { preparatoryBoardSummary } from '../../preparatoria/application/preparatoria.service'
 
 export async function buildBoardSnapshot(db: Prisma.TransactionClient, institutionId: string, parallelId: string, periodId: string): Promise<BoardSnapshot> {
   const parallel = await db.parallel.findFirstOrThrow({
@@ -13,7 +15,7 @@ export async function buildBoardSnapshot(db: Prisma.TransactionClient, instituti
     include: { level: true, academicYear: true, tutor: { select: { profile: true } } },
   })
   const [institution, period, assignments, enrollments] = await Promise.all([
-    db.institution.findUniqueOrThrow({ where: { id: institutionId }, select: { name: true, settings: true } }),
+    db.institution.findUniqueOrThrow({ where: { id: institutionId }, select: { name: true, code: true, settings: true } }),
     db.academicPeriod.findFirstOrThrow({ where: { id: periodId, academicYearId: parallel.academicYearId } }),
     db.courseAssignment.findMany({
       where: { institutionId, parallelId, academicYearId: parallel.academicYearId, isActive: true },
@@ -48,22 +50,31 @@ export async function buildBoardSnapshot(db: Prisma.TransactionClient, instituti
   const recoveryByStudent = new Map(recoveries.map((r) => [`${r.studentId}:${r.courseAssignmentId}`, r.score == null ? null : Number(r.score)]))
   const rules = resolveAgreement(institution.settings, parallel.academicYearId)
   const name = (p: { firstName: string; lastName: string } | null) => p ? `${p.lastName} ${p.firstName}`.trim() : 'Sin nombre'
+  const preparatory = isPreparatoryLevel(parallel.level)
+    ? await preparatoryBoardSummary(db, institutionId, institution.code, parallel.id, parallel.academicYearId, parallel.academicYear.name, periodId, studentIds)
+    : null
   return {
     institutionName: institution.name, logoUrl: (institution.settings as { branding?: { logoUrl?: string } })?.branding?.logoUrl ?? null, parallelName: `${parallel.level.name} ${parallel.name}`,
     yearName: parallel.academicYear.name, periodName: period.name, tutorName: parallel.tutor ? name(parallel.tutor.profile) : 'Sin tutor asignado',
-    generatedAt: new Date().toISOString(), config: cfg,
+    generatedAt: new Date().toISOString(), config: cfg, evaluationMode: preparatory ? 'preparatory' : 'numeric',
+    preparatoryScale: preparatory?.scale ?? undefined,
     qualitativeReporting: {
       enabled: qualitativeByLevel,
       scale: reportPolicy?.scale ?? [],
       notEvaluatedCode: reportPolicy?.notEvaluatedCode ?? 'NE',
       notEvaluatedLabel: reportPolicy?.notEvaluatedLabel ?? 'No evaluado',
     },
-    subjects: assignments.map((a) => ({ id: a.id, name: a.subject.name, teacherId: a.teacherId, teacherName: name(a.teacher.profile), isQualitative: a.subject.isQualitative })),
+    subjects: preparatory
+      ? preparatory.ambits.map((ambit) => ({ id: ambit.id, name: ambit.name, teacherId: '', teacherName: 'Valoraciones de Preparatoria', isQualitative: true }))
+      : assignments.map((a) => ({ id: a.id, name: a.subject.name, teacherId: a.teacherId, teacherName: name(a.teacher.profile), isQualitative: a.subject.isQualitative })),
     rows: enrollments.map(({ student }) => {
       const b = behavior.find((item) => item.studentId === student.id)
       return {
         id: student.id, name: name(student.profile), dni: student.profile?.dni ?? null,
-        grades: assignments.map((a) => {
+        grades: preparatory ? preparatory.ambits.map((ambit) => {
+          const cell = preparatory.cells.get(`${student.id}:${ambit.id}`)
+          return { assignmentId: ambit.id, value: null, display: cell?.display ?? '—', qualitativeCounts: cell?.counts ?? {}, missingCount: cell?.missingCount ?? ambit.itemKeys.length, partial: (cell?.missingCount ?? ambit.itemKeys.length) > 0 }
+        }) : assignments.map((a) => {
           const s = summaries.get(`${student.id}:${a.id}:${periodId}`)
           const value = applyRecovery(s?.total ?? null, recoveryByStudent.get(`${student.id}:${a.id}`) ?? null, grading.pedagogicRecovery?.mode ?? 'replace_if_higher')
           const partial = value != null && (!s || ((a.examWeight < 100 && s.insumosBase == null)

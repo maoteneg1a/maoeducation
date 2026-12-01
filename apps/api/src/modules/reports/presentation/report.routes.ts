@@ -1,7 +1,7 @@
 import { preparatoryTeacherScope } from '../../preparatoria/domain/preparatoria-scope'
 import { preparatoryReport } from '../../preparatoria/application/preparatoria.service'
 import { agreementFor } from '../../../shared/infrastructure/services/agreement.service'
-import { actorOf } from '../../../shared/infrastructure/services/actor'
+import { actorOf, isAuthority } from '../../../shared/infrastructure/services/actor'
 import {
   forBulletin,
   listForEntry as listRecommendations,
@@ -13,7 +13,7 @@ import { PrismaInstitutionRepository } from '../../institution/infrastructure/re
 import { buildBulletinPdf, buildBulletinsPdf, type BulletinPdfData } from '../application/services/bulletin-pdf.service'
 import { assertParallelInScope } from '../../../shared/infrastructure/services/teacher-scope.service'
 import { STUDENT_ENROLLMENT_ORDER } from '../../../shared/infrastructure/services/enrollment-query'
-import { NotFoundError } from '../../../shared/domain/errors/app.errors'
+import { ForbiddenError, NotFoundError } from '../../../shared/domain/errors/app.errors'
 import { authMiddleware } from '../../../shared/infrastructure/middleware/auth.middleware'
 import { requirePermission } from '../../../shared/infrastructure/middleware/rbac.middleware'
 import { prisma } from '../../../shared/infrastructure/database/prisma'
@@ -25,6 +25,7 @@ import type {
   BulletinOptionsQuery,
   BulletinReportQuery,
 } from '../application/dtos/report.dto'
+import { buildBoardSnapshot } from '../../course-boards/application/course-board-snapshot'
 
 const repo = new PrismaReportRepository()
 const institutionRepo = new PrismaInstitutionRepository()
@@ -225,6 +226,26 @@ export default async function reportRoutes(app: FastifyInstance) {
       return reply.send(result)
     },
   )
+
+  app.get<{ Querystring: { yearId?: string } }>('/reports/consolidated-options', async (req) => {
+    const authority = isAuthority(actorOf(req.user))
+    const years = await prisma.academicYear.findMany({ where: { institutionId: req.user.institutionId }, select: { id: true, name: true, isActive: true }, orderBy: { startDate: 'desc' } })
+    const yearId = req.query.yearId || years.find((year) => year.isActive)?.id || years[0]?.id
+    const [parallels, periods] = yearId ? await Promise.all([
+      prisma.parallel.findMany({ where: { institutionId: req.user.institutionId, academicYearId: yearId, ...(authority ? {} : { tutorId: req.user.sub }) }, select: { id: true, name: true, level: { select: { name: true, sortOrder: true } } }, orderBy: [{ level: { sortOrder: 'asc' } }, { name: 'asc' }] }),
+      prisma.academicPeriod.findMany({ where: { academicYearId: yearId, academicYear: { institutionId: req.user.institutionId } }, select: { id: true, name: true, isActive: true }, orderBy: { periodNumber: 'asc' } }),
+    ]) : [[], []]
+    return { years, yearId, parallels: parallels.map((parallel) => ({ id: parallel.id, name: `${parallel.level.name} ${parallel.name}` })), periods }
+  })
+
+  app.get<{ Querystring: { parallelId: string; periodId: string } }>('/reports/consolidated', async (req) => {
+    const parallel = await prisma.parallel.findFirst({ where: { id: req.query.parallelId, institutionId: req.user.institutionId }, select: { id: true, tutorId: true, academicYearId: true } })
+    if (!parallel) throw new NotFoundError('Curso no encontrado')
+    if (!isAuthority(actorOf(req.user)) && parallel.tutorId !== req.user.sub) throw new ForbiddenError('Solo el tutor o una autoridad puede consultar el consolidado del curso')
+    const period = await prisma.academicPeriod.findFirst({ where: { id: req.query.periodId, academicYearId: parallel.academicYearId } })
+    if (!period) throw new NotFoundError('Período no encontrado')
+    return prisma.$transaction((db) => buildBoardSnapshot(db, req.user.institutionId, parallel.id, period.id), { timeout: 30000 })
+  })
 
   app.get<{ Querystring: AttendanceReportQuery }>(
     '/reports/attendance',

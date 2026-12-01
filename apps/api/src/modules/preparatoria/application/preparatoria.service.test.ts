@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const db=vi.hoisted(()=>({user:{findMany:vi.fn()},parallel:{findFirst:vi.fn(),findMany:vi.fn()},preparatoryProgram:{findFirst:vi.fn(),findMany:vi.fn(),updateMany:vi.fn(),update:vi.fn(),upsert:vi.fn()},studentEnrollment:{findMany:vi.fn(),count:vi.fn()},preparatoryValue:{findMany:vi.fn(),count:vi.fn(),upsert:vi.fn()},preparatoryComment:{findMany:vi.fn(),upsert:vi.fn()},auditLog:{create:vi.fn()},$executeRaw:vi.fn(),$transaction:vi.fn()}))
 vi.mock('../../../shared/infrastructure/database/prisma',()=>({prisma:db}))
-import { preparatoryContext, preparatoryOptions, selectPeriodLearning, savePreparatoryValues, configureProgram, prepareProgram, preparatoryReport, type PrepActor } from './preparatoria.service'
+import { preparatoryBoardSummary, preparatoryContext, preparatoryOptions, selectPeriodLearning, savePreparatoryValues, configureProgram, prepareProgram, preparatoryReport, type PrepActor } from './preparatoria.service'
 import { AMBITS, CATALOG, UEEU_FIRST_TERM_INDICATOR_KEYS, scaleFor, valuesSchema } from '../domain/preparatoria-policy'
 const teacher={sub:'teacher',institutionId:'school',roles:['teacher'],permissions:['grades:read:own','grades:write:own']} as PrepActor
 const item=CATALOG.items[0]
@@ -11,6 +11,14 @@ beforeEach(()=>{
  vi.resetAllMocks();db.user.findMany.mockResolvedValue([{id:'teacher',profile:{firstName:'Docente',lastName:'Prueba'}}]);db.parallel.findFirst.mockResolvedValue(parallel());db.preparatoryProgram.findFirst.mockResolvedValue(program());db.preparatoryProgram.updateMany.mockResolvedValue({count:1});db.studentEnrollment.count.mockResolvedValue(1);db.studentEnrollment.findMany.mockResolvedValue([{student:{id:'student',profile:{firstName:'Ana',lastName:'Prueba',dni:'E001'}}}]);db.preparatoryValue.findMany.mockResolvedValue([]);db.preparatoryComment.findMany.mockResolvedValue([]);db.preparatoryValue.count.mockResolvedValue(0);db.$transaction.mockImplementation(async(fn:any)=>fn(db))
 })
 describe('ámbito, matrícula y aislamiento de Preparatoria',()=>{
+ it('proyecta valoraciones por ámbito sin escribir ni calcular promedios',async()=>{
+  db.preparatoryValue.findMany.mockResolvedValue([{studentId:'student',itemKey:item.key,code:'A+'}])
+  const result=await preparatoryBoardSummary(db as any,'school','SCHOOL','parallel','year','2026','p1',['student'])
+  expect(result?.ambits).toHaveLength(1)
+  expect(result?.cells.get(`student:${result.ambits[0].id}`)).toMatchObject({counts:{'A+':1},missingCount:0})
+  expect(db.preparatoryProgram.update).not.toHaveBeenCalled()
+  expect(db.preparatoryValue.upsert).not.toHaveBeenCalled()
+ })
  it('consulta con institución y verifica asignación real, incluso con permiso all',async()=>{
   await expect(preparatoryContext({...teacher,sub:'other',permissions:['grades:write:all']},'parallel')).rejects.toThrow()
   expect(db.parallel.findFirst).toHaveBeenCalledWith(expect.objectContaining({where:{id:'parallel',institutionId:'school'}}))
