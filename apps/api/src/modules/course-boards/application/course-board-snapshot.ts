@@ -58,6 +58,7 @@ export async function buildBoardSnapshot(db: Prisma.TransactionClient, instituti
     yearName: parallel.academicYear.name, periodName: period.name, tutorName: parallel.tutor ? name(parallel.tutor.profile) : 'Sin tutor asignado',
     generatedAt: new Date().toISOString(), config: cfg, evaluationMode: preparatory ? 'preparatory' : 'numeric',
     preparatoryScale: preparatory?.scale ?? undefined,
+    preparatoryIndicators: preparatory?.indicators ?? undefined,
     qualitativeReporting: {
       enabled: qualitativeByLevel,
       scale: reportPolicy?.scale ?? [],
@@ -73,7 +74,7 @@ export async function buildBoardSnapshot(db: Prisma.TransactionClient, instituti
         id: student.id, name: name(student.profile), dni: student.profile?.dni ?? null,
         grades: preparatory ? preparatory.ambits.map((ambit) => {
           const cell = preparatory.cells.get(`${student.id}:${ambit.id}`)
-          return { assignmentId: ambit.id, value: null, display: cell?.display ?? '—', qualitativeCounts: cell?.counts ?? {}, missingCount: cell?.missingCount ?? ambit.itemKeys.length, partial: (cell?.missingCount ?? ambit.itemKeys.length) > 0 }
+          return { assignmentId: ambit.id, value: null, display: cell?.display ?? '—', qualitativeCode: cell?.averageCode ?? null, qualitativeCounts: cell?.counts ?? {}, qualitativeDetails: cell?.details ?? [], missingCount: cell?.missingCount ?? ambit.itemKeys.length, partial: (cell?.missingCount ?? ambit.itemKeys.length) > 0 }
         }) : assignments.map((a) => {
           const s = summaries.get(`${student.id}:${a.id}:${periodId}`)
           const value = applyRecovery(s?.total ?? null, recoveryByStudent.get(`${student.id}:${a.id}`) ?? null, grading.pedagogicRecovery?.mode ?? 'replace_if_higher')

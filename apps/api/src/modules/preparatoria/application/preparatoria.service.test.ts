@@ -11,11 +11,24 @@ beforeEach(()=>{
  vi.resetAllMocks();db.user.findMany.mockResolvedValue([{id:'teacher',profile:{firstName:'Docente',lastName:'Prueba'}}]);db.parallel.findFirst.mockResolvedValue(parallel());db.preparatoryProgram.findFirst.mockResolvedValue(program());db.preparatoryProgram.updateMany.mockResolvedValue({count:1});db.studentEnrollment.count.mockResolvedValue(1);db.studentEnrollment.findMany.mockResolvedValue([{student:{id:'student',profile:{firstName:'Ana',lastName:'Prueba',dni:'E001'}}}]);db.preparatoryValue.findMany.mockResolvedValue([]);db.preparatoryComment.findMany.mockResolvedValue([]);db.preparatoryValue.count.mockResolvedValue(0);db.$transaction.mockImplementation(async(fn:any)=>fn(db))
 })
 describe('ámbito, matrícula y aislamiento de Preparatoria',()=>{
- it('proyecta valoraciones por ámbito sin escribir ni calcular promedios',async()=>{
+ it('deriva un solo resultado por ámbito ignorando NE y conserva el detalle por indicador',async()=>{
+  const ambitItems=CATALOG.items.filter(i=>i.ambit===item.ambit).slice(0,4)
+  db.preparatoryProgram.findFirst.mockResolvedValue({...program(),selections:{p1:ambitItems.map(i=>i.key)}})
+  db.preparatoryValue.findMany.mockResolvedValue([{studentId:'student',itemKey:ambitItems[0].key,code:'A+'},{studentId:'student',itemKey:ambitItems[1].key,code:'C+'},{studentId:'student',itemKey:ambitItems[2].key,code:'NE'}])
+  const result=await preparatoryBoardSummary(db as any,'school','SCHOOL','parallel','year','2026','p1',['student'])
+  const cell=result?.cells.get(`student:${result.ambits[0].id}`)
+  expect(cell).toMatchObject({averageCode:'B+',display:'B+',missingCount:1})
+  expect(cell?.details).toEqual(ambitItems.map((i,idx)=>({itemKey:i.key,code:['A+','C+','NE',null][idx]})))
+  expect(result?.indicators.map(i=>i.key)).toEqual(ambitItems.map(i=>i.key))
+  db.preparatoryValue.findMany.mockResolvedValue([{studentId:'student',itemKey:ambitItems[0].key,code:'NE'}])
+  const onlyNe=await preparatoryBoardSummary(db as any,'school','SCHOOL','parallel','year','2026','p1',['student'])
+  expect(onlyNe?.cells.get(`student:${onlyNe.ambits[0].id}`)?.averageCode).toBe('NE')
+ })
+ it('proyecta valoraciones por ámbito sin escribir valoraciones',async()=>{
   db.preparatoryValue.findMany.mockResolvedValue([{studentId:'student',itemKey:item.key,code:'A+'}])
   const result=await preparatoryBoardSummary(db as any,'school','SCHOOL','parallel','year','2026','p1',['student'])
   expect(result?.ambits).toHaveLength(1)
-  expect(result?.cells.get(`student:${result.ambits[0].id}`)).toMatchObject({counts:{'A+':1},missingCount:0})
+  expect(result?.cells.get(`student:${result.ambits[0].id}`)).toMatchObject({averageCode:'A+',counts:{'A+':1},missingCount:0})
   expect(db.preparatoryProgram.update).not.toHaveBeenCalled()
   expect(db.preparatoryValue.upsert).not.toHaveBeenCalled()
  })

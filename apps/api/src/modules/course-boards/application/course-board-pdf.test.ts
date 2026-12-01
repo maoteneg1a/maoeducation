@@ -34,7 +34,7 @@ describe('printable course board documents', () => {
       evaluationMode: 'preparatory' as const,
       preparatoryScale: [{ code: 'A+', label: 'Alcanzado' }, { code: 'A-', label: 'En proceso' }],
       subjects: [{ id: 'prep:identity', name: 'Identidad y autonomía', teacherId: '', teacherName: 'Preparatoria', isQualitative: true }],
-      rows: sampleBoard.rows.slice(0, 2).map((row) => ({ ...row, grades: [{ assignmentId: 'prep:identity', value: null, display: 'A+ × 2', qualitativeCounts: { 'A+': 2, 'A-': 0 }, missingCount: 0, partial: false }] })),
+      rows: sampleBoard.rows.slice(0, 2).map((row) => ({ ...row, grades: [{ assignmentId: 'prep:identity', value: null, display: 'A+', qualitativeCode: 'A+', qualitativeCounts: { 'A+': 2, 'A-': 0 }, missingCount: 0, partial: false }] })),
     }
     const pdf = await buildBoardPdf(preparatory)
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-')
