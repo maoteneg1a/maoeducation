@@ -15,6 +15,16 @@ export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: Board
     doc.on('end', () => resolve(Buffer.concat(chunks)))
     const style = documentStyle(snapshot)
     const qualitativeReporting = snapshot.qualitativeReporting
+    const averageRangeColor = (value: number | null) => {
+      if (value == null) return '#E2E8F0'
+      const scale = qualitativeReporting?.scale?.length
+        ? [...qualitativeReporting.scale].sort((a, b) => b.min - a.min)
+        : [{ min: 7 }, { min: 5 }, { min: 0 }]
+      const index = scale.findIndex((band, bandIndex) => value >= band.min && (bandIndex === 0 || value < scale[bandIndex - 1].min))
+      if (index <= 0) return '#DCFCE7'
+      if (index >= scale.length - 1) return '#FEE2E2'
+      return '#FEF3C7'
+    }
     installBoardWatermark(doc, snapshot)
     doc.fillColor(style.textColor)
     function header(title: string) {
@@ -73,7 +83,7 @@ export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: Board
         const averageHeight = 24
         if (doc.y + averageHeight > doc.page.height - 64) { doc.addPage({ size: paperSize, layout: 'landscape', margin: 34 }); tableHeader() }
         const averageY = doc.y
-        doc.save().fillColor(style.tableHeaderBackground).rect(34, averageY - 2, tableWidth, averageHeight).fill().restore()
+        doc.save().fillColor(style.tableHeaderBackground).rect(34, averageY - 2, numberWidth + nameWidth, averageHeight).fill().restore()
         doc.fillColor(style.textColor).font('Helvetica-Bold').fontSize(Math.max(7, fontSize))
         doc.text('PROMEDIO POR MATERIA', 34 + numberWidth + 3, averageY + 4, { width: nameWidth - 8 })
         subjects.forEach((subject, i) => {
@@ -85,7 +95,9 @@ export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: Board
           const qualitative = qualitativeReporting?.enabled && average != null
             ? toQualitativeCode(average, qualitativeReporting.scale)
             : null
-          doc.text(qualitative ? `${numeric} · ${qualitative}` : numeric, 34 + numberWidth + nameWidth + i * colWidth + 3, averageY + 4, { width: colWidth - 6, align: 'center' })
+          const cellX = 34 + numberWidth + nameWidth + i * colWidth
+          doc.save().fillColor(averageRangeColor(average)).rect(cellX, averageY - 2, colWidth, averageHeight).fill().restore()
+          doc.fillColor('#172033').text(qualitative ? `${numeric} · ${qualitative}` : numeric, cellX + 3, averageY + 4, { width: colWidth - 6, align: 'center' })
         })
         doc.x = 34; doc.y = averageY + averageHeight
         doc.fillColor(style.textColor).font('Helvetica').fontSize(7).text('— Sin calificación registrada. * Faltan componentes de la nota del período.', 34, doc.y + 4, { width: tableWidth })

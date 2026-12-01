@@ -1,4 +1,5 @@
 import { toQualitativeCode, type QualitativeBand } from './grade-math'
+import { findGradeByCode } from './grade-catalog'
 
 export type ReportingSublevel = 'inicial' | 'preparatoria' | 'elemental' | 'media' | 'superior' | 'bgu'
 export interface QualitativeReportingPolicy {
@@ -12,7 +13,8 @@ export interface QualitativeReportingPolicy {
 
 export function usesQualitativeReporting(policy: QualitativeReportingPolicy | undefined, level: { code: string; subnivel: string | null }): boolean {
   if (!policy?.enabled) return false
-  return policy.levelCodes.includes(level.code) || (!!level.subnivel && policy.sublevels.includes(level.subnivel as ReportingSublevel))
+  const sublevel = level.subnivel ?? findGradeByCode(level.code)?.subnivel ?? null
+  return policy.levelCodes.includes(level.code.trim().toUpperCase()) || (!!sublevel && policy.sublevels.includes(sublevel as ReportingSublevel))
 }
 
 export function qualitativeReportCode(value: number | null, policy: QualitativeReportingPolicy): string {
