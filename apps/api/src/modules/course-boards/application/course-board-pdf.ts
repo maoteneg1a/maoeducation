@@ -75,7 +75,10 @@ export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: Board
           doc.text(row.name, 34 + numberWidth + 3, y, { width: nameWidth - 8 })
           subjects.forEach((subject, i) => {
             const grade = row.grades.find((item) => item.assignmentId === subject.id)
-            doc.text(`${grade?.display ?? '—'}${grade?.partial ? ' *' : ''}`, 34 + numberWidth + nameWidth + i * colWidth + 3, y, { width: colWidth - 6, align: 'center' })
+            const gradeDisplay = qualitativeReporting?.enabled && grade?.qualitativeCode
+              ? `${grade.qualitativeCode}  ${grade.numericDisplay ?? (grade.value == null ? '—' : grade.value.toFixed(2))}`
+              : grade?.display ?? '—'
+            doc.text(`${gradeDisplay}${grade?.partial ? ' *' : ''}`, 34 + numberWidth + nameWidth + i * colWidth + 3, y, { width: colWidth - 6, align: 'center' })
           })
           doc.moveTo(34, y + height - 3).lineTo(doc.page.width - 34, y + height - 3).strokeColor(style.borderColor).lineWidth(0.3).stroke()
           doc.x = 34; doc.y = y + height
@@ -97,7 +100,7 @@ export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: Board
             : null
           const cellX = 34 + numberWidth + nameWidth + i * colWidth
           doc.save().fillColor(averageRangeColor(average)).rect(cellX, averageY - 2, colWidth, averageHeight).fill().restore()
-          doc.fillColor('#172033').text(qualitative ? `${numeric} · ${qualitative}` : numeric, cellX + 3, averageY + 4, { width: colWidth - 6, align: 'center' })
+          doc.fillColor('#172033').text(qualitative ? `${qualitative}  ${numeric}` : numeric, cellX + 3, averageY + 4, { width: colWidth - 6, align: 'center' })
         })
         doc.x = 34; doc.y = averageY + averageHeight
         doc.fillColor(style.textColor).font('Helvetica').fontSize(7).text('— Sin calificación registrada. * Faltan componentes de la nota del período.', 34, doc.y + 4, { width: tableWidth })
