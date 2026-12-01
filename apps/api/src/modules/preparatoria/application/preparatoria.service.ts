@@ -305,7 +305,7 @@ export async function savePreparatoryValues(actor: PrepActor, parallelId: string
   return preparatorySheet(actor, parallelId, periodId)
 }
 
-/** Proyección de solo lectura para consolidados. No calcula ni persiste promedios. */
+/** Proyección de solo lectura para consolidados. El resultado por ámbito es una equivalencia visual (promedio de posiciones en la escala, sin NE); nunca se persiste. */
 export async function preparatoryBoardSummary(
   db: Prisma.TransactionClient,
   institutionId: string,
@@ -337,18 +337,22 @@ export async function preparatoryBoardSummary(
     select: { studentId: true, itemKey: true, code: true },
   })
   const scale = scaleFor(program.scaleVersion)
-  const cells = new Map<string, { display: string; counts: Record<string, number>; missingCount: number }>()
+  const gradableScale = scale.filter((item) => item.code !== 'NE')
+  const cells = new Map<string, { display: string; averageCode: string | null; counts: Record<string, number>; missingCount: number; details: Array<{ itemKey: string; code: string | null }> }>()
   for (const studentId of studentIds) {
     for (const ambit of ambits) {
       const ambitValues = values.filter((value) => value.studentId === studentId && ambit.itemKeys.includes(value.itemKey))
       const counts = Object.fromEntries(scale.map((item) => [item.code, ambitValues.filter((value) => value.code === item.code).length]))
       const missingCount = ambit.itemKeys.length - ambitValues.filter((value) => !!value.code).length
-      const parts = scale.filter((item) => counts[item.code] > 0).map((item) => `${item.code} × ${counts[item.code]}`)
-      if (missingCount > 0) parts.push(`Pend. × ${missingCount}`)
-      cells.set(`${studentId}:${ambit.id}`, { display: parts.join(' · ') || '—', counts, missingCount })
+      const indexes = ambitValues.map((value) => gradableScale.findIndex((item) => item.code === value.code)).filter((index) => index >= 0)
+      const averageCode = indexes.length ? gradableScale[Math.round(indexes.reduce((sum, index) => sum + index, 0) / indexes.length)]?.code ?? null : counts.NE > 0 ? 'NE' : null
+      cells.set(`${studentId}:${ambit.id}`, {
+        display: averageCode ?? (missingCount > 0 ? 'Pend.' : '—'), averageCode, counts, missingCount,
+        details: ambit.itemKeys.map((itemKey) => ({ itemKey, code: ambitValues.find((value) => value.itemKey === itemKey)?.code ?? null })),
+      })
     }
   }
-  return { ambits, scale, cells }
+  return { ambits, scale, cells, indicators: selectedItems.map((item) => ({ key: item.key, code: item.code, text: item.text, ambitId: `prep:${layout.ambitFor(item)}` })) }
 }
 
 /** Usado solo después de que el informe habitual verifica la autorización sobre el estudiante. */

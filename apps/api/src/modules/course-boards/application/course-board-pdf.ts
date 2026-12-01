@@ -88,11 +88,11 @@ export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: Board
         const averageY = doc.y
         doc.save().fillColor(style.tableHeaderBackground).rect(34, averageY - 2, numberWidth + nameWidth, averageHeight).fill().restore()
         doc.fillColor(style.textColor).font('Helvetica-Bold').fontSize(Math.max(7, fontSize))
-        doc.text(snapshot.evaluationMode === 'preparatory' ? 'DISTRIBUCIÓN DEL CURSO' : 'PROMEDIO POR MATERIA', 34 + numberWidth + 3, averageY + 4, { width: nameWidth - 8 })
+        doc.text(snapshot.evaluationMode === 'preparatory' ? 'RESULTADOS DEL CURSO' : 'PROMEDIO POR MATERIA', 34 + numberWidth + 3, averageY + 4, { width: nameWidth - 8 })
         subjects.forEach((subject, i) => {
           if (snapshot.evaluationMode === 'preparatory') {
-            const counts = Object.fromEntries((snapshot.preparatoryScale ?? []).map((scale) => [scale.code, snapshot.rows.reduce((total, row) => total + (row.grades.find((item) => item.assignmentId === subject.id)?.qualitativeCounts?.[scale.code] ?? 0), 0)]))
-            const missing = snapshot.rows.reduce((total, row) => total + (row.grades.find((item) => item.assignmentId === subject.id)?.missingCount ?? 0), 0)
+            const counts = Object.fromEntries((snapshot.preparatoryScale ?? []).map((scale) => [scale.code, snapshot.rows.filter((row) => row.grades.find((item) => item.assignmentId === subject.id)?.qualitativeCode === scale.code).length]))
+            const missing = snapshot.rows.filter((row) => !row.grades.find((item) => item.assignmentId === subject.id)?.qualitativeCode).length
             const display = (snapshot.preparatoryScale ?? []).filter((scale) => counts[scale.code] > 0).map((scale) => `${scale.code}×${counts[scale.code]}`).concat(missing > 0 ? [`Pend.×${missing}`] : []).join(' · ') || '—'
             const cellX = 34 + numberWidth + nameWidth + i * colWidth
             doc.save().fillColor('#EEF2FF').rect(cellX, averageY - 2, colWidth, averageHeight).fill().restore()
