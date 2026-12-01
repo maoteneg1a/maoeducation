@@ -36,12 +36,15 @@ export function GradingConfigPage() {
     Number.isFinite(cfg.defaultProjectWeight) && cfg.defaultProjectWeight >= 0 && cfg.defaultProjectWeight <= cfg.defaultExamWeight
   const refuerzo = cfg.formativeReinforcement
   const refuerzoValid = refuerzo.reinforcementWeight > 0 && refuerzo.reinforcementWeight < 100 && refuerzo.cap > 0 && refuerzo.cap <= cfg.gradingScaleMax
+  const qualitativeReportingValid = !cfg.qualitativeReporting.enabled || (cfg.qualitativeReporting.scale.length > 0 && cfg.qualitativeReporting.scale.every((band) => band.code.trim() && band.label.trim() && band.min >= 0 && band.max <= cfg.gradingScaleMax && band.min <= band.max) && !!cfg.qualitativeReporting.notEvaluatedCode.trim())
   const examPercent = cfg.defaultExamWeight - cfg.defaultProjectWeight
 
   const setScale = (i: number, patch: Partial<QualitativeLevel>) =>
     setCfg({ ...cfg, qualitativeScale: cfg.qualitativeScale.map((l, idx) => (idx === i ? { ...l, ...patch } : l)) })
   const setBehavior = (i: number, patch: Partial<BehaviorLevel>) =>
     setCfg({ ...cfg, behaviorScale: cfg.behaviorScale.map((l, idx) => (idx === i ? { ...l, ...patch } : l)) })
+  const setReportingScale = (i: number, patch: Partial<QualitativeLevel>) =>
+    setCfg({ ...cfg, qualitativeReporting: { ...cfg.qualitativeReporting, scale: cfg.qualitativeReporting.scale.map((l, idx) => (idx === i ? { ...l, ...patch } : l)) } })
   const setGradingScaleMax = (nextMax: number) => {
     if (!Number.isFinite(nextMax) || nextMax <= 0 || cfg.gradingScaleMax <= 0) return
     const ratio = nextMax / cfg.gradingScaleMax
@@ -54,6 +57,10 @@ export function GradingConfigPage() {
         min: scaled(level.min),
         max: scaled(level.max),
       })),
+      qualitativeReporting: {
+        ...cfg.qualitativeReporting,
+        scale: cfg.qualitativeReporting.scale.map((level) => ({ ...level, min: scaled(level.min), max: scaled(level.max) })),
+      },
       formativeReinforcement: { ...cfg.formativeReinforcement, cap: scaled(cfg.formativeReinforcement.cap) },
       promotion: {
         ...cfg.promotion,
@@ -72,7 +79,7 @@ export function GradingConfigPage() {
           <h1 className="text-2xl font-bold">Configuración de calificación</h1>
           <p className="text-sm text-muted-foreground">Escala cualitativa, comportamiento y reglas de promoción</p>
         </div>
-        <Button onClick={() => update.mutate(cfg)} loading={update.isPending} disabled={!weightsValid || !refuerzoValid}>Guardar</Button>
+        <Button onClick={() => update.mutate(cfg)} loading={update.isPending} disabled={!weightsValid || !refuerzoValid || !qualitativeReportingValid}>Guardar</Button>
       </div>
 
       <PlanningModelConfigCard />
@@ -105,6 +112,50 @@ export function GradingConfigPage() {
       </Card>
 
       {/* Escala cualitativa */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Reporte cualitativo por nivel</CardTitle>
+          <CardDescription>En boletines muestra letras; en Juntas muestra nota y letra, la escala y el promedio por materia.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <label className="flex items-start gap-3 rounded-md border p-3 text-sm">
+            <input type="checkbox" className="mt-0.5 h-4 w-4" checked={cfg.qualitativeReporting.enabled} onChange={(e) => setCfg({ ...cfg, qualitativeReporting: { ...cfg.qualitativeReporting, enabled: e.target.checked } })} />
+            <span><strong>Activar reporte cualitativo por nivel</strong><span className="block text-xs text-muted-foreground">El cálculo interno continúa siendo numérico.</span></span>
+          </label>
+          <div>
+            <Label>Subniveles</Label>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {([['inicial','Inicial'],['preparatoria','Preparatoria'],['elemental','Elemental'],['media','Media'],['superior','Superior'],['bgu','Bachillerato']] as const).map(([value, label]) => (
+                <label key={value} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+                  <input type="checkbox" checked={cfg.qualitativeReporting.sublevels.includes(value)} onChange={(e) => setCfg({ ...cfg, qualitativeReporting: { ...cfg.qualitativeReporting, sublevels: e.target.checked ? [...cfg.qualitativeReporting.sublevels, value] : cfg.qualitativeReporting.sublevels.filter((item) => item !== value) } })} /> {label}
+                </label>
+              ))}
+            </div>
+          </div>
+          <div className="max-w-md">
+            <Label>Códigos de nivel adicionales</Label>
+            <Input className="mt-1" value={cfg.qualitativeReporting.levelCodes.join(', ')} onChange={(e) => setCfg({ ...cfg, qualitativeReporting: { ...cfg.qualitativeReporting, levelCodes: e.target.value.split(',').map((item) => item.trim().toUpperCase()).filter(Boolean) } })} placeholder="Ej.: 2B, 3B, 4B" />
+          </div>
+          <div className="space-y-2 overflow-x-auto">
+            <div className="grid min-w-[440px] grid-cols-[70px_70px_90px_1fr_40px] gap-2 text-xs font-medium text-muted-foreground"><span>Desde</span><span>Hasta</span><span>Código</span><span>Etiqueta</span><span /></div>
+            {cfg.qualitativeReporting.scale.map((band, index) => (
+              <div key={index} className="grid min-w-[440px] grid-cols-[70px_70px_90px_1fr_40px] gap-2">
+                <Input type="number" step="0.01" value={band.min} onChange={(e) => setReportingScale(index, { min: Number(e.target.value) })} />
+                <Input type="number" step="0.01" value={band.max} onChange={(e) => setReportingScale(index, { max: Number(e.target.value) })} />
+                <Input value={band.code} onChange={(e) => setReportingScale(index, { code: e.target.value.toUpperCase() })} />
+                <Input value={band.label} onChange={(e) => setReportingScale(index, { label: e.target.value })} />
+                <Button variant="ghost" size="sm" onClick={() => setCfg({ ...cfg, qualitativeReporting: { ...cfg.qualitativeReporting, scale: cfg.qualitativeReporting.scale.filter((_, i) => i !== index) } })}><Trash2 className="h-4 w-4" /></Button>
+              </div>
+            ))}
+            <Button variant="outline" size="sm" onClick={() => setCfg({ ...cfg, qualitativeReporting: { ...cfg.qualitativeReporting, scale: [...cfg.qualitativeReporting.scale, { min: 0, max: 0, code: '', label: '' }] } })}><Plus className="mr-1.5 h-4 w-4" /> Agregar rango</Button>
+          </div>
+          <div className="grid max-w-xl gap-3 sm:grid-cols-2">
+            <div><Label>No evaluado: código</Label><Input value={cfg.qualitativeReporting.notEvaluatedCode} onChange={(e) => setCfg({ ...cfg, qualitativeReporting: { ...cfg.qualitativeReporting, notEvaluatedCode: e.target.value.toUpperCase() } })} /></div>
+            <div><Label>No evaluado: etiqueta</Label><Input value={cfg.qualitativeReporting.notEvaluatedLabel} onChange={(e) => setCfg({ ...cfg, qualitativeReporting: { ...cfg.qualitativeReporting, notEvaluatedLabel: e.target.value } })} /></div>
+          </div>
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader>
           <CardTitle>Escala cualitativa</CardTitle>

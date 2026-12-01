@@ -3,6 +3,7 @@ import { computePeriodGrades } from '../../../shared/infrastructure/services/per
 import { applyRecovery, toQualitativeCode, type QualitativeBand } from '../../../shared/domain/grade-math'
 import { formatScore, resolveAgreement } from '../../../shared/domain/agreement-rules'
 import { DEFAULT_QUALITATIVE_VALUE_SCALE } from '../../reports/infrastructure/prisma-report.repository'
+import { qualitativeReportCode, usesQualitativeReporting, type QualitativeReportingPolicy } from '../../../shared/domain/qualitative-reporting'
 import { boardConfig } from '../domain/course-board-config'
 import type { BoardSnapshot } from '../domain/course-board.types'
 
@@ -24,8 +25,10 @@ export async function buildBoardSnapshot(db: Prisma.TransactionClient, instituti
     }),
   ])
   const cfg = boardConfig(institution.settings)
-  const settings = institution.settings as { gradingConfig?: { gradingScaleMax?: number; qualitativeValueScale?: QualitativeBand[]; pedagogicRecovery?: { mode?: 'replace_if_higher' | 'average' } } }
+  const settings = institution.settings as { gradingConfig?: { gradingScaleMax?: number; qualitativeValueScale?: QualitativeBand[]; pedagogicRecovery?: { mode?: 'replace_if_higher' | 'average' }; qualitativeReporting?: QualitativeReportingPolicy } }
   const grading = settings.gradingConfig ?? {}
+  const reportPolicy = grading.qualitativeReporting
+  const qualitativeByLevel = usesQualitativeReporting(reportPolicy, parallel.level)
   const studentIds = enrollments.map((e) => e.student.id)
   const assignmentIds = assignments.map((a) => a.id)
   const [summaries, recoveries, attendance, incidents, reinforcement, behavior] = await Promise.all([
@@ -49,6 +52,12 @@ export async function buildBoardSnapshot(db: Prisma.TransactionClient, instituti
     institutionName: institution.name, logoUrl: (institution.settings as { branding?: { logoUrl?: string } })?.branding?.logoUrl ?? null, parallelName: `${parallel.level.name} ${parallel.name}`,
     yearName: parallel.academicYear.name, periodName: period.name, tutorName: parallel.tutor ? name(parallel.tutor.profile) : 'Sin tutor asignado',
     generatedAt: new Date().toISOString(), config: cfg,
+    qualitativeReporting: {
+      enabled: qualitativeByLevel,
+      scale: reportPolicy?.scale ?? [],
+      notEvaluatedCode: reportPolicy?.notEvaluatedCode ?? 'NE',
+      notEvaluatedLabel: reportPolicy?.notEvaluatedLabel ?? 'No evaluado',
+    },
     subjects: assignments.map((a) => ({ id: a.id, name: a.subject.name, teacherId: a.teacherId, teacherName: name(a.teacher.profile), isQualitative: a.subject.isQualitative })),
     rows: enrollments.map(({ student }) => {
       const b = behavior.find((item) => item.studentId === student.id)
@@ -60,8 +69,12 @@ export async function buildBoardSnapshot(db: Prisma.TransactionClient, instituti
           const partial = value != null && (!s || ((a.examWeight < 100 && s.insumosBase == null)
             || (a.examWeight - (a.projectWeight ?? a.examWeight / 2) > 0 && s.examenAvg == null)
             || ((a.projectWeight ?? a.examWeight / 2) > 0 && s.proyectoAvg == null)))
-          const display = a.subject.isQualitative ? toQualitativeCode(value, grading.qualitativeValueScale ?? DEFAULT_QUALITATIVE_VALUE_SCALE) ?? '—' : formatScore(value, rules?.decimals)
-          return { assignmentId: a.id, value, display, partial }
+          const numericDisplay = formatScore(value, rules?.decimals)
+          const qualitativeCode = qualitativeByLevel && reportPolicy
+            ? qualitativeReportCode(value, reportPolicy)
+            : a.subject.isQualitative ? toQualitativeCode(value, grading.qualitativeValueScale ?? DEFAULT_QUALITATIVE_VALUE_SCALE) ?? null : null
+          const display = qualitativeByLevel ? `${numericDisplay} · ${qualitativeCode}` : qualitativeCode ?? numericDisplay
+          return { assignmentId: a.id, value, display, numericDisplay, qualitativeCode, partial }
         }),
         // Registros de asistencia: por materia o jornada según lo que use el curso.
         absences: attendance.filter((a) => a.studentId === student.id && (a.status === 'absent' || a.status === 'excused')).length,

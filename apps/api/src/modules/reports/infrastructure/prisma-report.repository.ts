@@ -23,6 +23,7 @@ import type {
   BulletinOptionsQuery,
   BulletinReportQuery,
 } from '../application/dtos/report.dto'
+import { qualitativeReportCode, usesQualitativeReporting, type QualitativeReportingPolicy } from '../../../shared/domain/qualitative-reporting'
 
 // Fallback si la institución no tiene configurada la escala de valor cualitativo.
 export const DEFAULT_QUALITATIVE_VALUE_SCALE: QualitativeBand[] = [
@@ -600,7 +601,7 @@ export class PrismaReportRepository {
       select: {
         id: true,
         name: true,
-        level: { select: { name: true } },
+        level: { select: { name: true, code: true, subnivel: true } },
         tutor: { select: { id: true, profile: { select: { firstName: true, lastName: true } } } },
       },
     })
@@ -807,10 +808,13 @@ export class PrismaReportRepository {
     const qualitativeValueScale: QualitativeBand[] =
       (institution?.settings as { gradingConfig?: { qualitativeValueScale?: QualitativeBand[] } } | null)
         ?.gradingConfig?.qualitativeValueScale ?? DEFAULT_QUALITATIVE_VALUE_SCALE
+    const reportingPolicy = (institution?.settings as { gradingConfig?: { qualitativeReporting?: QualitativeReportingPolicy } } | null)?.gradingConfig?.qualitativeReporting
+    const qualitativeByLevel = usesQualitativeReporting(reportingPolicy, parallel.level)
+    const effectiveQualitativeScale: QualitativeBand[] = qualitativeByLevel && reportingPolicy ? reportingPolicy.scale : qualitativeValueScale
 
     const canonical = await computePeriodGrades(institutionId, { assignmentIds, periodIds, studentIds: [query.studentId], gradingScaleMax })
     const subjects = assignments.map((assignment) => {
-      const isQualitative = assignment.subject.isQualitative
+      const isQualitative = assignment.subject.isQualitative || qualitativeByLevel
       const periodGrades = periods.map((period) => {
         const groups = [...(bucket.get(`${assignment.id}:${period.id}`)?.values() ?? [])]
         const manualMap = new Map(
@@ -833,7 +837,9 @@ export class PrismaReportRepository {
           examenAvg: s.examenAvg,
           proyectoAvg: s.proyectoAvg,
           total: effectiveTotal,
-          code: isQualitative ? toQualitativeCode(effectiveTotal, qualitativeValueScale) : null,
+          code: qualitativeByLevel && reportingPolicy
+            ? qualitativeReportCode(effectiveTotal, reportingPolicy)
+            : isQualitative ? toQualitativeCode(effectiveTotal, effectiveQualitativeScale) : null,
         }
       })
 
@@ -849,7 +855,9 @@ export class PrismaReportRepository {
           : '',
         periodGrades,
         finalAverage,
-        finalCode: isQualitative ? toQualitativeCode(finalAverage, qualitativeValueScale) : null,
+        finalCode: qualitativeByLevel && reportingPolicy
+          ? qualitativeReportCode(finalAverage, reportingPolicy)
+          : isQualitative ? toQualitativeCode(finalAverage, effectiveQualitativeScale) : null,
         supletorio: supletorioByAssignment.get(assignment.id) ?? null,
         promFinal: finalAverage,
       }
@@ -941,7 +949,8 @@ export class PrismaReportRepository {
       gradingColumns: bulletinGradeColumns(subjects.filter((subject) => !subject.isQualitative)),
       subjects: academicSubjects,
       qualitativeSubjects,
-      qualitativeValueScale,
+      qualitativeValueScale: effectiveQualitativeScale,
+      qualitativeReporting: qualitativeByLevel && reportingPolicy ? reportingPolicy : null,
       attendanceByPeriod,
       behaviorByPeriod,
       // El promedio general usa SOLO las materias cuantitativas.
