@@ -3,7 +3,7 @@ import { computePeriodGrades } from '../../../shared/infrastructure/services/per
 import { applyRecovery, toQualitativeCode, type QualitativeBand } from '../../../shared/domain/grade-math'
 import { formatScore, resolveAgreement } from '../../../shared/domain/agreement-rules'
 import { DEFAULT_QUALITATIVE_VALUE_SCALE } from '../../reports/infrastructure/prisma-report.repository'
-import { qualitativeReportCode, usesQualitativeReporting, type QualitativeReportingPolicy } from '../../../shared/domain/qualitative-reporting'
+import { DEFAULT_QUALITATIVE_REPORTING_POLICY, qualitativeReportCode, usesQualitativeReporting, type QualitativeReportingPolicy } from '../../../shared/domain/qualitative-reporting'
 import { boardConfig } from '../domain/course-board-config'
 import type { BoardSnapshot } from '../domain/course-board.types'
 
@@ -27,7 +27,7 @@ export async function buildBoardSnapshot(db: Prisma.TransactionClient, instituti
   const cfg = boardConfig(institution.settings)
   const settings = institution.settings as { gradingConfig?: { gradingScaleMax?: number; qualitativeValueScale?: QualitativeBand[]; pedagogicRecovery?: { mode?: 'replace_if_higher' | 'average' }; qualitativeReporting?: QualitativeReportingPolicy } }
   const grading = settings.gradingConfig ?? {}
-  const reportPolicy = grading.qualitativeReporting
+  const reportPolicy = grading.qualitativeReporting ?? DEFAULT_QUALITATIVE_REPORTING_POLICY
   const qualitativeByLevel = usesQualitativeReporting(reportPolicy, parallel.level)
   const studentIds = enrollments.map((e) => e.student.id)
   const assignmentIds = assignments.map((a) => a.id)

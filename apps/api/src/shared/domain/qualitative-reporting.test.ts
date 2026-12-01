@@ -17,6 +17,7 @@ const policy: QualitativeReportingPolicy = {
 describe('qualitative reporting policy', () => {
   it('applies by sublevel or by an explicitly configured level code', () => {
     expect(usesQualitativeReporting(policy, { code: '4B', subnivel: 'elemental' })).toBe(true)
+    expect(usesQualitativeReporting(policy, { code: '3B', subnivel: null })).toBe(true)
     expect(usesQualitativeReporting(policy, { code: '5B', subnivel: 'media' })).toBe(true)
     expect(usesQualitativeReporting(policy, { code: '6B', subnivel: 'media' })).toBe(false)
   })
