@@ -33,8 +33,9 @@ export interface BoardData {
   isTutor: boolean; isSecretary: boolean; secretaryId: string | null; secretaryName: string | null; isAuthority: boolean; ownAssignmentIds: string[]
   matrix: {
     institutionName: string; parallelName: string; periodName: string; yearName: string; tutorName: string; generatedAt: string; config: BoardConfig
+    qualitativeReporting?: { enabled: boolean; scale: Array<{ min: number; max: number; code: string; label: string }>; notEvaluatedCode: string; notEvaluatedLabel: string }
     subjects: Array<{ id: string; name: string; teacherId: string; teacherName: string; isQualitative: boolean }>
-    rows: Array<{ id: string; name: string; dni: string | null; grades: Array<{ assignmentId: string; value: number | null; display: string; partial: boolean }>; absences: number; late: number; incidents: number; reinforcement: number; behavior: string | null; observation: string | null }>
+    rows: Array<{ id: string; name: string; dni: string | null; grades: Array<{ assignmentId: string; value: number | null; display: string; numericDisplay?: string; qualitativeCode?: string | null; partial: boolean }>; absences: number; late: number; incidents: number; reinforcement: number; behavior: string | null; observation: string | null }>
   }
   evidence: Array<{ id: string; kind: string; label: string; fileName: string; mimeType: string; isSigned: boolean; createdAt: string; authorName: string; document: BoardReport | null }>
   uploadSettings: { maxSizeMb: number; allowedMime: string[] }

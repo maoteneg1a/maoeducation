@@ -25,6 +25,17 @@ export interface QualitativeLevel {
   label: string
 }
 
+export interface QualitativeReportingConfig {
+  enabled: boolean
+  /** Subniveles completos que usan valoración cualitativa en boletines. */
+  sublevels: Array<'inicial' | 'preparatoria' | 'elemental' | 'media' | 'superior' | 'bgu'>
+  /** Códigos de nivel adicionales o excepciones explícitas (2B, 3B, 4B...). */
+  levelCodes: string[]
+  scale: QualitativeLevel[]
+  notEvaluatedCode: string
+  notEvaluatedLabel: string
+}
+
 export interface BehaviorLevel {
   code: string
   label: string
@@ -60,6 +71,7 @@ export interface FormativeReinforcementConfig {
 export interface GradingConfig {
   gradingScaleMax: number
   qualitativeScale: QualitativeLevel[]
+  qualitativeReporting: QualitativeReportingConfig
   behaviorScale: BehaviorLevel[]
   promotion: PromotionConfig
   /** Porcentaje del proyecto sobre la nota final. */
@@ -77,6 +89,7 @@ export interface GradingConfig {
 export interface UpdateGradingConfigDto {
   gradingScaleMax?: number
   qualitativeScale?: QualitativeLevel[]
+  qualitativeReporting?: Partial<QualitativeReportingConfig>
   behaviorScale?: BehaviorLevel[]
   promotion?: Partial<PromotionConfig>
   defaultProjectWeight?: number

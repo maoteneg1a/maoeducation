@@ -42,6 +42,15 @@ export function extractGradingConfig(settings: unknown): GradingConfig {
       gc.qualitativeScale && gc.qualitativeScale.length > 0
         ? gc.qualitativeScale
         : (DEFAULT_GRADING_CONFIG.qualitativeScale as unknown as GradingConfig['qualitativeScale']),
+    qualitativeReporting: {
+      ...DEFAULT_GRADING_CONFIG.qualitativeReporting,
+      ...(gc.qualitativeReporting ?? {}),
+      sublevels: gc.qualitativeReporting?.sublevels ?? [...DEFAULT_GRADING_CONFIG.qualitativeReporting.sublevels],
+      levelCodes: gc.qualitativeReporting?.levelCodes ?? [...DEFAULT_GRADING_CONFIG.qualitativeReporting.levelCodes],
+      scale: gc.qualitativeReporting?.scale?.length
+        ? gc.qualitativeReporting.scale
+        : (DEFAULT_GRADING_CONFIG.qualitativeReporting.scale as unknown as GradingConfig['qualitativeReporting']['scale']),
+    },
     behaviorScale:
       gc.behaviorScale && gc.behaviorScale.length > 0
         ? gc.behaviorScale
@@ -191,6 +200,10 @@ export class PrismaInstitutionRepository {
     const next: GradingConfig = {
       gradingScaleMax: dto.gradingScaleMax ?? current.gradingScaleMax,
       qualitativeScale: dto.qualitativeScale ?? current.qualitativeScale,
+      qualitativeReporting: {
+        ...current.qualitativeReporting,
+        ...(dto.qualitativeReporting ?? {}),
+      },
       behaviorScale: dto.behaviorScale ?? current.behaviorScale,
       promotion: { ...current.promotion, ...(dto.promotion ?? {}) },
       defaultExamWeight: dto.defaultExamWeight ?? current.defaultExamWeight,
@@ -211,6 +224,9 @@ export class PrismaInstitutionRepository {
 
     if (!validPeriodWeights(next.defaultExamWeight, next.defaultProjectWeight)) {
       throw new BadRequestError('Los porcentajes de examen y proyecto deben ser positivos o cero y sumar como máximo 100%.')
+    }
+    if (next.qualitativeReporting.scale.some((band) => !Number.isFinite(band.min) || !Number.isFinite(band.max) || band.min < 0 || band.max > next.gradingScaleMax || band.min > band.max || !band.code.trim() || !band.label.trim())) {
+      throw new BadRequestError('Revisa los rangos, códigos y etiquetas de la escala cualitativa por nivel.')
     }
     const updated = await prisma.$transaction(async (tx) => {
       if (next.defaultExamWeight !== current.defaultExamWeight || next.defaultProjectWeight !== current.defaultProjectWeight) {

@@ -571,6 +571,18 @@ export const DEFAULT_GRADING_CONFIG = {
     { min: 4.01, max: 6.99, code: 'PAAR', label: 'Está próximo a alcanzar los aprendizajes requeridos' },
     { min: 0, max: 4.0, code: 'NAAR', label: 'No alcanza los aprendizajes requeridos' },
   ],
+  qualitativeReporting: {
+    enabled: true,
+    sublevels: ['elemental'],
+    levelCodes: [],
+    scale: [
+      { min: 7.0, max: 10.0, code: 'A', label: 'Destreza o aprendizaje alcanzado' },
+      { min: 5.0, max: 6.99, code: 'EP', label: 'Destreza o aprendizaje en proceso de desarrollo' },
+      { min: 0, max: 4.99, code: 'I', label: 'Destreza o aprendizaje iniciado' },
+    ],
+    notEvaluatedCode: 'NE',
+    notEvaluatedLabel: 'No evaluado',
+  },
   behaviorScale: [
     { code: 'A', label: 'Muy satisfactorio' },
     { code: 'B', label: 'Satisfactorio' },

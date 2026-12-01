@@ -15,6 +15,14 @@ export interface QualitativeLevel {
   code: string
   label: string
 }
+export interface QualitativeReportingConfig {
+  enabled: boolean
+  sublevels: Array<'inicial' | 'preparatoria' | 'elemental' | 'media' | 'superior' | 'bgu'>
+  levelCodes: string[]
+  scale: QualitativeLevel[]
+  notEvaluatedCode: string
+  notEvaluatedLabel: string
+}
 export interface BehaviorLevel {
   code: string
   label: string
@@ -44,6 +52,7 @@ export interface FormativeReinforcementConfig {
 export interface GradingConfig {
   gradingScaleMax: number
   qualitativeScale: QualitativeLevel[]
+  qualitativeReporting: QualitativeReportingConfig
   behaviorScale: BehaviorLevel[]
   promotion: PromotionConfig
   defaultProjectWeight: number

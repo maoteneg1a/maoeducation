@@ -177,7 +177,7 @@ async function bulletinPdfData(
       subjects: preparatoria ? [] : (bulletin.subjects as Subj[]).map(mapSubject),
       qualitativeSubjects: preparatoria ? [] : ((bulletin.qualitativeSubjects ?? []) as Subj[]).map(mapSubject),
       overallAverage: preparatoria ? null : bulletin.overallAverage ?? null,
-      qualitativeScale: gradingConfig.qualitativeScale,
+      qualitativeScale: bulletin.qualitativeReporting?.scale ?? gradingConfig.qualitativeScale,
       qualitativeValueScale: bulletin.qualitativeValueScale ?? [],
       attendanceByPeriod: (bulletin.attendanceByPeriod ?? []).map((a: {
         periodId: string; justifiedAbsences: number; unjustifiedAbsences: number; attendedDays: number; lateCount: number
