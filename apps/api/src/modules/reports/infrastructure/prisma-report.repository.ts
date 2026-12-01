@@ -23,7 +23,7 @@ import type {
   BulletinOptionsQuery,
   BulletinReportQuery,
 } from '../application/dtos/report.dto'
-import { qualitativeReportCode, usesQualitativeReporting, type QualitativeReportingPolicy } from '../../../shared/domain/qualitative-reporting'
+import { DEFAULT_QUALITATIVE_REPORTING_POLICY, qualitativeReportCode, usesQualitativeReporting, type QualitativeReportingPolicy } from '../../../shared/domain/qualitative-reporting'
 
 // Fallback si la institución no tiene configurada la escala de valor cualitativo.
 export const DEFAULT_QUALITATIVE_VALUE_SCALE: QualitativeBand[] = [
@@ -808,7 +808,7 @@ export class PrismaReportRepository {
     const qualitativeValueScale: QualitativeBand[] =
       (institution?.settings as { gradingConfig?: { qualitativeValueScale?: QualitativeBand[] } } | null)
         ?.gradingConfig?.qualitativeValueScale ?? DEFAULT_QUALITATIVE_VALUE_SCALE
-    const reportingPolicy = (institution?.settings as { gradingConfig?: { qualitativeReporting?: QualitativeReportingPolicy } } | null)?.gradingConfig?.qualitativeReporting
+    const reportingPolicy = (institution?.settings as { gradingConfig?: { qualitativeReporting?: QualitativeReportingPolicy } } | null)?.gradingConfig?.qualitativeReporting ?? DEFAULT_QUALITATIVE_REPORTING_POLICY
     const qualitativeByLevel = usesQualitativeReporting(reportingPolicy, parallel.level)
     const effectiveQualitativeScale: QualitativeBand[] = qualitativeByLevel && reportingPolicy ? reportingPolicy.scale : qualitativeValueScale
 

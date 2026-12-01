@@ -11,6 +11,19 @@ export interface QualitativeReportingPolicy {
   notEvaluatedLabel: string
 }
 
+export const DEFAULT_QUALITATIVE_REPORTING_POLICY: QualitativeReportingPolicy = {
+  enabled: true,
+  sublevels: ['elemental'],
+  levelCodes: [],
+  scale: [
+    { min: 7, max: 10, code: 'A', label: 'Destreza o aprendizaje alcanzado' },
+    { min: 5, max: 6.99, code: 'EP', label: 'Destreza o aprendizaje en proceso de desarrollo' },
+    { min: 0, max: 4.99, code: 'I', label: 'Destreza o aprendizaje iniciado' },
+  ],
+  notEvaluatedCode: 'NE',
+  notEvaluatedLabel: 'No evaluado',
+}
+
 export function usesQualitativeReporting(policy: QualitativeReportingPolicy | undefined, level: { code: string; subnivel: string | null }): boolean {
   if (!policy?.enabled) return false
   const sublevel = level.subnivel ?? findGradeByCode(level.code)?.subnivel ?? null
