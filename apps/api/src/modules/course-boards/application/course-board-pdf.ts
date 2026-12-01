@@ -88,8 +88,17 @@ export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: Board
         const averageY = doc.y
         doc.save().fillColor(style.tableHeaderBackground).rect(34, averageY - 2, numberWidth + nameWidth, averageHeight).fill().restore()
         doc.fillColor(style.textColor).font('Helvetica-Bold').fontSize(Math.max(7, fontSize))
-        doc.text('PROMEDIO POR MATERIA', 34 + numberWidth + 3, averageY + 4, { width: nameWidth - 8 })
+        doc.text(snapshot.evaluationMode === 'preparatory' ? 'DISTRIBUCIÓN DEL CURSO' : 'PROMEDIO POR MATERIA', 34 + numberWidth + 3, averageY + 4, { width: nameWidth - 8 })
         subjects.forEach((subject, i) => {
+          if (snapshot.evaluationMode === 'preparatory') {
+            const counts = Object.fromEntries((snapshot.preparatoryScale ?? []).map((scale) => [scale.code, snapshot.rows.reduce((total, row) => total + (row.grades.find((item) => item.assignmentId === subject.id)?.qualitativeCounts?.[scale.code] ?? 0), 0)]))
+            const missing = snapshot.rows.reduce((total, row) => total + (row.grades.find((item) => item.assignmentId === subject.id)?.missingCount ?? 0), 0)
+            const display = (snapshot.preparatoryScale ?? []).filter((scale) => counts[scale.code] > 0).map((scale) => `${scale.code}×${counts[scale.code]}`).concat(missing > 0 ? [`Pend.×${missing}`] : []).join(' · ') || '—'
+            const cellX = 34 + numberWidth + nameWidth + i * colWidth
+            doc.save().fillColor('#EEF2FF').rect(cellX, averageY - 2, colWidth, averageHeight).fill().restore()
+            doc.fillColor('#172033').text(display, cellX + 3, averageY + 4, { width: colWidth - 6, align: 'center' })
+            return
+          }
           const values = snapshot.rows
             .map((row) => row.grades.find((item) => item.assignmentId === subject.id)?.value)
             .filter((value): value is number => value != null)
@@ -104,7 +113,14 @@ export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: Board
         })
         doc.x = 34; doc.y = averageY + averageHeight
         doc.fillColor(style.textColor).font('Helvetica').fontSize(7).text('— Sin calificación registrada. * Faltan componentes de la nota del período.', 34, doc.y + 4, { width: tableWidth })
-        if (qualitativeReporting?.enabled) {
+        if (snapshot.evaluationMode === 'preparatory') {
+          const legend = (snapshot.preparatoryScale ?? []).map((item) => `${item.code}: ${item.label}`).join(' · ')
+          const legendY = doc.y + 4
+          const legendHeight = Math.max(20, doc.font('Helvetica-Bold').fontSize(7).heightOfString(`ESCALA DE PREPARATORIA · ${legend}`, { width: tableWidth - 16 }) + 10)
+          doc.save().fillColor(style.headerBackground).roundedRect(34, legendY, tableWidth, legendHeight, 4).fill().restore()
+          doc.fillColor(style.textColor).text(`ESCALA DE PREPARATORIA · ${legend} · No se calcula promedio numérico.`, 42, legendY + 5, { width: tableWidth - 16, align: 'center' })
+          doc.y = legendY + legendHeight
+        } else if (qualitativeReporting?.enabled) {
           const legend = qualitativeReporting.scale.map((band) => `${band.code}: ${band.label} (${band.min.toFixed(2)}–${band.max.toFixed(2)})`).concat(`${qualitativeReporting.notEvaluatedCode}: ${qualitativeReporting.notEvaluatedLabel}`).join(' · ')
           const legendY = doc.y + 4
           const legendHeight = Math.max(20, doc.font('Helvetica-Bold').fontSize(7).heightOfString(`ESCALA CUALITATIVA · ${legend}`, { width: tableWidth - 16 }) + 10)

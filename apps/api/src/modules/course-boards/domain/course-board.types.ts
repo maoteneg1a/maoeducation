@@ -12,6 +12,8 @@ export interface BoardSnapshot {
   tutorName: string
   generatedAt: string
   config: BoardConfig
+  evaluationMode?: 'numeric' | 'preparatory'
+  preparatoryScale?: Array<{ code: string; label: string }>
   qualitativeReporting?: {
     enabled: boolean
     scale: Array<{ min: number; max: number; code: string; label: string }>
@@ -21,7 +23,7 @@ export interface BoardSnapshot {
   subjects: Array<{ id: string; name: string; teacherId: string; teacherName: string; isQualitative: boolean }>
   rows: Array<{
     id: string; name: string; dni: string | null
-    grades: Array<{ assignmentId: string; value: number | null; display: string; numericDisplay?: string; qualitativeCode?: string | null; partial: boolean }>
+    grades: Array<{ assignmentId: string; value: number | null; display: string; numericDisplay?: string; qualitativeCode?: string | null; qualitativeCounts?: Record<string, number>; missingCount?: number; partial: boolean }>
     absences: number; late: number; incidents: number; reinforcement: number; behavior: string | null; observation: string | null
   }>
 }

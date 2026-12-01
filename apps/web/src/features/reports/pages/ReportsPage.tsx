@@ -1,4 +1,6 @@
 import { PreparatoryBulletin } from '@/features/preparatoria/PreparatoryBulletin'
+import { GradeConsultationPage } from '@/features/grades/pages/GradeEntryPage'
+import { BoardConsolidated } from '@/features/course-boards/components/BoardConsolidated'
 import { evaluationLabel, gradeSummaryColumns } from '../lib/grade-columns'
 import { useSearchParams } from 'react-router-dom'
 import * as React from 'react'
@@ -27,6 +29,8 @@ import {
   getBulletinOptions,
   getEnrollmentReport,
   getGradesReport,
+  getAcademicConsolidated,
+  getConsolidatedOptions,
   getStudentBulletin,
   saveGlobalBulletinBranding,
   saveOwnBulletinBranding,
@@ -44,7 +48,7 @@ import {
 import { exportAttendanceReport, exportEnrollmentReport, exportGradesReport } from '../lib/excel-export'
 import { useAsyncAction } from '@/shared/hooks/useAsyncAction'
 
-type Tab = 'bulletin' | 'grades' | 'attendance' | 'enrollment'
+type Tab = 'bulletin' | 'consultation' | 'consolidated' | 'grades' | 'attendance' | 'enrollment'
 
 interface Assignment {
   id: string
@@ -87,17 +91,28 @@ const DEFAULT_BRANDING: BulletinBranding = {
 export function ReportsPage({ embedded = false }: { embedded?: boolean }) {
   const [params, setParams] = useSearchParams()
   const requestedTab = params.get('report')
-  const tab: Tab = requestedTab === 'grades' || requestedTab === 'attendance' || requestedTab === 'enrollment' ? requestedTab : 'bulletin'
+  const tab: Tab = requestedTab === 'consultation' || requestedTab === 'consolidated' || requestedTab === 'grades' || requestedTab === 'attendance' || requestedTab === 'enrollment' ? requestedTab : 'bulletin'
   const setTab = (value: Tab) => setParams((previous) => { const next = new URLSearchParams(previous); next.delete('section'); next.set('report', value); return next })
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      {!embedded && <div><h1 className="text-2xl font-bold tracking-tight">Reportes de calificaciones</h1><p className="mt-1 text-sm text-muted-foreground">Consulta, genera e imprime boletines y reportes académicos.</p></div>}
+      {!embedded && <div><h1 className="text-2xl font-bold tracking-tight">Reportes académicos</h1><p className="mt-1 text-sm text-muted-foreground">Consulta calificaciones y genera boletines, reportes de asistencia y nóminas desde un solo lugar.</p></div>}
 
-      <div className="flex flex-wrap gap-1 border-b">
+      <div className="space-y-2 border-b pb-3">
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Calificaciones</p>
+        <div className="flex flex-wrap gap-1">
         {([
-          { id: 'bulletin' as const, label: 'Boletín', icon: ScrollText },
-          { id: 'grades' as const, label: 'Calificaciones', icon: BarChart2 },
+          { id: 'bulletin' as const, label: 'Boletines', icon: ScrollText },
+          { id: 'consultation' as const, label: 'Consultar notas', icon: BarChart2 },
+          { id: 'consolidated' as const, label: 'Consolidado del curso', icon: FileText },
+          { id: 'grades' as const, label: 'Reporte por materia', icon: FileSpreadsheet },
+        ]).map(({ id, label, icon: Icon }) => (
+          <button key={id} type="button" onClick={() => setTab(id)} className={`flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors ${tab === id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}><Icon className="h-4 w-4" />{label}</button>
+        ))}
+        </div>
+        <p className="pt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Otros reportes</p>
+        <div className="flex flex-wrap gap-1">
+        {([
           { id: 'attendance' as const, label: 'Asistencia', icon: ClipboardList },
           { id: 'enrollment' as const, label: 'Nómina', icon: FileText },
         ]).map(({ id, label, icon: Icon }) => (
@@ -105,24 +120,48 @@ export function ReportsPage({ embedded = false }: { embedded?: boolean }) {
             key={id}
             type="button"
             onClick={() => setTab(id)}
-            className={`flex items-center gap-2 px-3 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
+            className={`flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
               tab === id
-                ? 'border-primary text-primary'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
+                ? 'bg-primary text-primary-foreground'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
             }`}
           >
             <Icon className="h-4 w-4" />
             {label}
           </button>
         ))}
+        </div>
       </div>
 
       {tab === 'bulletin' && <BulletinReportTab />}
+      {tab === 'consultation' && <GradeConsultationPage />}
+      {tab === 'consolidated' && <AcademicConsolidatedTab />}
       {tab === 'grades' && <GradesReportTab />}
       {tab === 'attendance' && <AttendanceReportTab />}
       {tab === 'enrollment' && <EnrollmentReportTab />}
     </div>
   )
+}
+
+function AcademicConsolidatedTab() {
+  const [yearChoice, setYearChoice] = React.useState('')
+  const [parallelChoice, setParallelChoice] = React.useState('')
+  const [periodChoice, setPeriodChoice] = React.useState('')
+  const options = useQuery({ queryKey: ['academic-consolidated-options', yearChoice], queryFn: () => getConsolidatedOptions(yearChoice || undefined) })
+  const yearId = yearChoice || options.data?.yearId || ''
+  const parallelId = options.data?.parallels.some((item) => item.id === parallelChoice) ? parallelChoice : options.data?.parallels[0]?.id ?? ''
+  const periodId = options.data?.periods.some((item) => item.id === periodChoice) ? periodChoice : options.data?.periods.find((item) => item.isActive)?.id ?? options.data?.periods[0]?.id ?? ''
+  const matrix = useQuery({ queryKey: ['academic-consolidated', parallelId, periodId], queryFn: () => getAcademicConsolidated(parallelId, periodId), enabled: !!parallelId && !!periodId })
+  if (options.isLoading) return <PageLoader />
+  return <div className="space-y-4">
+    <div><h2 className="font-semibold">Consolidado del curso</h2><p className="text-sm text-muted-foreground">Vista de consulta. No modifica ni confirma calificaciones.</p></div>
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+      <div className="w-full sm:w-56"><Label>Año lectivo</Label><Select value={yearId} onValueChange={(value) => { setYearChoice(value); setParallelChoice(''); setPeriodChoice('') }}><SelectTrigger className="mt-1"><SelectValue /></SelectTrigger><SelectContent>{options.data?.years.map((year) => <SelectItem key={year.id} value={year.id}>{year.name}{year.isActive ? ' (Activo)' : ''}</SelectItem>)}</SelectContent></Select></div>
+      <div className="w-full sm:w-64"><Label>Grado y paralelo</Label><Select value={parallelId} onValueChange={setParallelChoice}><SelectTrigger className="mt-1"><SelectValue placeholder="Selecciona un curso" /></SelectTrigger><SelectContent>{options.data?.parallels.map((parallel) => <SelectItem key={parallel.id} value={parallel.id}>{parallel.name}</SelectItem>)}</SelectContent></Select></div>
+      <div className="w-full sm:w-52"><Label>Período</Label><Select value={periodId} onValueChange={setPeriodChoice}><SelectTrigger className="mt-1"><SelectValue placeholder="Selecciona un período" /></SelectTrigger><SelectContent>{options.data?.periods.map((period) => <SelectItem key={period.id} value={period.id}>{period.name}</SelectItem>)}</SelectContent></Select></div>
+    </div>
+    {!parallelId ? <EmptyState icon={BarChart2} title="Sin cursos disponibles" description="Los tutores ven su paralelo; las autoridades pueden seleccionar cualquier curso." /> : matrix.isLoading ? <PageLoader /> : matrix.data ? <BoardConsolidated matrix={matrix.data} /> : matrix.isError ? <p className="text-sm text-destructive">{getErrorMessage(matrix.error)}</p> : null}
+  </div>
 }
 
 function BulletinReportTab() {

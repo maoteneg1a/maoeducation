@@ -28,4 +28,15 @@ describe('printable course board documents', () => {
     const closed = await buildBoardPdf({ ...sampleBoard, rows: sampleBoard.rows.slice(0, 1), subjects: [] }, { conclusions: 'Acuerdo de seguimiento. '.repeat(200), reports: [report], chairName: 'Autoridad' })
     expect(closed.toString('latin1').match(/\/Type \/Page\b/g)!.length).toBeGreaterThanOrEqual(3)
   })
+  it('renders the preparatory distribution without calculating numeric averages', async () => {
+    const preparatory = {
+      ...sampleBoard,
+      evaluationMode: 'preparatory' as const,
+      preparatoryScale: [{ code: 'A+', label: 'Alcanzado' }, { code: 'A-', label: 'En proceso' }],
+      subjects: [{ id: 'prep:identity', name: 'Identidad y autonomía', teacherId: '', teacherName: 'Preparatoria', isQualitative: true }],
+      rows: sampleBoard.rows.slice(0, 2).map((row) => ({ ...row, grades: [{ assignmentId: 'prep:identity', value: null, display: 'A+ × 2', qualitativeCounts: { 'A+': 2, 'A-': 0 }, missingCount: 0, partial: false }] })),
+    }
+    const pdf = await buildBoardPdf(preparatory)
+    expect(pdf.subarray(0, 5).toString()).toBe('%PDF-')
+  })
 })

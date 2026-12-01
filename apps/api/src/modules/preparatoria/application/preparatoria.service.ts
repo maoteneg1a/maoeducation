@@ -305,6 +305,52 @@ export async function savePreparatoryValues(actor: PrepActor, parallelId: string
   return preparatorySheet(actor, parallelId, periodId)
 }
 
+/** Proyección de solo lectura para consolidados. No calcula ni persiste promedios. */
+export async function preparatoryBoardSummary(
+  db: Prisma.TransactionClient,
+  institutionId: string,
+  institutionCode: string,
+  parallelId: string,
+  academicYearId: string,
+  academicYearName: string,
+  periodId: string,
+  studentIds: string[],
+) {
+  const program = await db.preparatoryProgram.findFirst({
+    where: { institutionId, parallelId, academicYearId, enabled: true },
+    select: { id: true, catalog: true, selections: true, ambitTeachers: true, scaleVersion: true },
+  })
+  if (!program) return null
+  const data = unpack(program)
+  const selectedKeys = new Set(data.selections[periodId] ?? [])
+  const selectedItems = data.catalog.filter((item) => selectedKeys.has(item.key))
+  const layout = preparatoryAmbitLayout(institutionCode, academicYearName)
+  const ambits = layout.ambits
+    .map((ambit) => ({
+      id: `prep:${ambit.id}`,
+      name: ambit.name,
+      itemKeys: selectedItems.filter((item) => layout.ambitFor(item) === ambit.id).map((item) => item.key),
+    }))
+    .filter((ambit) => ambit.itemKeys.length > 0)
+  const values = await db.preparatoryValue.findMany({
+    where: { institutionId, programId: program.id, periodId, studentId: { in: studentIds }, itemKey: { in: selectedItems.map((item) => item.key) } },
+    select: { studentId: true, itemKey: true, code: true },
+  })
+  const scale = scaleFor(program.scaleVersion)
+  const cells = new Map<string, { display: string; counts: Record<string, number>; missingCount: number }>()
+  for (const studentId of studentIds) {
+    for (const ambit of ambits) {
+      const ambitValues = values.filter((value) => value.studentId === studentId && ambit.itemKeys.includes(value.itemKey))
+      const counts = Object.fromEntries(scale.map((item) => [item.code, ambitValues.filter((value) => value.code === item.code).length]))
+      const missingCount = ambit.itemKeys.length - ambitValues.filter((value) => !!value.code).length
+      const parts = scale.filter((item) => counts[item.code] > 0).map((item) => `${item.code} × ${counts[item.code]}`)
+      if (missingCount > 0) parts.push(`Pend. × ${missingCount}`)
+      cells.set(`${studentId}:${ambit.id}`, { display: parts.join(' · ') || '—', counts, missingCount })
+    }
+  }
+  return { ambits, scale, cells }
+}
+
 /** Usado solo después de que el informe habitual verifica la autorización sobre el estudiante. */
 export async function preparatoryReport(institutionId: string, parallelId: string, yearId: string, studentId: string, viewer?: Pick<PrepActor, 'sub' | 'roles'>) {
   const parallel = await prisma.parallel.findFirst({
