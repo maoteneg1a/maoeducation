@@ -9,16 +9,15 @@
   <body>
     <main>
       <h1>Conector Auleka</h1>
-      <p class="muted">Abre en Educar Ecuador la materia y el trimestre correspondientes.</p>
-      <label class="file">
-        <span>Seleccionar archivo de Auleka</span>
-        <input id="file" type="file" accept="application/json,.json" />
-      </label>
+      <p class="muted">Abre en Educar Ecuador la materia y el trimestre preparados desde AULEKA.</p>
+      <section id="empty" hidden>No hay promedios preparados. Regresa al consolidado de AULEKA y pulsa <strong>Subir a Educar Ecuador</strong>.</section>
       <section id="summary" hidden></section>
       <button id="scan" disabled>Previsualizar coincidencias</button>
       <section id="results" hidden></section>
       <button id="apply" class="danger" disabled>Cargar notas confirmadas</button>
-      <p id="status" class="status"></p>
+      <button id="apply" class="danger" disabled>Cargar notas confirmadas</button>
+      <button id="clear" class="secondary" hidden>Descartar datos preparados</button>
+      <p id="status" class="status" role="status"></p>
     </main>
     <script src="popup.js"></script>
   </body>

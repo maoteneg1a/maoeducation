@@ -9,5 +9,6 @@ section { margin: 10px 0; padding: 10px; border: 1px solid #dbe3ef; border-radiu
 button { width: 100%; margin-top: 8px; padding: 10px; border: 0; border-radius: 7px; background: #1769e0; color: white; font-weight: 600; cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .45; }
 button.danger { background: #b42318; }
+button.secondary { background: #e2e8f0; color: #334155; }
 .ok { color: #087443; }.warn { color: #a15c00; }.bad { color: #b42318; }
 ul { margin: 6px 0 0; padding-left: 18px; max-height: 180px; overflow: auto; }
