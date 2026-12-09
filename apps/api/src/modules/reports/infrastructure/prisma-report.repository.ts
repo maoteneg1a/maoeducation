@@ -281,7 +281,7 @@ export class PrismaReportRepository {
         },
       })
 
-      // Grupos canónicos: insumos con nombre + "Sin insumo".
+      // Grupos canónicos: insumos con nombre + actividades formativas todavía no organizadas.
       const groups: InsumoGroupInput[] = [
         ...insumos.map((ins) => ({
           id: ins.id,
@@ -296,7 +296,7 @@ export class PrismaReportRepository {
           ? [
               {
                 id: 'no-insumo',
-                name: 'Sin insumo',
+                name: 'Otras actividades',
                 activities: activitiesWithoutInsumo.map((a) => ({
                   score: effectiveActivityScore(a.grades[0]),
                   maxScore: Number(a.maxScore),
@@ -322,13 +322,18 @@ export class PrismaReportRepository {
       // Columnas: solo insumos con al menos una actividad formativa.
       const insumoColumns = groups
         .filter((g) => g.activities.some((a) => a.kind === 'regular') || manualRows.some((row) => row.insumoId === g.id))
-        .map((g) => ({ name: g.name, avg: avgById.get(g.id) ?? null }))
+        .map((g) => ({
+          name: g.name,
+          avg: avgById.get(g.id) ?? null,
+          isManual: manualRows.some((row) => row.insumoId === g.id),
+        }))
 
       const activityGrades = [
         ...insumos.flatMap((insumo) => insumo.activities.map((activity) => ({ activity, insumoName: insumo.name }))),
-        ...activitiesWithoutInsumo.map((activity) => ({ activity, insumoName: 'Sin insumo' })),
+        ...activitiesWithoutInsumo.map((activity) => ({ activity, insumoName: 'Otras actividades' })),
       ].map(({ activity, insumoName }) => {
         const grade = activity.grades[0]
+        const kind = activityKind(activity.activityType.code)
         return {
           activityId: activity.id,
           activityName: activity.name,
@@ -341,6 +346,7 @@ export class PrismaReportRepository {
           reinforcementScore: grade?.reinforcementScore != null ? Number(grade.reinforcementScore) : null,
           finalScore: effectiveActivityScore(grade),
           maxScore: Number(activity.maxScore),
+          category: kind === 'project' ? 'project' : kind === 'exam' ? 'exam' : 'formative',
         }
       })
 

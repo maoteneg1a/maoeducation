@@ -73,7 +73,7 @@ export interface MyGradesSubject {
   teacherName: string
   examWeight: number
   projectWeight?: number | null
-  insumoColumns: Array<{ name: string; avg: number | null }>
+  insumoColumns: Array<{ name: string; avg: number | null; isManual?: boolean }>
   activityGrades: Array<{
     activityId: string
     activityName: string
@@ -82,6 +82,7 @@ export interface MyGradesSubject {
     reinforcementScore: number | null
     finalScore: number | null
     maxScore: number
+    category: 'formative' | 'exam' | 'project'
   }>
   regularAvg: number | null
   examenAvg?: number | null
