@@ -104,7 +104,7 @@ export function MessagingPage() {
   const currentUserId = user?.id ?? ''
   const { hasAnyRole } = usePermissions()
   const isStudentOrGuardian = hasAnyRole('student', 'guardian')
-  const canCompose = !isStudentOrGuardian
+  const canCompose = true
 
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null)
   const [composeOpen, setComposeOpen] = useState(false)
@@ -133,7 +133,7 @@ export function MessagingPage() {
   })
 
   const { data: recipientGroups = [], isError: groupsError } = useQuery({
-    queryKey: ['message-recipient-groups'], queryFn: getRecipientGroups, enabled: composeOpen && canCompose,
+    queryKey: ['message-recipient-groups'], queryFn: getRecipientGroups, enabled: composeOpen && canCompose && !isStudentOrGuardian,
   })
   const { data: recipients, isFetching: recipientsLoading, isError: recipientsError } = useQuery({
     queryKey: ['message-recipients', recipientSearch, recipientParallelId, recipientAudience],
@@ -323,7 +323,7 @@ export function MessagingPage() {
 
             <div className="space-y-1">
               <label className="text-sm font-medium">Destinatarios</label>
-              <div className="grid gap-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-2">
+              {!isStudentOrGuardian && <div className="grid gap-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-2">
                 <label className="space-y-1 text-xs font-medium">Grado y paralelo
                   <select aria-label="Grado y paralelo" value={recipientParallelId} onChange={(e) => { setRecipientParallelId(e.target.value); setRecipientSearch('') }} className="block h-10 w-full rounded-md border bg-background px-3 text-sm">
                     <option value="">{user?.roles.includes('teacher') && !user.roles.some((r) => ['admin', 'rector', 'dece', 'inspector'].includes(r)) ? 'Todos mis cursos' : 'Todos los cursos'}</option>
@@ -338,12 +338,13 @@ export function MessagingPage() {
                   </select>
                 </label>
                 <p className="text-xs text-muted-foreground sm:col-span-2">Selecciona un curso completo o personas individuales. Puedes combinar varios cursos; cada persona se añade una sola vez.</p>
-              </div>
-              {groupsError && <p role="alert" className="text-xs text-destructive">No se pudieron cargar los cursos. Vuelve a abrir el formulario para reintentar.</p>}
+              </div>}
+              {isStudentOrGuardian && <p className="rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground">Puedes escribir únicamente a los profesores que imparten tus materias.</p>}
+              {!isStudentOrGuardian && groupsError && <p role="alert" className="text-xs text-destructive">No se pudieron cargar los cursos. Vuelve a abrir el formulario para reintentar.</p>}
               <Input
                 value={recipientSearch}
                 onChange={(e) => setRecipientSearch(e.target.value)}
-                placeholder="Buscar usuarios..."
+                placeholder={isStudentOrGuardian ? 'Buscar profesor…' : 'Buscar usuarios...'}
                 className="mb-2"
               />
               <div className="border rounded-md bg-background">
@@ -375,7 +376,7 @@ export function MessagingPage() {
                         }}
                         className="rounded"
                       />
-                      <span className="text-sm font-medium">{recipientSearch ? 'Seleccionar resultados' : recipientParallelId ? 'Seleccionar todo el curso' : 'Seleccionar todos'} ({filteredUsers.length})</span>
+                      <span className="text-sm font-medium">{isStudentOrGuardian ? 'Seleccionar profesores' : recipientSearch ? 'Seleccionar resultados' : recipientParallelId ? 'Seleccionar todo el curso' : 'Seleccionar todos'} ({filteredUsers.length})</span>
                     </label>
                     <div className="max-h-64 overflow-y-auto">
                       {filteredUsers.map((u) => (

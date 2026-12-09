@@ -30,6 +30,26 @@ function mapUser(u: { id: string; email: string; profile: { firstName: string; l
   }
 }
 
+async function familyTeacherIds(actor: { sub: string; institutionId: string; roles: string[] }) {
+  const studentId = actor.roles.includes('guardian')
+    ? await resolveGuardianStudentId(actor.sub)
+    : actor.sub
+  const enrollments = await prisma.studentEnrollment.findMany({
+    where: { institutionId: actor.institutionId, studentId, status: 'active' },
+    select: { parallelId: true, academicYearId: true },
+  })
+  if (enrollments.length === 0) return []
+  const assignments = await prisma.courseAssignment.findMany({
+    where: {
+      institutionId: actor.institutionId,
+      isActive: true,
+      OR: enrollments.map((enrollment) => ({ parallelId: enrollment.parallelId, academicYearId: enrollment.academicYearId })),
+    },
+    select: { teacherId: true },
+  })
+  return [...new Set(assignments.map((assignment) => assignment.teacherId))].filter((id) => id !== actor.sub)
+}
+
 export default async function messageRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authMiddleware)
 
@@ -53,9 +73,11 @@ export default async function messageRoutes(app: FastifyInstance) {
     } } },
   }, async (req, reply) => {
     const recipientIds = [...new Set(req.body.recipientIds)]
-    const allowedIds = req.user.roles.includes('teacher') && !isPrivilegedStaff(req.user.roles)
-      ? await classRecipientIds(req.user)
-      : undefined
+    const allowedIds = req.user.roles.some((role) => role === 'student' || role === 'guardian')
+      ? await familyTeacherIds(req.user)
+      : req.user.roles.includes('teacher') && !isPrivilegedStaff(req.user.roles)
+        ? await classRecipientIds(req.user)
+        : undefined
     const targets = await prisma.user.count({ where: {
       institutionId: req.user.institutionId, isActive: true, id: { in: recipientIds, not: req.user.sub },
       ...(allowedIds && { AND: { id: { in: allowedIds } } }),
@@ -108,7 +130,6 @@ export default async function messageRoutes(app: FastifyInstance) {
     const isAdminRole = callerRoles.some((r) => ['admin', 'rector', 'inspector'].includes(r))
     const isTeacher = callerRoles.includes('teacher')
     const isDece = callerRoles.includes('dece')
-    const isGuardian = callerRoles.includes('guardian')
     const isStudentOrGuardian = callerRoles.some((r) => r === 'student' || r === 'guardian')
 
     const nameFilter = q
@@ -158,29 +179,10 @@ export default async function messageRoutes(app: FastifyInstance) {
       users = found.map(mapUser)
     } else if (isStudentOrGuardian) {
       // Student/guardian: teachers of their enrolled courses
-      const studentId = isGuardian
-        ? await resolveGuardianStudentId(userId)
-        : userId
-
-      const enrollments = await prisma.studentEnrollment.findMany({
-        where: { institutionId, studentId },
-        select: { parallelId: true, academicYearId: true },
-      })
-
-      const assignments = await prisma.courseAssignment.findMany({
-        where: {
-          institutionId,
-          OR: enrollments.map((e) => ({
-            parallelId: e.parallelId,
-            academicYearId: e.academicYearId,
-          })),
-        },
-        select: { teacherId: true },
-      })
-      const uniqueTeacherIds = [...new Set(assignments.map((a) => a.teacherId))]
+      const uniqueTeacherIds = await familyTeacherIds(req.user)
 
       const found = await prisma.user.findMany({
-        where: { id: { in: uniqueTeacherIds }, ...nameFilter },
+        where: { institutionId, isActive: true, id: { in: uniqueTeacherIds }, ...nameFilter },
         select: profileSelect,
         take: 20,
       })

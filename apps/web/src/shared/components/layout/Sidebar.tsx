@@ -376,6 +376,7 @@ export function useVisibleNavSections(): NavSection[] {
   const deceContext = useDeceContext()
   const enabledModules = institution?.modules ?? null
   const isPersonalAccount = institution?.accountType === 'personal'
+  const isStudentOrGuardian = hasAnyRole('student', 'guardian')
   const personalEssentialModules = new Set(['tasks', 'schedules', 'calendar'])
   const moduleIsVisible = (required: string | readonly string[] | undefined) => {
     if (!required) return true
@@ -393,6 +394,18 @@ export function useVisibleNavSections(): NavSection[] {
     (!item.anyPermissions || item.anyPermissions.some(hasPermission)) &&
     (!item.roles || hasAnyRole(...item.roles)) &&
     moduleIsVisible(item.module)
+
+  if (isStudentOrGuardian) {
+    const familyItems: NavItem[] = [
+      { label: 'Inicio', icon: Home, path: '/dashboard' },
+      { label: 'Calificaciones', icon: GraduationCap, path: '/grades/consulta', permission: 'grades:read', module: 'grades' },
+      { label: 'Asistencia', icon: ClipboardList, path: '/attendance', module: 'attendance' },
+      { label: 'Deberes', icon: ClipboardCheck, path: '/tasks', module: 'tasks' },
+      { label: 'Mensajes', icon: MessageSquare, path: '/messages', module: 'messages' },
+      { label: 'Avisos', icon: Megaphone, path: '/announcements' },
+    ]
+    return [{ id: 'familia', items: familyItems.filter(isVisible) }]
+  }
 
   // Una sección sin ítems visibles desaparece con su encabezado — así una cuenta
   // personal sin módulos institucionales no muestra un título vacío. Los hijos
