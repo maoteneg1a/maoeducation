@@ -122,6 +122,7 @@ export const NAV_SECTIONS: NavSection[] = [
         path: '/course-boards',
         permission: 'reports:read',
         module: 'reports',
+        hideForPersonal: true,
       },
       {
         label: 'Recuperación',

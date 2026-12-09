@@ -30,6 +30,7 @@ import {
   getEnrollmentReport,
   getGradesReport,
   getAcademicConsolidated,
+  downloadAcademicConsolidatedPdf,
   getConsolidatedOptions,
   getStudentBulletin,
   saveGlobalBulletinBranding,
@@ -45,8 +46,9 @@ import {
   type StudentBulletinData,
   type BulletinSubject,
 } from '../api/reports.api'
-import { exportAttendanceReport, exportEnrollmentReport, exportGradesReport } from '../lib/excel-export'
+import { exportAcademicConsolidated, exportAttendanceReport, exportEnrollmentReport, exportGradesReport } from '../lib/excel-export'
 import { useAsyncAction } from '@/shared/hooks/useAsyncAction'
+import { useAuthStore } from '@/store/auth.store'
 
 type Tab = 'bulletin' | 'consultation' | 'consolidated' | 'grades' | 'attendance' | 'enrollment'
 
@@ -89,6 +91,7 @@ const DEFAULT_BRANDING: BulletinBranding = {
 }
 
 export function ReportsPage({ embedded = false }: { embedded?: boolean }) {
+  const isPersonal = useAuthStore((state) => state.user?.institution?.accountType === 'personal')
   const [params, setParams] = useSearchParams()
   const requestedTab = params.get('report')
   const tab: Tab = requestedTab === 'consultation' || requestedTab === 'consolidated' || requestedTab === 'grades' || requestedTab === 'attendance' || requestedTab === 'enrollment' ? requestedTab : 'bulletin'
@@ -104,7 +107,7 @@ export function ReportsPage({ embedded = false }: { embedded?: boolean }) {
         {([
           { id: 'bulletin' as const, label: 'Boletines', icon: ScrollText },
           { id: 'consultation' as const, label: 'Consultar notas', icon: BarChart2 },
-          { id: 'consolidated' as const, label: 'Consolidado del curso', icon: FileText },
+          { id: 'consolidated' as const, label: isPersonal ? 'Consolidado de calificaciones' : 'Consolidado del curso', icon: FileText },
           { id: 'grades' as const, label: 'Reporte por materia', icon: FileSpreadsheet },
         ]).map(({ id, label, icon: Icon }) => (
           <button key={id} type="button" onClick={() => setTab(id)} className={`flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors ${tab === id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}><Icon className="h-4 w-4" />{label}</button>
@@ -144,6 +147,8 @@ export function ReportsPage({ embedded = false }: { embedded?: boolean }) {
 }
 
 function AcademicConsolidatedTab() {
+  const isPersonal = useAuthStore((state) => state.user?.institution?.accountType === 'personal')
+  const downloads = useAsyncAction()
   const [yearChoice, setYearChoice] = React.useState('')
   const [parallelChoice, setParallelChoice] = React.useState('')
   const [periodChoice, setPeriodChoice] = React.useState('')
@@ -154,7 +159,15 @@ function AcademicConsolidatedTab() {
   const matrix = useQuery({ queryKey: ['academic-consolidated', parallelId, periodId], queryFn: () => getAcademicConsolidated(parallelId, periodId), enabled: !!parallelId && !!periodId })
   if (options.isLoading) return <PageLoader />
   return <div className="space-y-4">
-    <div><h2 className="font-semibold">Consolidado del curso</h2><p className="text-sm text-muted-foreground">Vista de consulta. No modifica ni confirma calificaciones.</p></div>
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div><h2 className="font-semibold">{isPersonal ? 'Consolidado de calificaciones' : 'Consolidado del curso'}</h2><p className="text-sm text-muted-foreground">Vista de consulta. No modifica ni confirma calificaciones.</p></div>
+      {matrix.data && <div className="flex flex-col gap-2 sm:flex-row">
+        <Button variant="outline" size="sm" onClick={() => exportAcademicConsolidated(matrix.data)}><FileSpreadsheet className="h-4 w-4" /> Descargar Excel</Button>
+        <Button variant="outline" size="sm" loading={downloads.isPending('consolidated-pdf')} onClick={() => downloads.run('consolidated-pdf', async () => {
+          try { await downloadAcademicConsolidatedPdf(parallelId, periodId) } catch (error) { toast.error(getErrorMessage(error)) }
+        })}><Download className="h-4 w-4" /> {downloads.isPending('consolidated-pdf') ? 'Generando PDF…' : 'Descargar PDF'}</Button>
+      </div>}
+    </div>
     <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
       <div className="w-full sm:w-56"><Label>Año lectivo</Label><Select value={yearId} onValueChange={(value) => { setYearChoice(value); setParallelChoice(''); setPeriodChoice('') }}><SelectTrigger className="mt-1"><SelectValue /></SelectTrigger><SelectContent>{options.data?.years.map((year) => <SelectItem key={year.id} value={year.id}>{year.name}{year.isActive ? ' (Activo)' : ''}</SelectItem>)}</SelectContent></Select></div>
       <div className="w-full sm:w-64"><Label>Grado y paralelo</Label><Select value={parallelId} onValueChange={setParallelChoice}><SelectTrigger className="mt-1"><SelectValue placeholder="Selecciona un curso" /></SelectTrigger><SelectContent>{options.data?.parallels.map((parallel) => <SelectItem key={parallel.id} value={parallel.id}>{parallel.name}</SelectItem>)}</SelectContent></Select></div>

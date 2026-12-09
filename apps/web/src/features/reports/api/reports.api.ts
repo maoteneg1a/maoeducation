@@ -202,6 +202,15 @@ export interface ConsolidatedOptionsData {
 }
 export const getConsolidatedOptions = (yearId?: string) => apiGet<ConsolidatedOptionsData>('reports/consolidated-options', yearId ? { yearId } : undefined)
 export const getAcademicConsolidated = (parallelId: string, periodId: string) => apiGet<BoardData['matrix']>('reports/consolidated', { parallelId, periodId })
+export async function downloadAcademicConsolidatedPdf(parallelId: string, periodId: string) {
+  const blob = await apiClient.get('reports/consolidated/pdf', { searchParams: { parallelId, periodId }, timeout: 120_000 }).blob()
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = 'consolidado-calificaciones.pdf'
+  anchor.click()
+  URL.revokeObjectURL(url)
+}
 
 export function getAttendanceReport(params: { courseAssignmentId?: string; parallelId?: string; startDate: string; endDate: string }) {
   return apiGet<AttendanceReportData>('reports/attendance', params)

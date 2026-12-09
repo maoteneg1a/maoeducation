@@ -1,6 +1,7 @@
 import { evaluationLabel, gradeSummaryColumns } from './grade-columns'
 import * as XLSX from 'xlsx'
 import type { AttendanceReportData, EnrollmentReportData, GradesReportData } from '../api/reports.api'
+import type { BoardData } from '@/features/course-boards/api/course-boards.api'
 
 function safeName(s: string) {
   return s.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '_').slice(0, 80)
@@ -32,6 +33,30 @@ export function exportGradesReport(data: GradesReportData) {
   download(
     [{ name: 'Calificaciones', rows: [header, ...rows] }],
     `Notas_${a.subject.name}_${a.parallel.level.name}_${a.parallel.name}_${a.academicYear.name}`,
+  )
+}
+
+/** Consolidado por curso: una fila por estudiante y una columna por materia. */
+export function exportAcademicConsolidated(matrix: BoardData['matrix']) {
+  const header = ['#', 'Estudiante', 'Cédula', ...matrix.subjects.map((subject) => subject.name)]
+  const rows = matrix.rows.map((row, index) => [
+    index + 1,
+    row.name,
+    row.dni ?? '',
+    ...matrix.subjects.map((subject) => {
+      const grade = row.grades.find((item) => item.assignmentId === subject.id)
+      return grade?.qualitativeCode ?? grade?.value ?? null
+    }),
+  ])
+  download(
+    [{ name: 'Consolidado', rows: [
+      [matrix.institutionName],
+      [`${matrix.parallelName} · ${matrix.periodName} · ${matrix.yearName}`],
+      [],
+      header,
+      ...rows,
+    ] }],
+    `Consolidado_${matrix.parallelName}_${matrix.periodName}`,
   )
 }
 
