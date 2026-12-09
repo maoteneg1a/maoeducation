@@ -15,6 +15,7 @@ import { PrismaAuthUserRepository } from '../../auth/infrastructure/repositories
 import { sendVerificationEmail } from '../../../shared/infrastructure/services/email.service'
 import {
   listPersonalClasses,
+  deletePersonalClass,
   reconcilePersonalClasses,
   type PersonalClassSelection,
 } from '../application/services/personal-structure.service'
@@ -37,6 +38,9 @@ const PERSONAL_DEFAULT_MODULES = [
   'activities',
   'grades',
   'attendance',
+  'tasks',
+  'schedules',
+  'calendar',
   'reports',
   'branding',
 ]
@@ -367,6 +371,15 @@ export default async function personalRoutes(app: FastifyInstance) {
     return reply.send(state)
   })
 
+  app.delete<{ Params: { id: string } }>('/personal/classes/:id', { preHandler: [authMiddleware] }, async (req, reply) => {
+    const institutionId = req.user.institutionId
+    const institution = await prisma.institution.findUnique({ where: { id: institutionId }, select: { settings: true } })
+    const settings = (institution?.settings ?? {}) as Record<string, unknown>
+    if (settings.accountType !== 'personal') return reply.status(403).send({ message: 'Solo disponible para cuentas personales' })
+    await deletePersonalClass(institutionId, req.params.id)
+    return reply.status(204).send()
+  })
+
   app.put<{
     Body: {
       selections: PersonalClassSelection[]
@@ -393,6 +406,7 @@ export default async function personalRoutes(app: FastifyInstance) {
                   subjectId: { type: 'string', minLength: 1 },
                   customSubjectName: { type: 'string', minLength: 1, maxLength: 150 },
                   customGradeName: { type: 'string', minLength: 1, maxLength: 100 },
+                  isQualitative: { type: 'boolean' },
                   weeklyPeriodsOverride: { type: ['number', 'null'] },
                 },
               },

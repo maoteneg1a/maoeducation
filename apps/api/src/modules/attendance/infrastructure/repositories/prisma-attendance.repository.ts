@@ -4,6 +4,7 @@ import type { BulkAttendanceDto, CreateJustificationDto } from '../../applicatio
 import { STUDENT_ENROLLMENT_ORDER } from '../../../../shared/infrastructure/services/enrollment-query'
 
 const VALID_STATUSES = new Set(['present', 'absent', 'late', 'excused'])
+const attendanceModeOf = (parallel: { attendanceMode?: string | null; level: { attendanceMode: string } }) => parallel.attendanceMode ?? parallel.level.attendanceMode
 
 /** Estudiantes con nuevo estado ausente/tarde (para notificar solo cambios reales). */
 export type AttendanceSaveResult = { saved: number; newlyFlagged: Array<{ studentId: string; status: string }> }
@@ -15,7 +16,7 @@ export class PrismaAttendanceRepository {
     const parsedDate = parseAttendanceDate(date)
     const ca = await this.classAssignment(institutionId, courseAssignmentId)
     const [roster, records] = await Promise.all([
-      ca.parallel.level.attendanceMode === 'daily'
+      attendanceModeOf(ca.parallel) === 'daily'
         ? this.getByParallelDate(institutionId, ca.parallelId, date)
         : this.getByDate(institutionId, ca.id, date),
       prisma.classAttendanceRecord.findMany({ where: { institutionId, courseAssignmentId, date: parsedDate, period } }),
@@ -23,7 +24,7 @@ export class PrismaAttendanceRepository {
     return roster.map((entry) => ({
       student: entry.student,
       record: records.find((r) => r.studentId === entry.student.id) ?? null,
-      ...(ca.parallel.level.attendanceMode === 'daily' ? { dailyRecord: entry.record } : {}),
+      ...(attendanceModeOf(ca.parallel) === 'daily' ? { dailyRecord: entry.record } : {}),
     }))
   }
 
@@ -71,7 +72,7 @@ export class PrismaAttendanceRepository {
     }, { timeout: 30_000 })
     return {
       saved: dto.records.length,
-      attendanceMode: ca.parallel.level.attendanceMode as 'daily' | 'per_subject',
+      attendanceMode: attendanceModeOf(ca.parallel) as 'daily' | 'per_subject',
       newlyFlagged: newlyFlagged(previous, dto.records),
     }
   }
@@ -341,7 +342,7 @@ export class PrismaAttendanceRepository {
           : 'Estudiante',
         dni: enrollment.student.profile?.dni ?? null,
       },
-      attendanceMode: parallel.level.attendanceMode as 'per_subject' | 'daily',
+      attendanceMode: attendanceModeOf(parallel) as 'per_subject' | 'daily',
       parallelName: parallel.name,
       levelName: parallel.level.name,
       records: records.map((r) => ({

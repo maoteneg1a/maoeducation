@@ -17,3 +17,4 @@ coverage/
 
 # Evidencias privadas generadas/adjuntas de juntas de curso (driver local)
 /apps/api/uploads/course-boards/
+/apps/api/uploads/tasks/

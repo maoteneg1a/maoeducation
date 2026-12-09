@@ -24,6 +24,7 @@ export interface CourseAssignment {
     id: string
     name: string
     tutorId?: string | null
+    attendanceMode?: 'per_subject' | 'daily' | null
     level: { id?: string; name: string; attendanceMode?: 'per_subject' | 'daily' }
   }
   academicYear: { id: string; name: string; isActive: boolean }

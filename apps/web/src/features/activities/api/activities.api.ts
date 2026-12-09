@@ -22,6 +22,7 @@ export interface Insumo {
 export interface Activity {
   id: string
   name: string
+  sortOrder?: number
   description?: string
   maxScore: number
   activityDate: string | null
@@ -123,6 +124,7 @@ export const activitiesApi = {
   createInsumo: (data: Omit<Insumo, 'id'>) => apiPost<Insumo>('insumos', data),
   updateInsumo: (id: string, data: Partial<Omit<Insumo, 'id'>>) =>
     apiPut<Insumo>(`insumos/${id}`, data),
+  reorderInsumo: (id: string, order: number) => apiPut<Insumo>(`insumos/${id}`, { order }),
   deleteInsumo: (id: string) => apiDelete(`insumos/${id}`),
   getParallelTemplate: (parallelId: string, academicYearId: string, periodId: string) =>
     apiGet<Array<{ name: string; weight: number | null; sortOrder: number }>>('insumos/parallel-template', { parallelId, academicYearId, periodId }),
@@ -145,6 +147,7 @@ export const activitiesApi = {
     apiPost<Activity>('activities', data),
   updateActivity: (id: string, data: Partial<Omit<Activity, 'id' | 'activityTypeName'>>) =>
     apiPut<Activity>(`activities/${id}`, data),
+  reorderActivity: (id: string, order: number) => apiPut<Activity>(`activities/${id}`, { order }),
   publishActivity: (id: string, isPublished = true) =>
     apiPatch<Activity>(`activities/${id}/publish`, { isPublished }),
   assignInsumo: (id: string, insumoId: string) =>

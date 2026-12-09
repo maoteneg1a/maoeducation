@@ -347,7 +347,9 @@ export default async function dashboardRoutes(app: FastifyInstance) {
     if (activePeriod && caIds.length) {
       const [activities, enrollmentCounts] = await Promise.all([
         prisma.activity.findMany({
-          where: { institutionId, courseAssignmentId: { in: caIds }, academicPeriodId: activePeriod.id, activityDate: { lte: day } },
+          // El libro de notas nuevo crea columnas que deben quedar pendientes desde
+          // el momento en que existen, aunque su fecha sea hoy o una fecha futura.
+          where: { institutionId, courseAssignmentId: { in: caIds }, academicPeriodId: activePeriod.id },
           select: {
             id: true,
             name: true,

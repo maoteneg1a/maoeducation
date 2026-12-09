@@ -10,10 +10,13 @@ export interface PersonalRegisterDto {
 
 export interface PersonalClassSelection {
   gradeCode: string
+  parallelName?: string
+  attendanceMode?: 'daily' | 'per_subject'
   subjectAreaId?: string
   subjectId?: string
   customSubjectName?: string
   customGradeName?: string
+  isQualitative?: boolean
   /** Períodos/semana reales de esta materia — solo aplica cuando la fila trae needsWeeklyPeriodsOverride. */
   weeklyPeriodsOverride?: number | null
 }
@@ -21,10 +24,13 @@ export interface PersonalClassSelection {
 export interface PersonalClassRow {
   gradeCode: string
   gradeName: string
+  parallelName: string
+  attendanceMode: 'daily' | 'per_subject'
   subnivel: string | null
   courseAssignmentId: string
   subjectId: string
   subjectName: string
+  isQualitative: boolean
   subjectAreaId: string | null
   isCustomSubject: boolean
   isMultigradeMember: boolean
@@ -80,6 +86,7 @@ export const personalApi = {
   deleteParallel: (id: string) => apiDelete(`personal/parallels/${id}`),
 
   getClasses: () => apiClient.get('personal/classes').json<PersonalClassesState>(),
+  deleteClass: (courseAssignmentId: string) => apiDelete(`personal/classes/${courseAssignmentId}`),
 
   // 90s: puede crear/borrar varios Levels/Parallels/Subjects/CourseAssignments
   // y armar/desarmar el MultigradeGroup en una sola transacción — mismo riesgo

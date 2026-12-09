@@ -35,6 +35,7 @@ export interface CreateActivityDto {
   curriculumSkillId?: string
   competencyId?: string
   name: string
+  order?: number
   description?: string
   maxScore: number
   activityDate?: string
@@ -43,6 +44,7 @@ export interface CreateActivityDto {
 
 export interface UpdateActivityDto {
   name?: string
+  order?: number
   description?: string
   maxScore?: number
   activityDate?: string

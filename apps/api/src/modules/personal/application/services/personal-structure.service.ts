@@ -1,7 +1,7 @@
 import { PrismaInstitutionRepository } from '../../../institution/infrastructure/repositories/prisma-institution.repository'
 import { randomBytes } from 'crypto'
 import { prisma } from '../../../../shared/infrastructure/database/prisma'
-import { NotFoundError, BadRequestError } from '../../../../shared/domain/errors/app.errors'
+import { NotFoundError, BadRequestError, ConflictError } from '../../../../shared/domain/errors/app.errors'
 import { findGradeByCode } from '../../../../shared/domain/grade-catalog'
 import { MultigradeDomainError, resolveMultigradeSelections } from '../../../../shared/domain/multigrade'
 import { resolveWorkload } from '../../../../shared/domain/workload-resolution'
@@ -141,10 +141,13 @@ export async function ensureParallelA(institutionId: string, levelId: string, ac
 
 export interface PersonalClassSelection {
   gradeCode: string
+  parallelName?: string
+  attendanceMode?: 'daily' | 'per_subject'
   subjectAreaId?: string
   subjectId?: string
   customSubjectName?: string
   customGradeName?: string
+  isQualitative?: boolean
   /**
    * Períodos/semana reales de ESTA materia para este docente — solo hace
    * falta cuando CurricularWorkload.sourceType es OFFICIAL_GROUPED (varias
@@ -162,7 +165,9 @@ export async function resolvePersonalSubject(institutionId: string, planningMode
   if (selection.subjectId) {
     const subject = await prisma.subject.findFirst({ where: { id: selection.subjectId, institutionId } })
     if (!subject) throw new NotFoundError('Materia no encontrada en tu cuenta')
-    return subject
+    return subject.isQualitative === (selection.isQualitative ?? false)
+      ? subject
+      : prisma.subject.update({ where: { id: subject.id }, data: { isQualitative: selection.isQualitative ?? false } })
   }
   if (selection.customSubjectName !== undefined) {
     const name = selection.customSubjectName.trim()
@@ -170,10 +175,18 @@ export async function resolvePersonalSubject(institutionId: string, planningMode
     const existing = await prisma.subject.findFirst({
       where: { institutionId, name: { equals: name, mode: 'insensitive' }, curriculumAreaId: null, competencyAreaId: null },
     })
-    return existing ?? prisma.subject.create({ data: { institutionId, name } })
+    if (existing) {
+      return existing.isQualitative === (selection.isQualitative ?? false)
+        ? existing
+        : prisma.subject.update({ where: { id: existing.id }, data: { isQualitative: selection.isQualitative ?? false } })
+    }
+    return prisma.subject.create({ data: { institutionId, name, isQualitative: selection.isQualitative ?? false } })
   }
   if (!selection.subjectAreaId) throw new BadRequestError('Selecciona una materia o escribe una personalizada')
-  return getOrCreateSubjectForArea(institutionId, planningModel, selection.subjectAreaId)
+  const subject = await getOrCreateSubjectForArea(institutionId, planningModel, selection.subjectAreaId)
+  return subject.isQualitative === (selection.isQualitative ?? false)
+    ? subject
+    : prisma.subject.update({ where: { id: subject.id }, data: { isQualitative: selection.isQualitative ?? false } })
 }
 
 export async function resolvePersonalLevel(institutionId: string, selection: PersonalClassSelection) {
@@ -195,10 +208,13 @@ export async function resolvePersonalLevel(institutionId: string, selection: Per
 export interface PersonalClassRow {
   gradeCode: string
   gradeName: string
+  parallelName: string
+  attendanceMode: 'daily' | 'per_subject'
   subnivel: string | null
   courseAssignmentId: string
   subjectId: string
   subjectName: string
+  isQualitative: boolean
   /** id del área (competencia o curricular, según el planningModel activo) para preseleccionar en el selector. */
   subjectAreaId: string | null
   isCustomSubject: boolean
@@ -245,6 +261,23 @@ async function hasDependentData(courseAssignmentId: string): Promise<boolean> {
     prisma.scheduleEntry.count({ where: { courseAssignmentId } }),
   ])
   return insumos + activities + plans + attendance + classAttendance + tasks + schedule > 0
+}
+
+export async function deletePersonalClass(institutionId: string, courseAssignmentId: string) {
+  const assignment = await prisma.courseAssignment.findFirst({
+    where: { id: courseAssignmentId, institutionId },
+    select: { id: true, academicYearId: true, parallelId: true, subject: { select: { name: true } } },
+  })
+  if (!assignment) throw new NotFoundError('La materia ya no existe en tus clases')
+  if (await hasDependentData(assignment.id)) {
+    throw new ConflictError(`No puedes eliminar ${assignment.subject.name} porque ya tiene notas, actividades, deberes, horario o planificación registrados.`)
+  }
+  await prisma.$transaction(async (tx) => {
+    await tx.multigradeGroupMember.deleteMany({ where: { courseAssignmentId: assignment.id } })
+    const removed = await tx.courseAssignment.deleteMany({ where: { id: assignment.id, institutionId } })
+    if (removed.count !== 1) throw new ConflictError('La materia cambió mientras se eliminaba. Actualiza e inténtalo de nuevo.')
+  })
+  await cleanupUnusedPersonalParallels(institutionId, assignment.academicYearId)
 }
 
 /** Elimina únicamente aulas sin clases ni ningún registro académico asociado. */
@@ -330,10 +363,13 @@ export async function listPersonalClasses(institutionId: string): Promise<Person
     rows.push({
       gradeCode: a.parallel.level.code,
       gradeName: a.parallel.level.name,
+      parallelName: a.parallel.name,
+      attendanceMode: (a.parallel.attendanceMode ?? a.parallel.level.attendanceMode) as 'daily' | 'per_subject',
       subnivel: a.parallel.level.subnivel,
       courseAssignmentId: a.id,
       subjectId: a.subjectId,
       subjectName: a.subject.name,
+      isQualitative: a.subject.isQualitative,
       subjectAreaId: areaId ?? null,
       isCustomSubject: !a.subject.curriculumAreaId && !a.subject.competencyAreaId,
       isMultigradeMember: a.multigradeGroupMember !== null,
@@ -385,8 +421,13 @@ export async function reconcilePersonalClasses(
   const year = await getActiveYear(institutionId)
 
   const seen = new Set<string>()
+  const attendanceByGroup = new Map<string, string>()
   for (const s of selections) {
-    const key = `${s.customGradeName?.trim().toUpperCase() || s.gradeCode.trim().toUpperCase()}::${s.subjectId || s.customSubjectName?.trim().toUpperCase() || s.subjectAreaId}`
+    const groupKey = `${s.customGradeName?.trim().toUpperCase() || s.gradeCode.trim().toUpperCase()}::${s.parallelName?.trim().toUpperCase() || 'A'}`
+    const previousMode = attendanceByGroup.get(groupKey)
+    if (previousMode && previousMode !== (s.attendanceMode ?? 'per_subject')) throw new BadRequestError('Todas las materias de un mismo grupo deben usar la misma modalidad de asistencia')
+    attendanceByGroup.set(groupKey, s.attendanceMode ?? 'per_subject')
+    const key = `${s.customGradeName?.trim().toUpperCase() || s.gradeCode.trim().toUpperCase()}::${s.parallelName?.trim().toUpperCase() || 'A'}::${s.subjectId || s.customSubjectName?.trim().toUpperCase() || s.subjectAreaId}`
     if (seen.has(key)) throw new BadRequestError(`La combinación grado "${s.gradeCode}" + materia está repetida`)
     seen.add(key)
   }
@@ -415,12 +456,18 @@ export async function reconcilePersonalClasses(
   for (const selection of selections) {
     const level = await resolvePersonalLevel(institutionId, selection)
     const gradeCode = level.code
+    const parallelName = selection.parallelName?.trim() || 'A'
+    if (parallelName.length > 10) throw new BadRequestError('El paralelo debe tener máximo 10 caracteres')
+    const parallelKey = `${gradeCode}:${parallelName.toUpperCase()}`
 
-    let parallelId = parallelIdByGrade.get(gradeCode)
+    let parallelId = parallelIdByGrade.get(parallelKey)
     if (!parallelId) {
-      const parallel = await ensureParallelA(institutionId, level.id, year.id)
+      const existingParallel = await prisma.parallel.findFirst({ where: { levelId: level.id, academicYearId: year.id, name: { equals: parallelName, mode: 'insensitive' } } })
+      const parallel = existingParallel
+        ? await prisma.parallel.update({ where: { id: existingParallel.id }, data: { attendanceMode: selection.attendanceMode ?? 'per_subject', tutorId: selection.attendanceMode === 'daily' ? teacherId : existingParallel.tutorId } })
+        : await prisma.parallel.create({ data: { institutionId, name: parallelName, levelId: level.id, academicYearId: year.id, attendanceMode: selection.attendanceMode ?? 'per_subject', tutorId: selection.attendanceMode === 'daily' ? teacherId : null } })
       parallelId = parallel.id
-      parallelIdByGrade.set(gradeCode, parallelId)
+      parallelIdByGrade.set(parallelKey, parallelId)
     }
 
     const subject = await resolvePersonalSubject(institutionId, planningModel, selection)

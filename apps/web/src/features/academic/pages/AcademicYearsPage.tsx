@@ -422,7 +422,7 @@ export function AcademicYearsPage() {
       {isPersonalAccount && (
         <div className="rounded-lg border bg-muted/30 p-4 space-y-2 text-sm">
           <p>Crea un año, agrega sus períodos y actívalo cuando quieras usarlo. Cada año tiene sus propios grados y materias.</p>
-          <Button variant="outline" size="sm" asChild><Link to="/settings/mis-grados">Configurar materias del año activo</Link></Button>
+          <Button variant="outline" size="sm" asChild><Link to="/settings/mis-grados">Configurar mis clases</Link></Button>
         </div>
       )}
 

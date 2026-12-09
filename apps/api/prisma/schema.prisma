@@ -447,6 +447,7 @@ model Parallel {
   academicYearId String  @map("academic_year_id")
   tutorId        String? @map("tutor_id")
   name           String  @db.VarChar(10)
+  attendanceMode String? @map("attendance_mode") @db.VarChar(20)
   capacity       Int?    @db.SmallInt
   isActive       Boolean @default(true) @map("is_active")
   // Solo aplica a paralelos de BGU (1BGU-3BGU): BACHILLERATO_CIENCIAS | BACHILLERATO_TECNICO.
@@ -1821,6 +1822,7 @@ model Activity {
   // Equivalente a curriculumSkillId para el modelo por COMPETENCIAS
   competencyId       String?   @map("competency_id")
   name               String    @db.VarChar(200)
+  sortOrder          Int       @default(0) @map("sort_order") @db.SmallInt
   description        String?
   maxScore           Decimal   @default(10) @map("max_score") @db.Decimal(5, 2)
   activityDate       DateTime? @map("activity_date") @db.Date

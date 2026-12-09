@@ -3,9 +3,11 @@ import { PreparatoryGrades } from '@/features/preparatoria/PreparatoryGrades'
 import { StudentName } from '../components/StudentName'
 import * as React from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { DndContext, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragOverEvent, type DragStartEvent } from '@dnd-kit/core'
+import { CSS } from '@dnd-kit/utilities'
 import { toast } from 'sonner'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Save, GraduationCap, BarChart3, Settings2, ExternalLink, CheckCheck, Keyboard, AlertTriangle, Plus, Pencil, Trash2 } from 'lucide-react'
+import { Save, GraduationCap, BarChart3, Settings2, ExternalLink, CheckCheck, Keyboard, AlertTriangle, Plus, Pencil, Trash2, GripVertical } from 'lucide-react'
 import { Button } from '@/shared/components/ui/button'
 import { Input } from '@/shared/components/ui/input'
 import { Checkbox } from '@/shared/components/ui/checkbox'
@@ -21,7 +23,8 @@ import {
   SelectValue,
 } from '@/shared/components/ui/select'
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog'
+import { confirmDialog } from '@/shared/components/ui/confirm-dialog'
 import {
   Table,
   TableBody,
@@ -1644,6 +1647,650 @@ function PeriodProjectGradeGrid({
   </div>
 }
 
+function GradebookDragTarget({ id, label, children }: { id: string; label: string; children: React.ReactNode }) {
+  const draggable = useDraggable({ id })
+  const droppable = useDroppable({ id })
+  const setNodeRef = React.useCallback((node: HTMLDivElement | null) => {
+    draggable.setNodeRef(node)
+    droppable.setNodeRef(node)
+  }, [draggable.setNodeRef, droppable.setNodeRef])
+  return <div ref={setNodeRef} className={cn('relative', droppable.isOver && 'ring-2 ring-primary/50', draggable.isDragging && 'z-50 opacity-60')} style={{ transform: CSS.Translate.toString(draggable.transform) }}>
+    {children}
+    <button ref={draggable.setActivatorNodeRef} type="button" className="absolute -left-1 top-1 inline-flex h-5 w-4 touch-none items-center justify-center rounded text-muted-foreground/60 hover:bg-black/10 hover:text-foreground" aria-label={`Arrastrar ${label}`} title={`Arrastrar ${label}`} {...draggable.attributes} {...draggable.listeners}><GripVertical className="h-3.5 w-3.5" /></button>
+  </div>
+}
+
+function SpreadsheetGradebook({
+  courseAssignmentId,
+  periodId,
+  scale,
+  highlightActivityId,
+}: {
+  courseAssignmentId: string
+  periodId: string
+  scale: number
+  highlightActivityId?: string
+}) {
+  const groupStyles = [
+    'bg-sky-50 text-sky-800 dark:bg-sky-950/40 dark:text-sky-200',
+    'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200',
+    'bg-violet-50 text-violet-800 dark:bg-violet-950/40 dark:text-violet-200',
+    'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200',
+    'bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-200',
+  ]
+  const groupDivider = 'border-l-slate-300 dark:border-l-slate-600'
+  const qc = useQueryClient()
+  const [drafts, setDrafts] = React.useState<Record<string, string>>({})
+  const [modified, setModified] = React.useState<Set<string>>(new Set())
+  const [saveStatus, setSaveStatus] = React.useState<'saved' | 'pending' | 'saving' | 'error'>('saved')
+  const draftsRef = React.useRef<Record<string, string>>({})
+  const modifiedRef = React.useRef<Set<string>>(new Set())
+  const savingRef = React.useRef(false)
+  const autosaveTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [highlightVisible, setHighlightVisible] = React.useState(false)
+  const [createOpen, setCreateOpen] = React.useState(false)
+  const [createGroupOpen, setCreateGroupOpen] = React.useState(false)
+  const [columnName, setColumnName] = React.useState('')
+  const [groupId, setGroupId] = React.useState('')
+  const [newGroupName, setNewGroupName] = React.useState('')
+  const [organizeActivityId, setOrganizeActivityId] = React.useState('')
+  const [organizeActivityName, setOrganizeActivityName] = React.useState('')
+  const [organizeOriginalName, setOrganizeOriginalName] = React.useState('')
+  const [organizeOriginalGroupId, setOrganizeOriginalGroupId] = React.useState('')
+  const [organizeIsProject, setOrganizeIsProject] = React.useState(false)
+  const [fillActivityId, setFillActivityId] = React.useState('')
+  const [fillColumnValue, setFillColumnValue] = React.useState('')
+  const [moveGroupId, setMoveGroupId] = React.useState('')
+  const [editGroupId, setEditGroupId] = React.useState('')
+  const [editGroupName, setEditGroupName] = React.useState('')
+  const [reordering, setReordering] = React.useState(false)
+  const [dragGroupOrder, setDragGroupOrder] = React.useState<string[] | null>(null)
+  const dragSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 300, tolerance: 8 } }),
+  )
+  const openCreateColumn = (targetGroupId = '') => {
+    setColumnName('')
+    setGroupId(targetGroupId)
+    setNewGroupName('')
+    setCreateOpen(true)
+  }
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['grades-grid', courseAssignmentId, periodId],
+    queryFn: () => getGradesReport({ courseAssignmentId, periodId }),
+    refetchOnMount: 'always',
+  })
+  const { data: activityTypes = [] } = useQuery({ queryKey: ['activity-types'], queryFn: activitiesApi.getTypes })
+  const { data: insumos = [] } = useQuery({
+    queryKey: ['insumos', courseAssignmentId, periodId],
+    queryFn: () => activitiesApi.getInsumos(courseAssignmentId, periodId),
+    refetchOnMount: 'always',
+  })
+  React.useEffect(() => {
+    setDrafts({})
+    setModified(new Set())
+    draftsRef.current = {}
+    modifiedRef.current = new Set()
+    setSaveStatus('saved')
+    if (autosaveTimer.current) clearTimeout(autosaveTimer.current)
+  }, [courseAssignmentId, periodId])
+  React.useEffect(() => () => { if (autosaveTimer.current) clearTimeout(autosaveTimer.current) }, [])
+  React.useEffect(() => {
+    if (!highlightActivityId || !data) return
+    const timer = window.setTimeout(() => {
+      const header = document.getElementById(`grade-column-${highlightActivityId}`)
+      if (!header) return
+      setHighlightVisible(true)
+      header.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' })
+      const firstInput = document.querySelector<HTMLInputElement>(`[data-grade-activity="${highlightActivityId}"] input`)
+      window.setTimeout(() => firstInput?.focus({ preventScroll: true }), 350)
+    }, 100)
+    const clear = window.setTimeout(() => setHighlightVisible(false), 6000)
+    return () => { window.clearTimeout(timer); window.clearTimeout(clear) }
+  }, [highlightActivityId, data])
+
+  const createColumn = useMutation({
+    mutationFn: async () => {
+      const name = columnName.trim()
+      if (!name) throw new Error('Escribe un nombre para la columna')
+      const selectedType = groupId === '__project__'
+        ? activityTypes.find((type) => type.code === 'project')
+        : activityTypes.find((type) => !['exam', 'project'].includes(type.code))
+      if (!selectedType) throw new Error(groupId === '__project__' ? 'No existe el tipo de proyecto' : 'No existe un tipo de actividad formativa disponible')
+      const targetGroupId = groupId
+      const activity = await activitiesApi.createActivity({
+        name,
+        description: undefined,
+        maxScore: scale,
+        activityDate: new Date().toISOString().slice(0, 10),
+        activityTypeId: selectedType.id,
+        insumoId: targetGroupId === '__project__' ? undefined : targetGroupId || undefined,
+        courseAssignmentId,
+        academicPeriodId: periodId,
+        metadata: {},
+      })
+      return activitiesApi.publishActivity(activity.id, true)
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['activities', courseAssignmentId, periodId] }),
+        qc.invalidateQueries({ queryKey: ['grades-grid', courseAssignmentId, periodId] }),
+        qc.invalidateQueries({ queryKey: ['insumos', courseAssignmentId, periodId] }),
+      ])
+      setCreateOpen(false)
+      setColumnName('')
+      setGroupId('')
+      setNewGroupName('')
+      toast.success('Columna creada. Ya puedes calificarla.')
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  })
+  const createGroup = useMutation({
+    mutationFn: () => activitiesApi.createInsumo({
+      courseAssignmentId,
+      academicPeriodId: periodId,
+      name: newGroupName.trim(),
+      sortOrder: insumos.length,
+      weight: 0,
+    }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['insumos', courseAssignmentId, periodId] })
+      setCreateGroupOpen(false)
+      setNewGroupName('')
+      toast.success('Grupo creado. Puedes agregarle columnas cuando quieras.')
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  })
+  const saveColumn = useMutation({
+    mutationFn: async () => {
+      if (organizeActivityName.trim() !== organizeOriginalName) {
+        await activitiesApi.updateActivity(organizeActivityId, { name: organizeActivityName.trim() })
+      }
+      if (!organizeIsProject && moveGroupId && moveGroupId !== organizeOriginalGroupId) {
+        await activitiesApi.assignInsumo(organizeActivityId, moveGroupId)
+      }
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['activities', courseAssignmentId, periodId] }),
+        qc.invalidateQueries({ queryKey: ['grades-grid', courseAssignmentId, periodId] }),
+        qc.invalidateQueries({ queryKey: ['tasks'] }),
+      ])
+      setOrganizeActivityId('')
+      setOrganizeActivityName('')
+      setMoveGroupId('')
+      toast.success('Columna actualizada')
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  })
+  const deleteColumn = useMutation({
+    mutationFn: (id: string) => activitiesApi.deleteActivity(id),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['activities', courseAssignmentId, periodId] }),
+        qc.invalidateQueries({ queryKey: ['grades-grid', courseAssignmentId, periodId] }),
+      ])
+      setOrganizeActivityId('')
+      setOrganizeActivityName('')
+      setMoveGroupId('')
+      toast.success('Actividad eliminada de este trimestre')
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  })
+  const updateGroup = useMutation({
+    mutationFn: () => activitiesApi.updateInsumo(editGroupId, { name: editGroupName.trim() }),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['insumos', courseAssignmentId, periodId] }),
+        qc.invalidateQueries({ queryKey: ['grades-grid', courseAssignmentId, periodId] }),
+      ])
+      setEditGroupId('')
+      setEditGroupName('')
+      toast.success('Nombre del insumo actualizado')
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  })
+  const deleteGroup = useMutation({
+    mutationFn: (id: string) => activitiesApi.deleteInsumo(id),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['insumos', courseAssignmentId, periodId] }),
+        qc.invalidateQueries({ queryKey: ['grades-grid', courseAssignmentId, periodId] }),
+      ])
+      setEditGroupId('')
+      setEditGroupName('')
+      toast.success('Insumo vacío eliminado de este trimestre')
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  })
+
+  if (isLoading) return <PageLoader />
+  if (!data) return <EmptyState icon={GraduationCap} title="Sin estudiantes" description="No hay estudiantes disponibles para construir el libro de notas" />
+
+  const rawGroups = data.insumos.flatMap((insumo) => {
+    const regular = insumo.activities.filter((activity) => !['exam', 'project'].includes(activity.activityType.code))
+    const exam = insumo.activities.filter((activity) => activity.activityType.code === 'exam')
+    const project = insumo.activities.filter((activity) => activity.activityType.code === 'project')
+    return [
+      ...(regular.length ? [{ id: insumo.id, name: insumo.name, activities: regular }] : []),
+      ...(exam.length ? [{ id: `${insumo.id}-exam`, name: 'Examen', activities: exam }] : []),
+      ...(project.length ? [{ id: `${insumo.id}-project`, name: `Proyecto ${data.assignment.projectWeight ?? data.assignment.examWeight / 2}%`, activities: project }] : []),
+    ]
+  })
+  const emptyGroups = insumos.filter((insumo) => !data.insumos.some((reportGroup) => reportGroup.id === insumo.id && reportGroup.activities.length > 0))
+  const baseFormativeGroups = [
+    ...rawGroups.filter((group) => group.activities[0]?.activityType.code !== 'exam' && group.activities[0]?.activityType.code !== 'project'),
+    ...emptyGroups.map((group) => ({ id: group.id, name: group.name, activities: [] as typeof rawGroups[number]['activities'] })),
+  ]
+  const formativeGroups = dragGroupOrder
+    ? [...baseFormativeGroups].sort((a, b) => dragGroupOrder.indexOf(a.id) - dragGroupOrder.indexOf(b.id))
+    : baseFormativeGroups
+  const projectWeight = data.assignment.projectWeight ?? data.assignment.examWeight / 2
+  const summativeGroups = rawGroups
+    .filter((group) => ['exam', 'project'].includes(group.activities[0]?.activityType.code ?? ''))
+    .sort((a, b) => Number(b.activities[0]?.activityType.code === 'project') - Number(a.activities[0]?.activityType.code === 'project'))
+  const hasProjectGroup = summativeGroups.some((group) => group.activities[0]?.activityType.code === 'project')
+  const groups = [...formativeGroups, ...summativeGroups]
+  const columns = groups.flatMap((group, groupIndex) => group.activities.map((activity, activityIndex) => ({
+    ...activity,
+    insumoId: group.id,
+    groupName: group.name,
+    groupIndex,
+    isGroupStart: activityIndex === 0,
+  })))
+  const formativeWeight = 100 - data.assignment.examWeight
+  const formativeColumnCount = formativeGroups.reduce((total, group) => total + group.activities.length, 0)
+  const examWeight = Math.max(0, data.assignment.examWeight - projectWeight)
+  const editingGroupIsEmpty = emptyGroups.some((group) => group.id === editGroupId)
+  const handleDeleteGroup = async () => {
+    if (!editGroupId || !editingGroupIsEmpty) return
+    const confirmed = await confirmDialog({
+      title: `¿Eliminar el insumo “${editGroupName}”?`,
+      description: 'Se eliminará únicamente de esta materia y este trimestre. Solo es posible porque no contiene actividades.',
+      confirmText: 'Eliminar insumo',
+      destructive: true,
+    })
+    if (confirmed) deleteGroup.mutate(editGroupId)
+  }
+  const handleDeleteColumn = async () => {
+    if (!organizeActivityId) return
+    const linkedTask = columns.find((column) => column.id === organizeActivityId)?.task
+    const confirmed = await confirmDialog({
+      title: `¿Eliminar la actividad “${organizeActivityName}”?`,
+      description: linkedTask
+        ? `Está ligada al deber “${linkedTask.title}”. Se quitará únicamente la columna de Notas; el deber, sus instrucciones y archivos se conservarán. Desde Deberes podrás usar “Agregar nuevamente a Notas”. Si contiene calificaciones, AULEKA impedirá eliminarla.`
+        : 'Se eliminará únicamente de esta materia y este trimestre. Si ya contiene calificaciones registradas, AULEKA impedirá la eliminación para protegerlas.',
+      confirmText: 'Eliminar actividad',
+      destructive: true,
+    })
+    if (confirmed) deleteColumn.mutate(organizeActivityId)
+  }
+  const refreshGradebookOrder = async () => {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ['insumos', courseAssignmentId, periodId] }),
+      qc.invalidateQueries({ queryKey: ['activities', courseAssignmentId, periodId] }),
+      qc.invalidateQueries({ queryKey: ['grades-grid', courseAssignmentId, periodId] }),
+    ])
+  }
+  const groupIdFromDragTarget = (targetId: string) => {
+    if (targetId.startsWith('group:')) return targetId.slice(6)
+    if (targetId.startsWith('activity:')) return columns.find((column) => column.id === targetId.slice(9))?.insumoId
+    return undefined
+  }
+  const handleDragStart = ({ active }: DragStartEvent) => {
+    if (String(active.id).startsWith('group:')) setDragGroupOrder(baseFormativeGroups.map((group) => group.id))
+  }
+  const handleDragOver = ({ active, over }: DragOverEvent) => {
+    const source = String(active.id)
+    if (!over || !source.startsWith('group:')) return
+    const sourceId = source.slice(6)
+    const targetId = groupIdFromDragTarget(String(over.id))
+    if (!targetId || sourceId === targetId) return
+    setDragGroupOrder((current) => {
+      if (!current) return current
+      const from = current.indexOf(sourceId)
+      const to = current.indexOf(targetId)
+      if (from < 0 || to < 0) return current
+      const next = [...current]
+      next.splice(to, 0, next.splice(from, 1)[0])
+      return next
+    })
+  }
+  const handleDragEnd = async ({ active, over }: DragEndEvent) => {
+    const source = String(active.id)
+    const target = over ? String(over.id) : ''
+    if (source.startsWith('group:') && dragGroupOrder) {
+      const orderedIds = dragGroupOrder.filter((id) => id !== 'no-insumo')
+      setReordering(true)
+      try {
+        await Promise.all(orderedIds.map((id, index) => activitiesApi.reorderInsumo(id, index)))
+        setDragGroupOrder(null)
+        await refreshGradebookOrder()
+        toast.success('Orden de insumos guardado en este trimestre')
+      } catch (error) {
+        setDragGroupOrder(null)
+        toast.error(getErrorMessage(error))
+      } finally {
+        setReordering(false)
+      }
+      return
+    }
+    setDragGroupOrder(null)
+    if (!over || active.id === over.id) return
+    setReordering(true)
+    try {
+      if (source.startsWith('activity:')) {
+        const activityId = source.slice(9)
+        const moving = columns.find((column) => column.id === activityId)
+        if (!moving || moving.activityType.code === 'project') return
+        const targetActivity = target.startsWith('activity:') ? columns.find((column) => column.id === target.slice(9)) : undefined
+        const targetGroupId = target.startsWith('group:') ? target.slice(6) : targetActivity?.insumoId
+        if (!targetGroupId || targetGroupId === 'no-insumo' || targetActivity?.activityType.code === 'project') return
+        const sourceGroupId = moving.insumoId
+        const sourceItems = columns.filter((column) => column.insumoId === sourceGroupId && column.id !== activityId)
+        const targetItems = sourceGroupId === targetGroupId
+          ? [...sourceItems]
+          : columns.filter((column) => column.insumoId === targetGroupId)
+        const insertAt = targetActivity ? Math.max(0, targetItems.findIndex((column) => column.id === targetActivity.id)) : targetItems.length
+        targetItems.splice(insertAt < 0 ? targetItems.length : insertAt, 0, moving)
+        if (sourceGroupId !== targetGroupId) await activitiesApi.assignInsumo(activityId, targetGroupId)
+        await Promise.all([
+          ...sourceItems.map((column, index) => activitiesApi.reorderActivity(column.id, index)),
+          ...targetItems.map((column, index) => activitiesApi.reorderActivity(column.id, index)),
+        ])
+      }
+      await refreshGradebookOrder()
+      toast.success('Nuevo orden guardado en este trimestre')
+    } catch (error) {
+      toast.error(getErrorMessage(error))
+    } finally {
+      setReordering(false)
+    }
+  }
+  const handleDragCancel = () => setDragGroupOrder(null)
+  const valueOf = (activityId: string, studentId: string) => {
+    const key = `${activityId}:${studentId}`
+    return Object.prototype.hasOwnProperty.call(drafts, key)
+      ? drafts[key]
+      : String(data.students.find((row) => row.student.id === studentId)?.grades[activityId] ?? '')
+  }
+  const payloadFor = (keys: string[], snapshot: Record<string, string>): GradeInput[] => keys.map((key) => {
+    const separator = key.indexOf(':')
+    const activityId = key.slice(0, separator)
+    const studentId = key.slice(separator + 1)
+    const raw = snapshot[key]?.trim() ?? ''
+    return { activityId, studentId, score: raw === '' ? null : Number(raw.replace(',', '.')) }
+  })
+  const flushAutoSave = async () => {
+    if (autosaveTimer.current) clearTimeout(autosaveTimer.current)
+    const keys = [...modifiedRef.current]
+    if (keys.length === 0 || savingRef.current) return
+    const snapshot = { ...draftsRef.current }
+    const invalidKeys = keys.filter((key) => {
+      const raw = snapshot[key]
+      if (raw == null || raw.trim() === '') return false
+      const activityId = key.slice(0, key.indexOf(':'))
+      const max = columns.find((column) => column.id === activityId)?.maxScore ?? scale
+      const value = Number(raw.replace(',', '.'))
+      return !Number.isFinite(value) || value < 0 || value > max
+    })
+    if (invalidKeys.length > 0) {
+      setSaveStatus('error')
+      return
+    }
+    setSaveStatus('saving')
+    savingRef.current = true
+    let saved = false
+    try {
+      await activitiesApi.bulkSaveGrades(payloadFor(keys, snapshot))
+      saved = true
+      const savedKeys = new Set(keys.filter((key) => draftsRef.current[key] === snapshot[key]))
+      modifiedRef.current = new Set([...modifiedRef.current].filter((key) => !savedKeys.has(key)))
+      setModified(new Set(modifiedRef.current))
+      setSaveStatus(modifiedRef.current.size > 0 ? 'pending' : 'saved')
+      qc.invalidateQueries({ queryKey: ['grades-grid', courseAssignmentId, periodId] })
+      qc.invalidateQueries({ queryKey: ['dashboard-teacher-today'] })
+    } catch (error) {
+      setSaveStatus('error')
+      toast.error(getErrorMessage(error))
+    } finally {
+      savingRef.current = false
+      if (saved && modifiedRef.current.size > 0) scheduleAutoSave()
+    }
+  }
+  const scheduleAutoSave = () => {
+    if (autosaveTimer.current) clearTimeout(autosaveTimer.current)
+    autosaveTimer.current = setTimeout(() => { void flushAutoSave() }, 1000)
+  }
+  const updateCell = (activityId: string, studentId: string, value: string) => {
+    const key = `${activityId}:${studentId}`
+    draftsRef.current = { ...draftsRef.current, [key]: value }
+    modifiedRef.current = new Set(modifiedRef.current).add(key)
+    setDrafts(draftsRef.current)
+    setModified(new Set(modifiedRef.current))
+    setSaveStatus('pending')
+    scheduleAutoSave()
+  }
+  const fillEmptyColumnGrades = () => {
+    const column = columns.find((item) => item.id === fillActivityId)
+    const value = Number(fillColumnValue.replace(',', '.'))
+    if (!column || !Number.isFinite(value) || value < 0 || value > column.maxScore) {
+      toast.error(`Ingresa una nota entre 0 y ${column?.maxScore ?? scale}`)
+      return
+    }
+    const emptyStudents = data.students.filter((row) => valueOf(column.id, row.student.id).trim() === '')
+    if (emptyStudents.length === 0) {
+      toast.info('Esta columna no tiene notas vacías')
+      return
+    }
+    emptyStudents.forEach((row) => updateCell(column.id, row.student.id, String(value)))
+    toast.success(`${emptyStudents.length} ${emptyStudents.length === 1 ? 'nota completada' : 'notas completadas'}. Se guardarán automáticamente.`)
+    setFillActivityId('')
+    setFillColumnValue('')
+  }
+  const invalid = [...modified].filter((key) => {
+    const raw = drafts[key]
+    if (raw == null || raw.trim() === '') return false
+    const activityId = key.split(':')[0]
+    const max = columns.find((column) => column.id === activityId)?.maxScore ?? scale
+    const value = Number(raw.replace(',', '.'))
+    return !Number.isFinite(value) || value < 0 || value > max
+  })
+  const saveAll = () => {
+    if (invalid.length > 0) return toast.error(`Corrige ${invalid.length} ${invalid.length === 1 ? 'nota fuera de rango' : 'notas fuera de rango'}`)
+    void flushAutoSave()
+  }
+  const pasteFrom = (studentIndex: number, columnIndex: number, event: React.ClipboardEvent<HTMLInputElement>) => {
+    const matrix = event.clipboardData.getData('text').trimEnd().split(/\r?\n/).map((row) => row.split('\t'))
+    if (matrix.length === 1 && matrix[0].length === 1) return
+    event.preventDefault()
+    matrix.forEach((row, rowOffset) => row.forEach((cell, columnOffset) => {
+      const student = data.students[studentIndex + rowOffset]
+      const column = columns[columnIndex + columnOffset]
+      if (student && column) updateCell(column.id, student.student.id, cell.trim())
+    }))
+    toast.success('Datos pegados desde la hoja de cálculo')
+  }
+  const navigateGradeCell = (studentIndex: number, columnIndex: number, event: React.KeyboardEvent<HTMLInputElement>) => {
+    const movement: Record<string, [number, number]> = {
+      ArrowUp: [-1, 0],
+      ArrowDown: [1, 0],
+      ArrowLeft: [0, -1],
+      ArrowRight: [0, 1],
+    }
+    const delta = movement[event.key]
+    if (!delta) {
+      if (event.key === 'Enter') event.currentTarget.blur()
+      return
+    }
+    event.preventDefault()
+    const nextRow = studentIndex + delta[0]
+    const nextColumn = columnIndex + delta[1]
+    const next = document.querySelector<HTMLInputElement>(`[data-grade-cell="${nextRow}:${nextColumn}"]`)
+    if (next) {
+      next.focus()
+      next.select()
+    }
+  }
+  const averageNumbers = (values: Array<number | null>) => {
+    const valid = values.filter((value): value is number => value != null && Number.isFinite(value))
+    return valid.length ? valid.reduce((sum, value) => sum + value, 0) / valid.length : null
+  }
+  const liveSummary = (row: GradesReportData['students'][number]) => {
+    const normalizedScore = (column: typeof columns[number]) => {
+      const raw = valueOf(column.id, row.student.id)
+      if (raw.trim() === '') return null
+      const value = Number(raw.replace(',', '.'))
+      return Number.isFinite(value) ? value / column.maxScore * scale : null
+    }
+    const groupAverages = formativeGroups
+      .filter((group) => group.activities.length > 0)
+      .map((group) => averageNumbers(columns.filter((column) => column.insumoId === group.id).map(normalizedScore)))
+    const insumosBase = averageNumbers(groupAverages)
+    const examAvg = averageNumbers(columns.filter((column) => column.activityType.code === 'exam').map(normalizedScore))
+    const projectAvg = averageNumbers(columns.filter((column) => column.activityType.code === 'project').map(normalizedScore))
+    const rowHasPending = columns.some((column) => modified.has(`${column.id}:${row.student.id}`))
+    if (!rowHasPending) return { insumosBase: row.summary.insumosBase, total: row.summary.total }
+    const hasSummative = columns.some((column) => ['exam', 'project'].includes(column.activityType.code))
+    const total = hasSummative
+      ? (insumosBase ?? 0) * formativeWeight / 100 + (examAvg ?? 0) * examWeight / 100 + (projectAvg ?? 0) * projectWeight / 100
+      : insumosBase
+    return { insumosBase, total }
+  }
+
+  return <div className="space-y-3">
+    <div className="flex flex-col gap-3 rounded-lg border bg-muted/20 p-3 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <p className="font-medium">Libro de notas</p>
+        <p className="text-xs text-muted-foreground">{data.students.length} estudiantes · {columns.length} columnas. Escribe o pega directamente desde Excel. <span className={cn(saveStatus === 'error' && 'font-medium text-destructive', saveStatus === 'saving' && 'text-primary')}>{saveStatus === 'saving' ? 'Guardando…' : saveStatus === 'pending' ? 'Cambios pendientes' : saveStatus === 'error' ? 'Error al guardar' : 'Guardado'}</span></p>
+      </div>
+      <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+        <Button type="button" variant="outline" className="min-w-0 px-2 sm:px-4" onClick={() => openCreateColumn()}><Plus className="h-4 w-4" /><span className="truncate">Nueva columna</span></Button>
+        <Button type="button" className="min-w-0 px-2 sm:px-4" onClick={saveAll} disabled={modified.size === 0 && saveStatus !== 'error'} loading={saveStatus === 'saving'}>
+          <Save className="h-4 w-4" />{saveStatus === 'error' ? 'Reintentar' : 'Guardar ahora'}{modified.size > 0 ? ` (${modified.size})` : ''}
+        </Button>
+      </div>
+    </div>
+
+    {columns.length === 0 && <div className="rounded-lg border border-dashed border-primary/40 bg-primary/5 p-3"><p className="text-sm"><span className="font-medium">La lista ya está lista.</span> Agrega una actividad en un insumo o inicia el Proyecto para comenzar a calificar.</p></div>}
+    <DndContext sensors={dragSensors} onDragStart={handleDragStart} onDragOver={handleDragOver} onDragEnd={handleDragEnd} onDragCancel={handleDragCancel}>
+      <div className={cn('gradebook-scroll max-h-[65vh] w-full min-w-0 max-w-full touch-pan-x overflow-x-scroll overflow-y-auto rounded-lg border bg-background', reordering && 'pointer-events-none opacity-80')}>
+        <table className="w-max min-w-full border-collapse text-sm">
+          <thead className="sticky top-0 z-20">
+            <tr className="bg-muted">
+              <th rowSpan={2} className="sticky left-0 z-30 w-36 min-w-36 max-w-36 border bg-muted px-2 py-2 text-left sm:w-52 sm:min-w-52 sm:max-w-none sm:px-3">Estudiante</th>
+              {formativeGroups.map((group, groupIndex) => {
+                const isUngrouped = group.id === 'no-insumo'
+                return <th key={group.id} colSpan={Math.max(1, group.activities.length)} className={cn('border border-l-2 px-2 py-1 text-center font-semibold', groupStyles[groupIndex % groupStyles.length], groupDivider)}><GradebookDragTarget id={`group:${group.id}`} label={group.name}><div className="flex items-center justify-center gap-1"><span>{group.name}</span>{isUngrouped ? <button type="button" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" title="Crear un nuevo insumo" aria-label="Crear un nuevo insumo" onClick={() => { setNewGroupName(''); setCreateGroupOpen(true) }}><Plus className="h-3.5 w-3.5" /></button> : <button type="button" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded opacity-60 hover:bg-black/10 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" title={`Editar ${group.name}`} aria-label={`Editar ${group.name}`} onClick={() => { setEditGroupId(group.id); setEditGroupName(group.name) }}><Pencil className="h-3 w-3" /></button>}</div><button type="button" className="mt-0.5 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-normal opacity-70 hover:bg-black/10 hover:opacity-100" onClick={() => openCreateColumn(isUngrouped ? '' : group.id)}><Plus className="h-3 w-3" />columna</button></GradebookDragTarget></th>
+              })}
+              <th rowSpan={2} className={cn('min-w-20 border border-l-2 bg-background p-1 text-center', groupDivider)}><button type="button" className="inline-flex flex-col items-center gap-0.5 rounded-md border border-dashed px-2 py-1.5 text-[10px] font-medium text-muted-foreground hover:border-primary hover:text-primary" title="Crear nuevo insumo" onClick={() => { setNewGroupName(''); setCreateGroupOpen(true) }}><Plus className="h-4 w-4" />Insumo</button></th>
+              <th rowSpan={2} className={cn('min-w-24 border border-l-2 bg-slate-100 px-2 py-2 text-center text-xs dark:bg-slate-900', groupDivider)}>Prom.<br />insumos<div className="mt-1 text-[10px] font-normal text-muted-foreground">Aporte {formativeWeight}%</div></th>
+              {!hasProjectGroup && <th colSpan={1} className={cn('border border-l-2 bg-violet-50 px-2 py-1 text-center font-semibold text-violet-800 dark:bg-violet-950/40 dark:text-violet-200', groupDivider)}><div>Proyecto {projectWeight}%</div><button type="button" className="mt-0.5 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-normal opacity-70 hover:bg-black/10 hover:opacity-100" title="Agregar actividad al Proyecto" aria-label="Agregar actividad al Proyecto" onClick={() => openCreateColumn('__project__')}><Plus className="h-3 w-3" />actividad</button></th>}
+              {summativeGroups.map((group, offset) => {
+                const groupIndex = formativeGroups.length + offset
+                const isProject = group.activities[0]?.activityType.code === 'project'
+                return <th key={group.id} colSpan={group.activities.length} className={cn('border border-l-2 px-2 py-1 text-center font-semibold', groupStyles[groupIndex % groupStyles.length], groupDivider)}><div>{group.name}</div>{isProject && <button type="button" className="mt-0.5 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-normal opacity-70 hover:bg-black/10 hover:opacity-100" title="Agregar columna en Proyecto" aria-label="Agregar columna en Proyecto" onClick={() => openCreateColumn('__project__')}><Plus className="h-3 w-3" />columna</button>}</th>
+              })}
+              <th rowSpan={2} className={cn('min-w-20 border border-l-2 bg-muted px-2 py-2 text-center', groupDivider)}>Final</th>
+            </tr>
+            <tr className="bg-muted/90">
+              {columns.slice(0, formativeColumnCount).map((column) => <th id={`grade-column-${column.id}`} key={column.id} className={cn('min-w-24 border px-1.5 py-1.5 text-center transition-colors sm:min-w-32 sm:px-2', column.isGroupStart && 'border-l-2', column.isGroupStart && groupDivider, highlightVisible && highlightActivityId === column.id && 'bg-primary/15 ring-2 ring-inset ring-primary')}><GradebookDragTarget id={`activity:${column.id}`} label={column.name}>
+                <div className="flex items-start justify-center gap-1"><div className="max-w-28 break-words text-xs font-medium leading-tight" title={column.name}>{column.name}</div><button type="button" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground" title={`Editar ${column.name}`} aria-label={`Editar ${column.name}`} onClick={() => { const currentGroupId = column.insumoId === 'no-insumo' || column.activityType.code === 'project' ? '' : column.insumoId; setOrganizeActivityId(column.id); setOrganizeActivityName(column.name); setOrganizeOriginalName(column.name); setOrganizeOriginalGroupId(currentGroupId); setOrganizeIsProject(column.activityType.code === 'project'); setMoveGroupId(currentGroupId) }}><Pencil className="h-3 w-3" /></button></div>
+                <div className="text-[10px] font-normal text-muted-foreground">/{column.maxScore}</div><button type="button" className="mt-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/10" onClick={() => { setFillActivityId(column.id); setFillColumnValue('') }}>Completar vacías</button>
+              </GradebookDragTarget></th>)}
+              {emptyGroups.map((group) => <th key={`empty-${group.id}`} className={cn('min-w-24 border border-l-2 px-1.5 py-1.5 text-center sm:min-w-32', groupDivider)}><button type="button" className="inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] text-muted-foreground hover:bg-muted hover:text-primary" onClick={() => openCreateColumn(group.id)}><Plus className="h-3 w-3" />Primera actividad</button></th>)}
+              {!hasProjectGroup && <th className={cn('min-w-28 border border-l-2 bg-violet-50/40 px-2 py-1.5 text-center sm:min-w-32 dark:bg-violet-950/10', groupDivider)}><button type="button" className="inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] font-medium text-violet-700 hover:bg-violet-100 dark:text-violet-300 dark:hover:bg-violet-950/50" onClick={() => openCreateColumn('__project__')}><Plus className="h-3 w-3" />Primera actividad</button></th>}
+              {columns.slice(formativeColumnCount).map((column) => <th id={`grade-column-${column.id}`} key={column.id} className={cn('min-w-24 border px-1.5 py-1.5 text-center transition-colors sm:min-w-32 sm:px-2', column.isGroupStart && 'border-l-2', column.isGroupStart && groupDivider, highlightVisible && highlightActivityId === column.id && 'bg-primary/15 ring-2 ring-inset ring-primary')}><div className="flex items-start justify-center gap-1"><div className="max-w-28 break-words text-xs font-medium leading-tight" title={column.name}>{column.name}</div><button type="button" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground" title={`Editar ${column.name}`} aria-label={`Editar ${column.name}`} onClick={() => { setOrganizeActivityId(column.id); setOrganizeActivityName(column.name); setOrganizeOriginalName(column.name); setOrganizeOriginalGroupId(''); setOrganizeIsProject(true); setMoveGroupId('') }}><Pencil className="h-3 w-3" /></button></div><div className="text-[10px] font-normal text-muted-foreground">/{column.maxScore}</div><button type="button" className="mt-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/10" onClick={() => { setFillActivityId(column.id); setFillColumnValue('') }}>Completar vacías</button></th>)}
+            </tr>
+          </thead>
+          <tbody>{data.students.map((row, studentIndex) => {
+            const currentSummary = liveSummary(row)
+            return <tr key={row.student.id} className="hover:bg-muted/20">
+            <td className="sticky left-0 z-10 w-36 min-w-36 max-w-36 whitespace-normal border bg-background px-2 py-2 text-xs font-medium sm:w-52 sm:min-w-52 sm:max-w-none sm:px-3 sm:text-sm"><StudentName lastName={row.student.profile.lastName} firstName={row.student.profile.firstName} /></td>
+            {columns.slice(0, formativeGroups.reduce((total, group) => total + group.activities.length, 0)).map((column, columnIndex) => {
+              const key = `${column.id}:${row.student.id}`
+              const raw = valueOf(column.id, row.student.id)
+              const numeric = raw === '' ? null : Number(raw.replace(',', '.'))
+              const outOfRange = numeric != null && (!Number.isFinite(numeric) || numeric < 0 || numeric > column.maxScore)
+              return <td key={column.id} data-grade-activity={column.id} className={cn('border p-1 transition-colors sm:p-1.5', column.isGroupStart && 'border-l-2', column.isGroupStart && groupDivider, modified.has(key) && 'bg-amber-50/70', highlightVisible && highlightActivityId === column.id && 'bg-primary/5')}>
+                <Input type="number" min={0} max={column.maxScore} step="0.01" inputMode="decimal" value={raw}
+                  data-grade-cell={`${studentIndex}:${columnIndex}`}
+                  aria-label={`${column.name} de ${row.student.profile.firstName} ${row.student.profile.lastName}`}
+                  aria-invalid={outOfRange || undefined}
+                  className={cn('mx-auto h-8 w-16 px-1 text-center sm:w-20 sm:px-2', modified.has(key) && 'border-amber-400', outOfRange && 'border-destructive')}
+                  onChange={(event) => updateCell(column.id, row.student.id, event.target.value)}
+                  onKeyDown={(event) => navigateGradeCell(studentIndex, columnIndex, event)}
+                  onBlur={() => { if (modifiedRef.current.has(key)) void flushAutoSave() }}
+                  onPaste={(event) => pasteFrom(studentIndex, columnIndex, event)} />
+              </td>
+            })}
+            {emptyGroups.map((group) => <td key={`empty-${group.id}-${row.student.id}`} className={cn('min-w-24 border border-l-2 bg-muted/5 sm:min-w-32', groupDivider)} />)}
+            <td className={cn('min-w-20 border border-l-2 bg-background', groupDivider)} />
+            <td className={cn('border border-l-2 bg-slate-100 px-2 py-2 text-center text-xs font-medium tabular-nums dark:bg-slate-900', groupDivider)}>{currentSummary.insumosBase == null ? '—' : <><div>{currentSummary.insumosBase.toFixed(2)}</div><div className="mt-1 whitespace-nowrap text-[10px] text-muted-foreground">Aporta {(currentSummary.insumosBase * formativeWeight / 100).toFixed(2)} / {(scale * formativeWeight / 100).toFixed(0)}</div></>}</td>
+            {!hasProjectGroup && <td className={cn('min-w-28 border border-l-2 bg-violet-50/20 sm:min-w-32 dark:bg-violet-950/10', groupDivider)} />}
+            {columns.slice(formativeGroups.reduce((total, group) => total + group.activities.length, 0)).map((column, summativeIndex) => {
+              const columnIndex = formativeGroups.reduce((total, group) => total + group.activities.length, 0) + summativeIndex
+              const key = `${column.id}:${row.student.id}`
+              const raw = valueOf(column.id, row.student.id)
+              const numeric = raw === '' ? null : Number(raw.replace(',', '.'))
+              const outOfRange = numeric != null && (!Number.isFinite(numeric) || numeric < 0 || numeric > column.maxScore)
+              return <td key={column.id} data-grade-activity={column.id} className={cn('border p-1 transition-colors sm:p-1.5', column.isGroupStart && 'border-l-2', column.isGroupStart && groupDivider, modified.has(key) && 'bg-amber-50/70', highlightVisible && highlightActivityId === column.id && 'bg-primary/5')}>
+                <Input type="number" min={0} max={column.maxScore} step="0.01" inputMode="decimal" value={raw} data-grade-cell={`${studentIndex}:${columnIndex}`} aria-label={`${column.name} de ${row.student.profile.firstName} ${row.student.profile.lastName}`} aria-invalid={outOfRange || undefined} className={cn('mx-auto h-8 w-16 px-1 text-center sm:w-20 sm:px-2', modified.has(key) && 'border-amber-400', outOfRange && 'border-destructive')} onChange={(event) => updateCell(column.id, row.student.id, event.target.value)} onKeyDown={(event) => navigateGradeCell(studentIndex, columnIndex, event)} onBlur={() => { if (modifiedRef.current.has(key)) void flushAutoSave() }} onPaste={(event) => pasteFrom(studentIndex, columnIndex, event)} />
+                {column.activityType.code === 'project' && numeric != null && Number.isFinite(numeric) && <div className="mt-1 whitespace-nowrap text-center text-[10px] font-medium text-violet-700 dark:text-violet-300">Aporta {(numeric * projectWeight / 100).toFixed(2)} / {(column.maxScore * projectWeight / 100).toFixed(0)}</div>}
+              </td>
+            })}
+            <td className={cn('border border-l-2 bg-muted/20 px-2 py-2 text-center font-semibold tabular-nums', groupDivider)}>{currentSummary.total == null ? '—' : currentSummary.total.toFixed(2)}</td>
+          </tr>})}</tbody>
+        </table>
+      </div>
+    </DndContext>
+
+    <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Nueva columna</DialogTitle><DialogDescription>La columna se crea como una actividad formativa. Puedes dejarla sin grupo y organizarla después.</DialogDescription></DialogHeader>
+        <div className="space-y-4 py-2">
+          <div><label htmlFor="grade-column-name" className="mb-1 block text-sm font-medium">Nombre</label><Input id="grade-column-name" autoFocus placeholder="Ej. Deber 1" maxLength={200} value={columnName} onChange={(event) => setColumnName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && columnName.trim()) createColumn.mutate() }} /></div>
+          <div><label className="mb-1 block text-sm font-medium">Grupo</label><Select value={groupId || '__none__'} onValueChange={(value) => setGroupId(value === '__none__' ? '' : value)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="__none__">Sin agrupar</SelectItem>{insumos.map((insumo) => <SelectItem key={insumo.id} value={insumo.id}>{insumo.name}</SelectItem>)}</SelectContent></Select></div>
+        </div>
+        <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>Cancelar</Button><Button type="button" onClick={() => createColumn.mutate()} loading={createColumn.isPending} disabled={!columnName.trim()}>Crear columna</Button></div>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog open={createGroupOpen} onOpenChange={setCreateGroupOpen}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Nuevo insumo</DialogTitle><DialogDescription>Crea el grupo primero. Después podrás agregar o mover columnas desde la tabla.</DialogDescription></DialogHeader>
+        <div className="py-2"><label htmlFor="new-insumo-name" className="mb-1 block text-sm font-medium">Nombre del insumo</label><Input id="new-insumo-name" autoFocus placeholder="Ej. Deberes" maxLength={100} value={newGroupName} onChange={(event) => setNewGroupName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && newGroupName.trim()) createGroup.mutate() }} /></div>
+        <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setCreateGroupOpen(false)}>Cancelar</Button><Button type="button" onClick={() => createGroup.mutate()} loading={createGroup.isPending} disabled={!newGroupName.trim()}>Crear insumo</Button></div>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog open={!!editGroupId} onOpenChange={(open) => { if (!open) { setEditGroupId(''); setEditGroupName('') } }}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Editar insumo</DialogTitle><DialogDescription>Cambia el nombre del grupo. Las columnas y calificaciones no se modificarán.</DialogDescription></DialogHeader>
+        <div className="py-2"><label htmlFor="edit-insumo-name" className="mb-1 block text-sm font-medium">Nombre del insumo</label><Input id="edit-insumo-name" autoFocus maxLength={100} value={editGroupName} onChange={(event) => setEditGroupName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && editGroupName.trim()) updateGroup.mutate() }} /></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><div>{editingGroupIsEmpty && <Button type="button" variant="destructive" onClick={handleDeleteGroup} loading={deleteGroup.isPending}><Trash2 className="h-4 w-4" />Eliminar</Button>}</div><div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setEditGroupId('')}>Cancelar</Button><Button type="button" onClick={() => updateGroup.mutate()} loading={updateGroup.isPending} disabled={!editGroupName.trim()}>Guardar nombre</Button></div></div>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog open={!!organizeActivityId} onOpenChange={(open) => { if (!open) { setOrganizeActivityId(''); setOrganizeActivityName(''); setMoveGroupId('') } }}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Editar columna</DialogTitle><DialogDescription>Cambia el nombre{organizeIsProject ? '' : ' o muévela al insumo correcto'}. Las notas registradas se conservan.</DialogDescription></DialogHeader>
+        <div className="space-y-4 py-2"><div><label htmlFor="edit-activity-name" className="mb-1 block text-sm font-medium">Nombre de la columna</label><Input id="edit-activity-name" autoFocus maxLength={200} value={organizeActivityName} onChange={(event) => setOrganizeActivityName(event.target.value)} /></div>{!organizeIsProject && <div><label className="mb-1 block text-sm font-medium">Insumo</label><Select value={moveGroupId} onValueChange={setMoveGroupId}><SelectTrigger><SelectValue placeholder="Selecciona un insumo" /></SelectTrigger><SelectContent>{insumos.map((insumo) => <SelectItem key={insumo.id} value={insumo.id}>{insumo.name}</SelectItem>)}</SelectContent></Select></div>}</div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><Button type="button" variant="destructive" onClick={handleDeleteColumn} loading={deleteColumn.isPending}><Trash2 className="h-4 w-4" />Eliminar actividad</Button><div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setOrganizeActivityId('')}>Cancelar</Button><Button type="button" onClick={() => saveColumn.mutate()} loading={saveColumn.isPending} disabled={!organizeActivityName.trim() || (organizeActivityName.trim() === organizeOriginalName && (organizeIsProject || !moveGroupId || moveGroupId === organizeOriginalGroupId))}>Guardar cambios</Button></div></div>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog open={!!fillActivityId} onOpenChange={(open) => { if (!open) { setFillActivityId(''); setFillColumnValue('') } }}>
+      <DialogContent className="max-w-sm">
+        <DialogHeader><DialogTitle>Completar notas</DialogTitle><DialogDescription>Asigna una misma nota a quienes todavía están vacíos en “{columns.find((item) => item.id === fillActivityId)?.name}”. Las notas existentes no cambiarán.</DialogDescription></DialogHeader>
+        <div className="space-y-2 py-2"><label htmlFor="fill-column-value" className="block text-sm font-medium">Nota para todos los vacíos</label><Input id="fill-column-value" autoFocus type="number" min={0} max={columns.find((item) => item.id === fillActivityId)?.maxScore ?? scale} step={0.01} inputMode="decimal" value={fillColumnValue} onChange={(event) => setFillColumnValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && fillColumnValue !== '') fillEmptyColumnGrades() }} placeholder={`0 a ${columns.find((item) => item.id === fillActivityId)?.maxScore ?? scale}`} className="text-center text-lg" /><p className="text-xs text-muted-foreground">{fillActivityId ? data.students.filter((row) => valueOf(fillActivityId, row.student.id).trim() === '').length : 0} estudiantes sin nota.</p></div>
+        <DialogFooter><Button type="button" variant="outline" onClick={() => setFillActivityId('')}>Cancelar</Button><Button type="button" onClick={fillEmptyColumnGrades} disabled={fillColumnValue === ''}>Completar notas</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </div>
+}
+
 function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory, ignoreAssignmentLink }: {
   mode: 'entry' | 'summary'
   teacherDefaults: ReturnType<typeof useTeacherDefaults>
@@ -1686,23 +2333,41 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
 
   // Students only see summary tab
   const [activeTab, setActiveTab] = React.useState<Tab>(consultationMode ? 'summary' : 'entry')
-  const [selectedAssignmentId, setSelectedAssignmentId] = React.useState(requestedAssignmentId)
-  const [selectedPeriodId, setSelectedPeriodId] = React.useState(requestedPeriodId)
+  const [selectedAssignmentId, setSelectedAssignmentId] = React.useState(() => requestedAssignmentId || localStorage.getItem('auleka.teacher.last-assignment') || '')
+  const [selectedPeriodId, setSelectedPeriodId] = React.useState(() => requestedPeriodId || localStorage.getItem('auleka.teacher.last-period') || '')
   const [selectedActivityId, setSelectedActivityId] = React.useState(requestedActivityId)
   const [consultationScope, setConsultationScope] = React.useState<'tutor' | 'own'>('tutor')
   const previousAssignmentId = React.useRef(selectedAssignmentId)
   const previousPeriodId = React.useRef(selectedPeriodId)
 
-  // Apply defaults once they're available
   React.useEffect(() => {
-    if (defaultAssignmentId && !selectedAssignmentId) setSelectedAssignmentId(defaultAssignmentId)
-  }, [defaultAssignmentId])
+    if (isStudentOrGuardian && defaultAssignmentId && !selectedAssignmentId) setSelectedAssignmentId(defaultAssignmentId)
+  }, [defaultAssignmentId, isStudentOrGuardian, selectedAssignmentId])
+
+  React.useEffect(() => {
+    if (requestedAssignmentId) setSelectedAssignmentId(requestedAssignmentId)
+    if (requestedPeriodId) setSelectedPeriodId(requestedPeriodId)
+  }, [requestedAssignmentId, requestedPeriodId])
+
+  React.useEffect(() => {
+    if (assignments.length > 0 && selectedAssignmentId && !assignments.some((assignment) => assignment.id === selectedAssignmentId)) {
+      setSelectedAssignmentId('')
+      if (!isStudentOrGuardian) localStorage.removeItem('auleka.teacher.last-assignment')
+    }
+  }, [assignments, isStudentOrGuardian, selectedAssignmentId])
+
+  React.useEffect(() => {
+    if (periods.length > 0 && selectedPeriodId && selectedPeriodId !== ALL_PERIODS && !periods.some((period) => period.id === selectedPeriodId)) {
+      setSelectedPeriodId('')
+      if (!isStudentOrGuardian) localStorage.removeItem('auleka.teacher.last-period')
+    }
+  }, [isStudentOrGuardian, periods, selectedPeriodId])
 
   React.useEffect(() => {
     if (selectedPeriodId) return
     if (isStudentOrGuardian && studentPeriods.length > 0) {
       setSelectedPeriodId(ALL_PERIODS)
-    } else if (defaultPeriodId && (selectedAssignmentId || consultationMode)) {
+    } else if (isStudentOrGuardian && defaultPeriodId && (selectedAssignmentId || consultationMode)) {
       setSelectedPeriodId(defaultPeriodId)
     }
   }, [consultationMode, defaultPeriodId, isStudentOrGuardian, selectedAssignmentId, selectedPeriodId, studentPeriods.length])
@@ -1789,7 +2454,6 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
   React.useEffect(() => {
     if (previousAssignmentId.current === selectedAssignmentId) return
     previousAssignmentId.current = selectedAssignmentId
-    setSelectedPeriodId('')
     setSelectedActivityId('')
   }, [selectedAssignmentId])
 
@@ -1859,10 +2523,12 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
 
   React.useEffect(() => { onPendingChange?.(modified.size > 0) }, [modified.size, onPendingChange])
   const { confirmDiscard } = useUnsavedChanges(modified.size > 0)
-  /** Envuelve un cambio de filtro: si hay notas sin guardar, pide confirmación. */
-  const guarded = (setter: (v: string) => void, current: string) => async (value: string) => {
+  /** Cambia el filtro solo por acción del docente y recuerda esa elección. */
+  const guardedRemembered = (kind: 'assignment' | 'period', setter: (v: string) => void, current: string) => async (value: string) => {
     if (value === current || !(await confirmDiscard())) return
     setter(value)
+    if (value && value !== ALL_PERIODS) localStorage.setItem(`auleka.teacher.last-${kind}`, value)
+    else localStorage.removeItem(`auleka.teacher.last-${kind}`)
   }
 
   const scoreOf = (g: StudentGrade) =>
@@ -2018,7 +2684,7 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
         {!isStudentOrGuardian && (
           <div className="w-full sm:w-64">
             <label className="mb-1 block text-sm font-medium">Materia</label>
-            <Select value={selectedAssignmentId} onValueChange={guarded(setSelectedAssignmentId, selectedAssignmentId)}>
+            <Select value={selectedAssignmentId} onValueChange={guardedRemembered('assignment', setSelectedAssignmentId, selectedAssignmentId)}>
               <SelectTrigger>
                 <SelectValue placeholder="Seleccionar asignación" />
               </SelectTrigger>
@@ -2054,7 +2720,7 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
             <label className="mb-1 block text-sm font-medium">Período</label>
             <Select
               value={selectedPeriodId}
-              onValueChange={guarded(setSelectedPeriodId, selectedPeriodId)}
+              onValueChange={guardedRemembered('period', setSelectedPeriodId, selectedPeriodId)}
               disabled={!selectedAssignmentId}
             >
               <SelectTrigger>
@@ -2068,53 +2734,7 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
           </div>
         )}
 
-        {activeTab === 'entry' && !isStudentOrGuardian && (
-          <div className="flex w-full gap-2 sm:w-auto">
-            <div className="min-w-0 flex-1 sm:w-52">
-            <Select
-              value={selectedActivityId}
-              onValueChange={guarded(setSelectedActivityId, selectedActivityId)}
-              disabled={!selectedPeriodId}
-            >
-              <SelectTrigger className={cn(
-                (selectedActivityId === PERIOD_PROJECT_GROUP || selectedActivity?.activityType?.code === 'project') && 'border-violet-300 bg-violet-50/60 dark:border-violet-800 dark:bg-violet-950/20',
-                selectedActivity?.activityType?.code === 'exam' && 'border-amber-300 bg-amber-50/60 dark:border-amber-800 dark:bg-amber-950/20',
-                selectedActivity && !['exam', 'project'].includes(selectedActivity.activityType?.code ?? '') && 'border-emerald-300 bg-emerald-50/60 dark:border-emerald-800 dark:bg-emerald-950/20',
-              )}>
-                <SelectValue placeholder="Actividad" />
-              </SelectTrigger>
-              <SelectContent>
-                {formativeActivities.length > 0 && <SelectGroup>
-                  <SelectLabel className="rounded bg-emerald-50 text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">Formativas</SelectLabel>
-                  {formativeActivities.map((a) => <SelectItem key={a.id} value={a.id} className="focus:bg-emerald-50 dark:focus:bg-emerald-950/30"><span className="mr-2 inline-block h-2 w-2 rounded-full bg-emerald-500" />{a.name}{a._count && <span className="ml-1.5 text-xs text-muted-foreground">· {a._count.grades} calificadas</span>}</SelectItem>)}
-                </SelectGroup>}
-                {formativeActivities.length > 0 && (examActivities.length > 0 || periodProjectActivities.length > 0 || standaloneProjectActivities.length > 0) && <SelectSeparator />}
-                {examActivities.length > 0 && <SelectGroup>
-                  <SelectLabel className="rounded bg-amber-50 text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">Sumativa · Examen</SelectLabel>
-                  {examActivities.map((a) => <SelectItem key={a.id} value={a.id} className="focus:bg-amber-50 dark:focus:bg-amber-950/30"><span className="mr-2 inline-block h-2 w-2 rounded-full bg-amber-500" />{a.name}{a._count && <span className="ml-1.5 text-xs text-muted-foreground">· {a._count.grades} calificadas</span>}</SelectItem>)}
-                </SelectGroup>}
-                {examActivities.length > 0 && (periodProjectActivities.length > 0 || standaloneProjectActivities.length > 0) && <SelectSeparator />}
-                {(periodProjectActivities.length > 0 || standaloneProjectActivities.length > 0) && <SelectGroup>
-                  <SelectLabel className="rounded bg-violet-50 text-violet-800 dark:bg-violet-950/30 dark:text-violet-300">Sumativa · Proyecto</SelectLabel>
-                  {periodProjectActivities.length > 0 && <SelectItem value={PERIOD_PROJECT_GROUP} className="focus:bg-violet-50 dark:focus:bg-violet-950/30"><span className="mr-2 inline-block h-2 w-2 rounded-full bg-violet-500" />Proyecto del período <span className="ml-1.5 text-xs text-muted-foreground">· {periodProjectActivities.length} columnas</span></SelectItem>}
-                  {standaloneProjectActivities.map((a) => <SelectItem key={a.id} value={a.id} className="focus:bg-violet-50 dark:focus:bg-violet-950/30"><span className="mr-2 inline-block h-2 w-2 rounded-full bg-violet-500" />{a.name}{a._count && <span className="ml-1.5 text-xs text-muted-foreground">· {a._count.grades} calificadas</span>}</SelectItem>)}
-                </SelectGroup>}
-              </SelectContent>
-            </Select>
-            </div>
-            {gradingConfig?.periodProjectEnabled && (gradingConfig.defaultProjectWeight ?? 0) > 0 && selectedAssignmentId && selectedPeriodId && (
-              <Button type="button" variant={selectedActivityId === PERIOD_PROJECT_GROUP ? 'default' : 'outline'} loading={ensureProject.isPending}
-                onClick={() => ensureProject.mutate()} title="Crear o abrir la nota de proyecto configurada por la institución">
-                Proyecto {gradingConfig?.defaultProjectWeight}%
-              </Button>
-            )}
-          </div>
-        )}
       </div>
-
-      {activeTab === 'entry' && !isStudentOrGuardian && periodProjectActivities.length > 0 && selectedAssignmentId && selectedPeriodId && (
-        <PeriodProjectActivities activities={periodProjectActivities} courseAssignmentId={selectedAssignmentId} periodId={selectedPeriodId} />
-      )}
 
       {consultationMode && !isStudentOrGuardian && completionPeriodId && subjectsRequiringReview.length > 0 && (
         <div className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
@@ -2164,6 +2784,17 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
             title="Selecciona una asignación y período"
             description="Para ver el resumen de notas, selecciona la asignación y el período"
           />
+        )
+      ) : !isStudentOrGuardian ? (
+        selectedAssignmentId && selectedPeriodId ? (
+          <SpreadsheetGradebook
+            courseAssignmentId={selectedAssignmentId}
+            periodId={selectedPeriodId}
+            scale={gradingConfig?.gradingScaleMax ?? 10}
+            highlightActivityId={requestedActivityId || undefined}
+          />
+        ) : (
+          <EmptyState icon={GraduationCap} title="Selecciona materia y período" description="Elige la materia y el período para abrir el libro de notas" />
         )
       ) : selectedActivityId === PERIOD_PROJECT_GROUP && periodProjectActivities.length > 0 ? (
         <PeriodProjectGradeGrid activities={periodProjectActivities} courseAssignmentId={selectedAssignmentId} periodId={selectedPeriodId} scale={gradingConfig?.gradingScaleMax ?? 10} />

@@ -89,3 +89,29 @@
   ::-webkit-scrollbar-thumb { @apply bg-border rounded-full; }
   ::-webkit-scrollbar-thumb:hover { @apply bg-muted-foreground/30; }
 }
+/* Libro de notas: barra horizontal siempre reconocible, discreta y táctil. */
+.gradebook-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--muted-foreground) / 0.35) transparent;
+}
+
+.gradebook-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.gradebook-scroll::-webkit-scrollbar-track {
+  background: hsl(var(--muted) / 0.35);
+}
+
+.gradebook-scroll::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 9999px;
+  background: hsl(var(--muted-foreground) / 0.45);
+  background-clip: padding-box;
+}
+
+.gradebook-scroll::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--muted-foreground) / 0.65);
+  background-clip: padding-box;
+}

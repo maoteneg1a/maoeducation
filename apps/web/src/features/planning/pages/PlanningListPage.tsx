@@ -69,10 +69,7 @@ export function PlanningListPage() {
     ? plans.filter((p) => !multigradeAssignmentIds.has(p.courseAssignmentId))
     : plans
 
-  const [selectedAssignmentId, setSelectedAssignmentId] = React.useState(defaultAssignmentId)
-  React.useEffect(() => {
-    if (!selectedAssignmentId && defaultAssignmentId) setSelectedAssignmentId(defaultAssignmentId)
-  }, [defaultAssignmentId])
+  const [selectedAssignmentId, setSelectedAssignmentId] = React.useState(() => localStorage.getItem('auleka.teacher.last-assignment') || '')
 
   const assignmentsWithoutPlan = assignments.filter(
     (a) => !plans.some((p) => p.courseAssignmentId === a.id),
@@ -103,7 +100,7 @@ export function PlanningListPage() {
         <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-end">
           <div className="flex-1 sm:max-w-xs">
             <label className="mb-1 block text-xs font-medium">Crear {planLabel} para</label>
-            <Select value={selectedAssignmentId} onValueChange={setSelectedAssignmentId}>
+            <Select value={selectedAssignmentId} onValueChange={(value) => { setSelectedAssignmentId(value); localStorage.setItem('auleka.teacher.last-assignment', value) }}>
               <SelectTrigger>
                 <SelectValue placeholder="Selecciona una asignación" />
               </SelectTrigger>
