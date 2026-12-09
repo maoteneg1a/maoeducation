@@ -26,6 +26,7 @@ import type {
   BulletinReportQuery,
 } from '../application/dtos/report.dto'
 import { buildBoardSnapshot } from '../../course-boards/application/course-board-snapshot'
+import { buildBoardPdf } from '../../course-boards/application/course-board-pdf'
 
 const repo = new PrismaReportRepository()
 const institutionRepo = new PrismaInstitutionRepository()
@@ -245,6 +246,20 @@ export default async function reportRoutes(app: FastifyInstance) {
     const period = await prisma.academicPeriod.findFirst({ where: { id: req.query.periodId, academicYearId: parallel.academicYearId } })
     if (!period) throw new NotFoundError('Período no encontrado')
     return prisma.$transaction((db) => buildBoardSnapshot(db, req.user.institutionId, parallel.id, period.id), { timeout: 30000 })
+  })
+
+  app.get<{ Querystring: { parallelId: string; periodId: string } }>('/reports/consolidated/pdf', async (req, reply) => {
+    const parallel = await prisma.parallel.findFirst({ where: { id: req.query.parallelId, institutionId: req.user.institutionId }, select: { id: true, tutorId: true, academicYearId: true } })
+    if (!parallel) throw new NotFoundError('Curso no encontrado')
+    if (!isAuthority(actorOf(req.user)) && parallel.tutorId !== req.user.sub) throw new ForbiddenError('Solo el tutor o una autoridad puede descargar el consolidado del curso')
+    const period = await prisma.academicPeriod.findFirst({ where: { id: req.query.periodId, academicYearId: parallel.academicYearId } })
+    if (!period) throw new NotFoundError('Período no encontrado')
+    const snapshot = await prisma.$transaction((db) => buildBoardSnapshot(db, req.user.institutionId, parallel.id, period.id), { timeout: 30000 })
+    const pdf = await buildBoardPdf(snapshot)
+    return reply
+      .header('Content-Type', 'application/pdf')
+      .header('Content-Disposition', 'attachment; filename="consolidado-calificaciones.pdf"')
+      .send(pdf)
   })
 
   app.get<{ Querystring: AttendanceReportQuery }>(

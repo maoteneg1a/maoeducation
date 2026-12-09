@@ -65,8 +65,9 @@ async function collect(payload, apply) {
 
   for (let page = 1; page <= 40; page += 1) {
     for (const row of currentRows()) {
-      const text = row.textContent.replace(/\s+/g, ' ').trim()
-      const item = [...wanted.values()].find((grade) => text.includes(String(grade.dni)))
+      const tokens = [...row.cells].flatMap((cell) => cell.textContent.split(/[^\p{L}\p{N}-]+/u))
+      const matchedDni = tokens.find((token) => wanted.has(token))
+      const item = matchedDni ? wanted.get(matchedDni) : null
       if (!item || found.has(item.dni)) continue
       const input = row.querySelector('input[type="number"], input:not([type]), input[type="text"]')
       const current = input?.value?.trim() ?? ''

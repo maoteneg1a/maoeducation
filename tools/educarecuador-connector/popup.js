@@ -1,8 +1,10 @@
-const fileInput = document.querySelector('#file')
+const PAYLOAD_KEY = 'aulekaEducarEcuadorPayload'
+const empty = document.querySelector('#empty')
 const summary = document.querySelector('#summary')
 const results = document.querySelector('#results')
 const scanButton = document.querySelector('#scan')
 const applyButton = document.querySelector('#apply')
+const clearButton = document.querySelector('#clear')
 const status = document.querySelector('#status')
 let payload = null
 let preview = null
@@ -15,24 +17,36 @@ async function activeTab() {
   return tab
 }
 
-fileInput.addEventListener('change', async () => {
-  try {
-    payload = JSON.parse(await fileInput.files[0].text())
-    if (payload?.format !== 'auleka-educarecuador-grades' || !Array.isArray(payload.grades)) {
-      throw new Error('El archivo no fue generado por Auleka')
-    }
-    summary.hidden = false
-    if (payload.gradeType !== 'trimester_final_average') throw new Error('El archivo no contiene promedios finales del trimestre')
-    summary.innerHTML = `<strong>${payload.subject}</strong><br>Grado: ${payload.level}<br>Paralelo: ${payload.parallel}<br>${payload.grades.length} promedios finales del trimestre`
-    scanButton.disabled = false
-    applyButton.disabled = true
-    results.hidden = true
-    status.textContent = ''
-  } catch (error) {
+async function loadPreparedGrades() {
+  const stored = (await chrome.storage.local.get(PAYLOAD_KEY))[PAYLOAD_KEY]
+  payload = stored?.payload ?? null
+  const expired = !stored?.savedAt || Date.now() - stored.savedAt > 24 * 60 * 60 * 1000
+  if (!payload || expired) {
+    if (expired && stored) await chrome.storage.local.remove(PAYLOAD_KEY)
     payload = null
+    empty.hidden = false
+    summary.hidden = true
     scanButton.disabled = true
-    status.textContent = error.message
+    clearButton.hidden = true
+    status.textContent = 'Prepara primero una materia desde AULEKA.'
+    return
   }
+  empty.hidden = true
+  summary.hidden = false
+  summary.innerHTML = `<strong>${payload.subject}</strong><br>Grado: ${payload.level}<br>Paralelo: ${payload.parallel}<br>${payload.grades.length} promedios finales del trimestre`
+  scanButton.disabled = false
+  applyButton.disabled = true
+  clearButton.hidden = false
+  results.hidden = true
+  status.textContent = 'Promedios recibidos directamente desde AULEKA.'
+}
+
+clearButton.addEventListener('click', async () => {
+  await chrome.storage.local.remove(PAYLOAD_KEY)
+  preview = null
+  applyButton.disabled = true
+  results.hidden = true
+  await loadPreparedGrades()
 })
 
 scanButton.addEventListener('click', async () => {
@@ -69,3 +83,5 @@ applyButton.addEventListener('click', async () => {
     applyButton.disabled = false
   }
 })
+
+loadPreparedGrades().catch((error) => { status.textContent = error.message })
