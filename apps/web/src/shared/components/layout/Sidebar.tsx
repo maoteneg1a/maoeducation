@@ -96,14 +96,6 @@ export const NAV_SECTIONS: NavSection[] = [
     icon: GraduationCap,
     items: [
       {
-        label: 'Insumos',
-        icon: BookOpen,
-        path: '/activities',
-        permission: 'activities:read',
-        module: 'activities',
-        hideForPersonal: true,
-      },
-      {
         label: 'Deberes',
         icon: ClipboardCheck,
         path: '/tasks',
