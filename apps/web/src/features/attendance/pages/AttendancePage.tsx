@@ -38,6 +38,7 @@ import {
   getTutorAssignments,
   getStudentAbsences,
   type AttendanceEntry,
+  type CourseAssignment,
 } from '@/features/attendance/api/attendance.api'
 import { useUnsavedChanges } from '@/shared/hooks/useUnsavedChanges'
 import { getSchedule } from '@/features/schedules/api/schedules.api'
@@ -82,6 +83,7 @@ const STATUS_CONFIG: Record<
 const EMPTY_ATTENDANCE: AttendanceEntry[] = []
 
 const ALL_STATUSES: AttendanceStatus[] = ['present', 'absent', 'late', 'excused']
+const attendanceModeOf = (assignment: CourseAssignment) => assignment.parallel.attendanceMode ?? assignment.parallel.level.attendanceMode ?? 'per_subject'
 
 // ---- Main Page ----
 
@@ -130,10 +132,10 @@ function StaffAttendancePage() {
   })
 
   const dailyTutorAssignments = React.useMemo(() => assignments.filter((assignment) =>
-    assignment.parallel.level.attendanceMode === 'daily'
+    attendanceModeOf(assignment) === 'daily'
     && (privileged || assignment.parallel.tutorId === user?.id)), [assignments, privileged, user?.id])
   const upperTutorParallels = React.useMemo(() => [...new Map(tutorAssignments
-    .filter((assignment) => assignment.parallel.level.attendanceMode === 'per_subject')
+    .filter((assignment) => attendanceModeOf(assignment) === 'per_subject')
     .map((assignment) => [assignment.parallel.id, assignment.parallel])).values()], [tutorAssignments])
   const hasDailyTutorGrade = dailyTutorAssignments.length > 0
 
@@ -152,10 +154,10 @@ function StaffAttendancePage() {
     }> = []
     const visibleAssignments = view === 'tutor' ? tutorAssignments : assignments
     for (const a of visibleAssignments) {
-      if (view === 'tutor' && a.parallel.level.attendanceMode !== 'per_subject') continue
+      if (view === 'tutor' && attendanceModeOf(a) !== 'per_subject') continue
       const base = `${a.parallel.level.name} - ${a.parallel.name}`
       if (view === 'day') {
-        if (a.parallel.level.attendanceMode === 'daily' && (privileged || a.parallel.tutorId === user?.id)) {
+        if (attendanceModeOf(a) === 'daily' && (privileged || a.parallel.tutorId === user?.id)) {
           if (!daily.has(a.parallel.id)) {
             daily.set(a.parallel.id, {
               value: `parallel:${a.parallel.id}`,
@@ -403,7 +405,7 @@ function StaffAttendancePage() {
           }}>{(scheduledHours.length ? scheduledHours : Array.from({ length: 10 }, (_, i) => ({ period: i + 1, label: `${i + 1}.ª hora` }))).map((hour) => <option key={hour.period} value={hour.period}>{hour.label}</option>)}</select>
         </label>
         <p className="text-sm text-muted-foreground">{scheduledHours.length ? 'Las horas corresponden a tu horario para el día seleccionado.' : 'Esta materia no tiene un bloque en el horario del día seleccionado. Puedes escoger la hora manualmente o pedir que completen el horario.'}</p>
-        {assignment.parallel.level.attendanceMode === 'daily' && <p className="text-xs text-muted-foreground">En 2.º a 7.º este registro deja constancia de tu clase, pero no reemplaza ni duplica la lista diaria del tutor.</p>}
+        {attendanceModeOf(assignment) === 'daily' && <p className="text-xs text-muted-foreground">Este registro deja constancia de tu clase, pero no reemplaza ni duplica la lista diaria del tutor.</p>}
         {history.length > 0 && <details><summary className="cursor-pointer text-sm">Historial de horas registradas (últimas 100)</summary><div className="flex flex-wrap gap-2 py-2">{history.map((h) => <Button key={`${h.date}:${h.period}`} disabled={saveMutation.isPending} size="sm" variant="outline" onClick={async () => {
           if (!(await confirmDiscard())) return
           setSelectedDate(h.date.slice(0, 10)); setPeriod(h.period); setLocalRecords(new Map()); setIsDirty(false)

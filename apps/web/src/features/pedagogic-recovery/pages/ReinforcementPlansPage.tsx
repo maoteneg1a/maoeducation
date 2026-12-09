@@ -7,17 +7,10 @@ import { useTeacherDefaults } from '@/features/academic/hooks/useTeacherDefaults
 import { ReinforcementPlansList } from '../components/ReinforcementPlansList'
 
 export function ReinforcementPlansPage() {
-  const { assignments, periods, defaultAssignmentId, defaultPeriodId } = useTeacherDefaults()
+  const { assignments, periods } = useTeacherDefaults()
 
-  const [assignmentId, setAssignmentId] = React.useState('')
-  const [periodId, setPeriodId] = React.useState('')
-
-  React.useEffect(() => {
-    if (!assignmentId && defaultAssignmentId) setAssignmentId(defaultAssignmentId)
-  }, [defaultAssignmentId])
-  React.useEffect(() => {
-    if (!periodId && defaultPeriodId) setPeriodId(defaultPeriodId)
-  }, [defaultPeriodId])
+  const [assignmentId, setAssignmentId] = React.useState(() => localStorage.getItem('auleka.teacher.last-assignment') || '')
+  const [periodId, setPeriodId] = React.useState(() => localStorage.getItem('auleka.teacher.last-period') || '')
 
   const selectedAssignment = assignments.find((a) => a.id === assignmentId)
 
@@ -34,7 +27,7 @@ export function ReinforcementPlansPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
         <div className="w-full sm:w-64 space-y-1.5">
           <label className="text-sm font-medium">Asignación</label>
-          <Select value={assignmentId} onValueChange={setAssignmentId}>
+          <Select value={assignmentId} onValueChange={(value) => { setAssignmentId(value); localStorage.setItem('auleka.teacher.last-assignment', value) }}>
             <SelectTrigger>
               <SelectValue placeholder="Selecciona una asignación" />
             </SelectTrigger>
@@ -49,7 +42,7 @@ export function ReinforcementPlansPage() {
         </div>
         <div className="w-full sm:w-48 space-y-1.5">
           <label className="text-sm font-medium">Periodo</label>
-          <Select value={periodId} onValueChange={setPeriodId} disabled={!assignmentId}>
+          <Select value={periodId} onValueChange={(value) => { setPeriodId(value); localStorage.setItem('auleka.teacher.last-period', value) }} disabled={!assignmentId}>
             <SelectTrigger>
               <SelectValue placeholder="Periodo" />
             </SelectTrigger>

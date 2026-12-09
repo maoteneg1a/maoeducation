@@ -28,6 +28,8 @@ export interface NavItem {
   permission?: string
   anyPermissions?: string[]
   module?: string | readonly string[]
+  hideForPersonal?: boolean
+  showOnlyForPersonal?: boolean
   /** Visible solo para estos roles (además del permiso). */
   roles?: string[]
   children?: Array<{ label: string; path: string; module?: string; hideForPersonal?: boolean; showOnlyForPersonal?: boolean }>
@@ -93,13 +95,6 @@ export const NAV_SECTIONS: NavSection[] = [
     label: 'Aula y gestión académica',
     icon: GraduationCap,
     items: [
-      {
-        label: 'Insumos',
-        icon: BookOpen,
-        path: '/activities',
-        permission: 'activities:read',
-        module: 'activities',
-      },
       {
         label: 'Deberes',
         icon: ClipboardCheck,
@@ -171,6 +166,15 @@ export const NAV_SECTIONS: NavSection[] = [
         path: '/enrollment',
         permission: 'enrollment:read',
         module: 'enrollment',
+        hideForPersonal: true,
+      },
+      {
+        label: 'Estudiantes',
+        icon: UserPlus,
+        path: '/enrollment',
+        permission: 'enrollment:read',
+        module: 'enrollment',
+        showOnlyForPersonal: true,
       },
       {
         label: 'Nóminas',
@@ -310,7 +314,7 @@ export const NAV_SECTIONS: NavSection[] = [
           { label: 'Juntas de curso', path: '/settings/juntas-curso', hideForPersonal: true },
           { label: 'Marco normativo e informes', path: '/settings/normativa', hideForPersonal: true },
           { label: 'Formato de Planificación', path: '/settings/formato-planificacion', module: 'planning' },
-          { label: 'Mis grados y materias', path: '/settings/mis-grados', showOnlyForPersonal: true },
+          { label: 'Mis clases', path: '/settings/mis-grados', showOnlyForPersonal: true },
         ],
       },
       {
@@ -372,14 +376,23 @@ export function useVisibleNavSections(): NavSection[] {
   const deceContext = useDeceContext()
   const enabledModules = institution?.modules ?? null
   const isPersonalAccount = institution?.accountType === 'personal'
+  const personalEssentialModules = new Set(['tasks', 'schedules', 'calendar'])
+  const moduleIsVisible = (required: string | readonly string[] | undefined) => {
+    if (!required) return true
+    const requiredModules = typeof required === 'string' ? [required] : required
+    if (isPersonalAccount && requiredModules.some((module) => personalEssentialModules.has(module))) return true
+    return isModuleEnabled(enabledModules, required)
+  }
 
   const isVisible = (item: NavItem) =>
+    (!isPersonalAccount || !item.hideForPersonal) &&
+    (isPersonalAccount || !item.showOnlyForPersonal) &&
     (item.path !== '/course-boards' || boardAccess.data?.canAccess === true) &&
     (item.path !== '/dece' || deceContext.data?.visible === true) &&
     (!item.permission || hasPermission(item.permission)) &&
     (!item.anyPermissions || item.anyPermissions.some(hasPermission)) &&
     (!item.roles || hasAnyRole(...item.roles)) &&
-    (!item.module || isModuleEnabled(enabledModules, item.module))
+    moduleIsVisible(item.module)
 
   // Una sección sin ítems visibles desaparece con su encabezado — así una cuenta
   // personal sin módulos institucionales no muestra un título vacío. Los hijos
@@ -396,7 +409,7 @@ export function useVisibleNavSections(): NavSection[] {
             (c) =>
               (!isPersonalAccount || !c.hideForPersonal)
               && (isPersonalAccount || !c.showOnlyForPersonal)
-              && (!c.module || isModuleEnabled(enabledModules, c.module)),
+              && moduleIsVisible(c.module),
           ).sort((a, b) => labelCollator.compare(a.label, b.label)),
         }))
         .sort((a, b) => labelCollator.compare(a.label, b.label)),

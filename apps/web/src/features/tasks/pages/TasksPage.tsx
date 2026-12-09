@@ -52,6 +52,8 @@ function formatBytes(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
+const MAX_TASK_FILE_SIZE = 10 * 1024 * 1024
+
 function fileIcon(mime: string) {
   if (mime.startsWith('image/')) return <Image className="h-4 w-4 text-blue-500" />
   if (mime === 'application/pdf') return <FileText className="h-4 w-4 text-red-500" />
@@ -157,6 +159,11 @@ function TaskDetailSheet({ task, isTeacher, onClose, onEdit, onPublish, onDelete
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file || !task) return
+    if (file.size > MAX_TASK_FILE_SIZE) {
+      toast.error(`“${file.name}” pesa ${formatBytes(file.size)}. El máximo permitido es 10 MB.`)
+      e.target.value = ''
+      return
+    }
     setUploading(true)
     try {
       const att = await tasksApi.uploadAttachment(task.id, file)
@@ -282,7 +289,7 @@ function TaskDetailSheet({ task, isTeacher, onClose, onEdit, onPublish, onDelete
                 </Button>
               ) : (
                 <Button size="sm" variant="outline" className="gap-1.5" onClick={() => { onConvert(task); onClose() }}>
-                  <ClipboardCheck className="h-3.5 w-3.5" /> Crear como actividad
+                  <ClipboardCheck className="h-3.5 w-3.5" /> Agregar a Notas
                 </Button>
               )}
               <Button size="sm" variant="outline" className="gap-1.5" onClick={() => { onEdit(task); onClose() }}>
@@ -309,21 +316,34 @@ function TaskDetailSheet({ task, isTeacher, onClose, onEdit, onPublish, onDelete
 interface TaskFormProps {
   open: boolean
   onClose: () => void
-  /** `gradable`: tras crear el deber, abrir el paso de "crear como actividad calificable". */
-  onSave: (data: CreateTaskPayload, opts: { gradable: boolean }) => void
+  onSave: (data: CreateTaskPayload, opts: { grading?: { periodId: string; insumoId: string }; files: File[]; publishNow: boolean }) => void
   isPending: boolean
   assignments: Array<{ id: string; subject: { name: string }; parallel: { name: string; level: { name: string } } }>
+  periods: AcademicPeriod[]
+  defaultPeriodId: string
   defaultAssignmentId?: string
   initial?: Task | null
 }
 
-function TaskFormDialog({ open, onClose, onSave, isPending, assignments, defaultAssignmentId, initial }: TaskFormProps) {
+function TaskFormDialog({ open, onClose, onSave, isPending, assignments, periods, defaultPeriodId, defaultAssignmentId, initial }: TaskFormProps) {
   const [assignmentId, setAssignmentId] = React.useState(defaultAssignmentId ?? '')
   const [title, setTitle] = React.useState('')
   const [description, setDescription] = React.useState('')
   const [dueDate, setDueDate] = React.useState('')
   const [publishAt, setPublishAt] = React.useState('')
-  const [gradable, setGradable] = React.useState(true)
+  const [periodId, setPeriodId] = React.useState(() => {
+    const remembered = localStorage.getItem('auleka.teacher.last-period') || ''
+    return periods.some((period) => period.id === remembered) ? remembered : (defaultPeriodId || periods[0]?.id || '')
+  })
+  const [insumoId, setInsumoId] = React.useState('')
+  const [files, setFiles] = React.useState<File[]>([])
+  const [publishNow, setPublishNow] = React.useState(true)
+
+  const { data: insumos = [], isLoading: loadingInsumos } = useQuery({
+    queryKey: ['insumos', assignmentId, periodId],
+    queryFn: () => activitiesApi.getInsumos(assignmentId, periodId),
+    enabled: open && !initial && !!assignmentId && !!periodId,
+  })
 
   React.useEffect(() => {
     if (open) {
@@ -332,16 +352,21 @@ function TaskFormDialog({ open, onClose, onSave, isPending, assignments, default
       setDescription(initial?.description ?? '')
       setDueDate(initial?.dueDate ? initial.dueDate.slice(0, 10) : '')
       setPublishAt(initial?.publishAt ? initial.publishAt.slice(0, 10) : todayLocalISO())
-      setGradable(true)
+      const rememberedPeriod = localStorage.getItem('auleka.teacher.last-period') || ''
+      setPeriodId(periods.some((period) => period.id === rememberedPeriod) ? rememberedPeriod : (defaultPeriodId || periods[0]?.id || ''))
+      setInsumoId('')
+      setFiles([])
+      setPublishNow(initial?.isPublished ?? true)
     }
-  }, [open, initial, defaultAssignmentId])
+  }, [open, initial, defaultAssignmentId, defaultPeriodId, periods])
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!title.trim() || !dueDate || !assignmentId) { toast.error('Completa los campos requeridos'); return }
+    if (!initial && (!periodId || !insumoId)) { toast.error('Selecciona el insumo donde se calificará este deber'); return }
     onSave(
       { courseAssignmentId: assignmentId, title: title.trim(), description: description.trim() || undefined, dueDate, publishAt: publishAt || undefined },
-      { gradable: !initial && gradable },
+      { grading: initial ? undefined : { periodId, insumoId }, files, publishNow },
     )
   }
 
@@ -354,7 +379,7 @@ function TaskFormDialog({ open, onClose, onSave, isPending, assignments, default
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1">
             <label className="text-sm font-medium">Materia *</label>
-            <Select value={assignmentId || '__none__'} onValueChange={(v) => setAssignmentId(v === '__none__' ? '' : v)}>
+            <Select value={assignmentId || '__none__'} onValueChange={(v) => { setAssignmentId(v === '__none__' ? '' : v); setInsumoId('') }}>
               <SelectTrigger><SelectValue placeholder="Seleccionar materia" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="__none__" disabled>Seleccionar materia</SelectItem>
@@ -391,21 +416,45 @@ function TaskFormDialog({ open, onClose, onSave, isPending, assignments, default
             </div>
           </div>
           {!initial && (
-            <label className="flex items-start gap-2 text-sm">
-              <input
-                type="checkbox"
-                className="mt-0.5 h-4 w-4"
-                checked={gradable}
-                onChange={(e) => setGradable(e.target.checked)}
-              />
-              <span>
-                Es calificable
-                <span className="block text-xs text-muted-foreground">
-                  Al crearla te pedimos el insumo y puntaje para que aparezca directo en Notas.
-                </span>
-              </span>
-            </label>
+            <div className="space-y-1">
+              <label className="text-sm font-medium">Trimestre *</label>
+              <Select value={periodId || '__none__'} onValueChange={(value) => { const nextPeriod = value === '__none__' ? '' : value; setPeriodId(nextPeriod); if (nextPeriod) localStorage.setItem('auleka.teacher.last-period', nextPeriod); setInsumoId('') }}>
+                <SelectTrigger><SelectValue placeholder="Seleccionar trimestre" /></SelectTrigger>
+                <SelectContent><SelectItem value="__none__" disabled>Seleccionar trimestre</SelectItem>{periods.map((period) => <SelectItem key={period.id} value={period.id}>{period.name}{period.id === defaultPeriodId ? ' (actual)' : ''}</SelectItem>)}</SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">La columna y sus notas pertenecerán únicamente a este trimestre.</p>
+            </div>
           )}
+          {!initial && (
+            <div className="space-y-1">
+              <label className="text-sm font-medium">Insumo donde se calificará *</label>
+              <Select value={insumoId || '__none__'} onValueChange={(v) => setInsumoId(v === '__none__' ? '' : v)} disabled={!assignmentId || !periodId || loadingInsumos}>
+                <SelectTrigger><SelectValue placeholder={loadingInsumos ? 'Cargando insumos…' : 'Seleccionar insumo'} /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__" disabled>Seleccionar insumo</SelectItem>
+                  {insumos.map((insumo) => <SelectItem key={insumo.id} value={insumo.id}>{insumo.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                Se creará automáticamente una columna “{title.trim() || 'Nuevo deber'}” en {periods.find((period) => period.id === periodId)?.name ?? 'el período actual'}.
+              </p>
+              {!loadingInsumos && periodId && insumos.length === 0 && <p className="text-xs text-amber-700">Primero crea un insumo en el Libro de notas para este período.</p>}
+            </div>
+          )}
+          <div className="space-y-2">
+            <label className="text-sm font-medium">Archivos adjuntos</label>
+            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed px-3 py-3 text-sm text-muted-foreground transition-colors hover:border-primary hover:text-primary">
+              <Paperclip className="h-4 w-4" />Adjuntar archivos
+              <input type="file" multiple className="sr-only" onChange={(event) => { const selected = Array.from(event.target.files ?? []); const tooLarge = selected.filter((file) => file.size > MAX_TASK_FILE_SIZE); if (tooLarge.length) toast.error(`${tooLarge.map((file) => `“${file.name}” (${formatBytes(file.size)})`).join(', ')} supera el máximo permitido de 10 MB por archivo.`); setFiles((current) => [...current, ...selected.filter((file) => file.size <= MAX_TASK_FILE_SIZE)]); event.currentTarget.value = '' }} />
+            </label>
+            <p className="text-xs text-muted-foreground">Máximo 10 MB por archivo.</p>
+            {files.length > 0 && <div className="space-y-1">{files.map((file, index) => <div key={`${file.name}-${file.size}-${index}`} className="flex items-center gap-2 rounded border px-2.5 py-1.5 text-xs"><FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate">{file.name}</span><span className="shrink-0 text-muted-foreground">{formatBytes(file.size)}</span><button type="button" className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-destructive" aria-label={`Quitar ${file.name}`} onClick={() => setFiles((current) => current.filter((_, itemIndex) => itemIndex !== index))}><X className="h-3.5 w-3.5" /></button></div>)}</div>}
+            {initial && initial.attachments.length > 0 && <p className="text-xs text-muted-foreground">Este deber ya tiene {initial.attachments.length} {initial.attachments.length === 1 ? 'archivo adjunto' : 'archivos adjuntos'}. Aquí puedes agregar más.</p>}
+          </div>
+          <label className="flex items-start gap-2 rounded-md border bg-muted/20 p-3 text-sm">
+            <input type="checkbox" className="mt-0.5 h-4 w-4" checked={publishNow} onChange={(event) => setPublishNow(event.target.checked)} disabled={initial?.isPublished} />
+            <span><span className="font-medium">Publicar ahora</span><span className="block text-xs text-muted-foreground">{publishNow ? 'Los estudiantes podrán ver el deber desde la fecha de envío.' : 'Se guardará como borrador para publicarlo después.'}</span></span>
+          </label>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancelar</Button>
             <Button type="submit" disabled={isPending}>{isPending ? 'Guardando…' : initial ? 'Guardar cambios' : 'Crear deber'}</Button>
@@ -427,6 +476,7 @@ interface ConvertDialogProps {
 }
 
 function ConvertToActivityDialog({ task, periods, defaultPeriodId, onClose, onConverted }: ConvertDialogProps) {
+  const qc = useQueryClient()
   const [periodId, setPeriodId] = React.useState('')
   const [activityTypeId, setActivityTypeId] = React.useState('')
   const [insumoId, setInsumoId] = React.useState('')
@@ -457,8 +507,8 @@ function ConvertToActivityDialog({ task, periods, defaultPeriodId, onClose, onCo
   })
 
   const convert = useMutation({
-    mutationFn: () =>
-      activitiesApi.createActivity({
+    mutationFn: async () => {
+      const activity = await activitiesApi.createActivity({
         courseAssignmentId,
         academicPeriodId: periodId,
         activityTypeId,
@@ -468,8 +518,16 @@ function ConvertToActivityDialog({ task, periods, defaultPeriodId, onClose, onCo
         description: task!.description ?? undefined,
         maxScore: Number(maxScore),
         activityDate: task!.dueDate.slice(0, 10),
-      } as Parameters<typeof activitiesApi.createActivity>[0]),
-    onSuccess: () => {
+      } as Parameters<typeof activitiesApi.createActivity>[0])
+      return activitiesApi.publishActivity(activity.id, true)
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['activities'] }),
+        qc.invalidateQueries({ queryKey: ['grades-grid'] }),
+        qc.invalidateQueries({ queryKey: ['insumos'] }),
+        qc.invalidateQueries({ queryKey: ['dashboard-teacher-today'] }),
+      ])
       toast.success('Actividad creada — ya puedes calificarla en Notas')
       onConverted()
     },
@@ -639,8 +697,8 @@ export function TasksPage() {
   const canWriteTasks = hasPermission('tasks:write')
   const qc = useQueryClient()
 
-  const { assignments, defaultAssignmentId, activeYear, periods, defaultPeriodId } = useTeacherDefaults()
-  const [selectedAssignmentId, setSelectedAssignmentId] = React.useState('')
+  const { assignments, activeYear, periods, defaultPeriodId } = useTeacherDefaults()
+  const [selectedAssignmentId, setSelectedAssignmentId] = React.useState(() => localStorage.getItem('auleka.teacher.last-assignment') || '')
   const [showForm, setShowForm] = React.useState(false)
   const [editing, setEditing] = React.useState<Task | null>(null)
   const [detailTask, setDetailTask] = React.useState<Task | null>(null)
@@ -648,8 +706,11 @@ export function TasksPage() {
   const [filter, setFilter] = React.useState<'all' | 'pending' | 'overdue'>('all')
 
   React.useEffect(() => {
-    if (defaultAssignmentId && !selectedAssignmentId) setSelectedAssignmentId(defaultAssignmentId)
-  }, [defaultAssignmentId])
+    if (assignments.length > 0 && selectedAssignmentId && !assignments.some((assignment) => assignment.id === selectedAssignmentId)) {
+      setSelectedAssignmentId('')
+      localStorage.removeItem('auleka.teacher.last-assignment')
+    }
+  }, [assignments, selectedAssignmentId])
 
   const queryParams = {
     ...(selectedAssignmentId ? { courseAssignmentId: selectedAssignmentId } : {}),
@@ -678,19 +739,47 @@ export function TasksPage() {
   }
 
   const createMutation = useMutation({
-    mutationFn: ({ data }: { data: CreateTaskPayload; gradable: boolean }) => tasksApi.create(data),
-    onSuccess: (created, { gradable }) => {
+    mutationFn: async ({ data, grading, files, publishNow }: { data: CreateTaskPayload; grading: { periodId: string; insumoId: string }; files: File[]; publishNow: boolean }) => {
+      const created = await tasksApi.create(data)
+      try {
+        const types = await activitiesApi.getTypes()
+        const activityType = types.find((type) => type.isActive && !['exam', 'project'].includes(type.code))
+        if (!activityType) throw new Error('No existe un tipo de actividad formativa activo')
+        const activity = await activitiesApi.createActivity({
+          courseAssignmentId: data.courseAssignmentId,
+          academicPeriodId: grading.periodId,
+          activityTypeId: activityType.id,
+          insumoId: grading.insumoId,
+          taskId: created.id,
+          name: data.title,
+          description: data.description,
+          maxScore: 10,
+          activityDate: data.dueDate,
+        } as Parameters<typeof activitiesApi.createActivity>[0])
+        await activitiesApi.publishActivity(activity.id, true)
+        for (const file of files) await tasksApi.uploadAttachment(created.id, file)
+        return publishNow ? tasksApi.publish(created.id) : created
+      } catch (error) {
+        await tasksApi.delete(created.id).catch(() => undefined)
+        throw error
+      }
+    },
+    onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['tasks'] })
+      qc.invalidateQueries({ queryKey: ['grades-grid'] })
+      qc.invalidateQueries({ queryKey: ['dashboard-teacher-today'] })
       setShowForm(false)
-      toast.success('Deber creado')
-      // Flujo en un paso: el deber calificable pasa directo a "crear como actividad".
-      if (gradable) setConverting(created)
+      toast.success('Deber creado y listo para calificar en su insumo')
     },
     onError: (e) => toast.error(getErrorMessage(e)),
   })
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: CreateTaskPayload }) => tasksApi.update(id, data),
+    mutationFn: async ({ id, data, files, publishNow }: { id: string; data: CreateTaskPayload; files: File[]; publishNow: boolean }) => {
+      const updated = await tasksApi.update(id, data)
+      for (const file of files) await tasksApi.uploadAttachment(id, file)
+      return publishNow && !updated.isPublished ? tasksApi.publish(id) : updated
+    },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['tasks'] }); setEditing(null); setShowForm(false); toast.success('Deber actualizado') },
     onError: (e) => toast.error(getErrorMessage(e)),
   })
@@ -751,13 +840,13 @@ export function TasksPage() {
 
       <div className="flex items-center gap-3 flex-wrap">
         {(isTeacher || isAdmin) && assignments.length > 1 && (
-          <Select value={selectedAssignmentId || '__all__'} onValueChange={(v) => setSelectedAssignmentId(v === '__all__' ? '' : v)}>
+          <Select value={selectedAssignmentId || '__all__'} onValueChange={(v) => { const next = v === '__all__' ? '' : v; setSelectedAssignmentId(next); if (next) localStorage.setItem('auleka.teacher.last-assignment', next); else localStorage.removeItem('auleka.teacher.last-assignment') }}>
             <SelectTrigger className="w-56"><SelectValue placeholder="Todas las materias" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="__all__">Todas las materias</SelectItem>
               {assignments.map((a) => (
                 <SelectItem key={a.id} value={a.id}>
-                  {a.subject?.name ?? a.subjectName} — {a.parallel?.name ?? a.parallelName}
+                  {a.subject?.name ?? a.subjectName} — {a.parallel?.level?.name ? `${a.parallel.level.name} ${a.parallel.name}` : (a.parallelName ?? a.parallel?.name)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -808,7 +897,9 @@ export function TasksPage() {
         onDelete={async (t) => {
           const ok = await confirmDialog({
             title: '¿Eliminar este deber?',
-            description: 'Se eliminará para estudiantes y familias, junto con sus adjuntos.',
+            description: t.activity
+              ? 'Se eliminarán el deber y sus archivos para estudiantes y familias. Su actividad y las calificaciones se conservarán en el Libro de notas, pero dejarán de estar ligadas al deber.'
+              : 'Se eliminará para estudiantes y familias, junto con sus adjuntos.',
             confirmText: 'Eliminar',
             destructive: true,
           })
@@ -831,12 +922,14 @@ export function TasksPage() {
       <TaskFormDialog
         open={showForm}
         onClose={() => { setShowForm(false); setEditing(null) }}
-        onSave={(data, { gradable }) => editing ? updateMutation.mutate({ id: editing.id, data }) : createMutation.mutate({ data, gradable })}
+        onSave={(data, { grading, files, publishNow }) => editing ? updateMutation.mutate({ id: editing.id, data, files, publishNow }) : grading && createMutation.mutate({ data, grading, files, publishNow })}
         isPending={createMutation.isPending || updateMutation.isPending}
         assignments={canWriteTasks
           ? assignments.filter((a) => a.subject && a.parallel).map((a) => ({ id: a.id, subject: a.subject!, parallel: a.parallel! }))
           : []}
-        defaultAssignmentId={selectedAssignmentId || defaultAssignmentId}
+        periods={periods}
+        defaultPeriodId={defaultPeriodId}
+        defaultAssignmentId={selectedAssignmentId}
         initial={editing}
       />
     </div>

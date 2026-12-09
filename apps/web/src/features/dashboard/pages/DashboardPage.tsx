@@ -12,6 +12,7 @@ import { announcementsApi } from '@/features/announcements/api/announcements.api
 import { FamilyToday } from '../components/FamilyToday'
 import { TeacherToday } from '../components/TeacherToday'
 import { SetupChecklist } from '../components/SetupChecklist'
+import { PersonalSetupWizard } from '../components/PersonalSetupWizard'
 import { useVisibleNavSections } from '@/shared/components/layout/Sidebar'
 import { Link } from 'react-router-dom'
 import { roleLabel } from '@/shared/lib/roles'
@@ -40,6 +41,7 @@ export function DashboardPage() {
   const user = useAuthStore((s) => s.user)
   const { hasRole } = usePermissions()
   const isInstitutionAdmin = hasRole('admin') || hasRole('rector')
+  const isPersonalAccount = user?.institution?.accountType === 'personal'
   const { data: stats, isLoading } = useDashboardStats()
   const { data: announcements = [] } = useQuery({
     queryKey: ['announcements'],
@@ -82,7 +84,8 @@ export function DashboardPage() {
         <PageLoader />
       ) : (
         <>
-          {hasRole('teacher') && !isInstitutionAdmin && <TeacherToday />}
+          {isPersonalAccount && <PersonalSetupWizard />}
+          {hasRole('teacher') && (!isInstitutionAdmin || isPersonalAccount) && <TeacherToday />}
           {isFamilyView && <FamilyToday />}
 
           <DashboardShortcuts stats={stats} />

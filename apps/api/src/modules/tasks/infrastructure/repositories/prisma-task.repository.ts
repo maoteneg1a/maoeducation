@@ -173,6 +173,11 @@ export class PrismaTaskRepository {
   async delete(id: string, institutionId: string) {
     const task = await prisma.task.findFirst({ where: { id, institutionId } })
     if (!task) throw new NotFoundError('Deber no encontrado')
-    await prisma.task.delete({ where: { id } })
+    // El deber (contenido/archivos) y la actividad (notas) tienen ciclos de vida
+    // distintos. Al borrar el deber se conserva la columna y sus calificaciones.
+    await prisma.$transaction([
+      prisma.activity.updateMany({ where: { taskId: id, institutionId }, data: { taskId: null } }),
+      prisma.task.delete({ where: { id } }),
+    ])
   }
 }

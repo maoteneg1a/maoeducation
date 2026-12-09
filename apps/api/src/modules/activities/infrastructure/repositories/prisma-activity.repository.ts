@@ -258,7 +258,7 @@ export class PrismaActivityRepository {
         academicPeriodId: query.periodId,
         ...(query.insumoId && { insumoId: query.insumoId }),
       },
-      orderBy: [{ activityDate: 'asc' }, { name: 'asc' }],
+      orderBy: [{ sortOrder: 'asc' }, { activityDate: 'asc' }, { name: 'asc' }],
       include: {
         activityType: true,
         insumo: { select: { id: true, name: true } },
@@ -307,6 +307,11 @@ export class PrismaActivityRepository {
       await assertCompetenciesArePlanned(dto.courseAssignmentId, dto.academicPeriodId, [dto.competencyId])
     }
 
+    const lastActivity = await prisma.activity.findFirst({
+      where: { institutionId, courseAssignmentId: dto.courseAssignmentId, academicPeriodId: dto.academicPeriodId, insumoId: dto.insumoId ?? null },
+      orderBy: { sortOrder: 'desc' },
+      select: { sortOrder: true },
+    })
     return prisma.activity.create({
       data: {
         institutionId,
@@ -318,6 +323,7 @@ export class PrismaActivityRepository {
         curriculumSkillId: dto.curriculumSkillId,
         competencyId: dto.competencyId,
         name: dto.name,
+        sortOrder: dto.order ?? ((lastActivity?.sortOrder ?? -1) + 1),
         description: dto.description,
         maxScore: dto.maxScore,
         activityDate: dto.activityDate ? new Date(dto.activityDate) : undefined,
@@ -373,6 +379,7 @@ export class PrismaActivityRepository {
         ...(dto.name !== undefined && { name: dto.name }),
         ...(dto.description !== undefined && { description: dto.description }),
         ...(dto.maxScore !== undefined && { maxScore: dto.maxScore }),
+        ...(dto.order !== undefined && { sortOrder: dto.order }),
         ...(dto.activityDate !== undefined && {
           activityDate: dto.activityDate ? new Date(dto.activityDate) : null,
         }),
@@ -414,9 +421,14 @@ export class PrismaActivityRepository {
 
     return prisma.$transaction(async (tx) => {
       if (activity.insumoId !== insumoId) await this.protectActivityCalculation(tx, institutionId, activity)
+      const last = await tx.activity.findFirst({
+        where: { institutionId, courseAssignmentId: activity.courseAssignmentId, academicPeriodId: activity.academicPeriodId, insumoId },
+        orderBy: { sortOrder: 'desc' },
+        select: { sortOrder: true },
+      })
       return tx.activity.update({
       where: { id },
-      data: { insumoId },
+      data: { insumoId, sortOrder: (last?.sortOrder ?? -1) + 1 },
       include: {
         activityType: true,
         insumo: { select: { id: true, name: true } },

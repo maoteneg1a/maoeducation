@@ -388,22 +388,27 @@ export function ActivitiesPage() {
   // el admin también (insumos:write:all / academic_config:manage).
   const canWriteInsumos = hasPermission('insumos:write') || hasPermission('academic_config:manage')
 
-  const { assignments, periods, defaultAssignmentId, defaultPeriodId } = useTeacherDefaults()
+  const { assignments, periods, defaultPeriodId } = useTeacherDefaults()
 
   const userId = useAuthStore((state) => state.user?.id)
   const ownAssignments = assignments.filter((assignment) => assignment.teacherId === userId && assignment.isActive)
   const [bulkInsumos, setBulkInsumos] = React.useState(false)
-  const [selectedAssignmentId, setSelectedAssignmentId] = React.useState('')
-  const [selectedPeriodId, setSelectedPeriodId] = React.useState('')
-
-  // Apply defaults once they're available
-  React.useEffect(() => {
-    if (defaultAssignmentId && !selectedAssignmentId) setSelectedAssignmentId(defaultAssignmentId)
-  }, [defaultAssignmentId])
+  const [selectedAssignmentId, setSelectedAssignmentId] = React.useState(() => localStorage.getItem('auleka.teacher.last-assignment') || '')
+  const [selectedPeriodId, setSelectedPeriodId] = React.useState(() => localStorage.getItem('auleka.teacher.last-period') || '')
 
   React.useEffect(() => {
-    if (defaultPeriodId && selectedAssignmentId && !selectedPeriodId) setSelectedPeriodId(defaultPeriodId)
-  }, [defaultPeriodId, selectedAssignmentId])
+    if (assignments.length > 0 && selectedAssignmentId && !assignments.some((assignment) => assignment.id === selectedAssignmentId)) {
+      setSelectedAssignmentId('')
+      localStorage.removeItem('auleka.teacher.last-assignment')
+    }
+  }, [assignments, selectedAssignmentId])
+
+  React.useEffect(() => {
+    if (periods.length > 0 && selectedPeriodId && !periods.some((period) => period.id === selectedPeriodId)) {
+      setSelectedPeriodId('')
+      localStorage.removeItem('auleka.teacher.last-period')
+    }
+  }, [periods, selectedPeriodId])
   const { data: types = [] } = useActivityTypes()
   const { data: insumos = [] } = useInsumos(selectedAssignmentId, selectedPeriodId)
   const selectedAssignment = assignments.find((a) => a.id === selectedAssignmentId)
@@ -530,7 +535,7 @@ export function ActivitiesPage() {
       {isPersonalAccount && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/30 p-3">
           <p className="text-sm text-muted-foreground">Personaliza tus clases, incluso fuera de la malla curricular.</p>
-          <Button variant="outline" size="sm" asChild><Link to="/settings/mis-grados">Crear materias y grados</Link></Button>
+          <Button variant="outline" size="sm" asChild><Link to="/settings/mis-grados">Configurar mis clases</Link></Button>
           <Button variant="outline" size="sm" asChild><Link to="/academic/years">Años lectivos y períodos</Link></Button>
         </div>
       )}
@@ -538,7 +543,7 @@ export function ActivitiesPage() {
       {/* Filters */}
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
         <div className="w-full sm:w-64">
-          <Select value={selectedAssignmentId} onValueChange={(v) => { setSelectedAssignmentId(v); setSelectedPeriodId('') }}>
+          <Select value={selectedAssignmentId} onValueChange={(v) => { setSelectedAssignmentId(v); localStorage.setItem('auleka.teacher.last-assignment', v) }}>
             <SelectTrigger>
               <SelectValue placeholder="Seleccionar asignación" />
             </SelectTrigger>
@@ -554,7 +559,7 @@ export function ActivitiesPage() {
         <div className="w-full sm:w-48">
           <Select
             value={selectedPeriodId}
-            onValueChange={setSelectedPeriodId}
+            onValueChange={(value) => { setSelectedPeriodId(value); localStorage.setItem('auleka.teacher.last-period', value) }}
             disabled={!selectedAssignmentId}
           >
             <SelectTrigger>

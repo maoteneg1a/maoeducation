@@ -41,7 +41,8 @@ export function TeacherToday() {
   const { data, isLoading } = useQuery({
     queryKey: ['dashboard-teacher-today', date],
     queryFn: () => apiGet<TeacherTodayData>('dashboard/teacher-today', { date }),
-    staleTime: 60_000,
+    staleTime: 0,
+    refetchOnMount: 'always',
   })
 
   if (isLoading) {

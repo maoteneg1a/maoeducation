@@ -104,10 +104,11 @@ export class PrismaReportRepository {
       include: {
         activities: {
           where: { isPublished: true },
-          orderBy: { activityDate: 'asc' },
+          orderBy: [{ sortOrder: 'asc' }, { activityDate: 'asc' }],
           include: {
             grades: { where: { institutionId }, select: { studentId: true, score: true, baseScore: true, reinforcementScore: true, reinforcementMode: true } },
             activityType: { select: { code: true, name: true } },
+            task: { select: { id: true, title: true } },
           },
         },
       },
@@ -121,10 +122,11 @@ export class PrismaReportRepository {
         isPublished: true,
         insumoId: null,
       },
-      orderBy: { activityDate: 'asc' },
+      orderBy: [{ sortOrder: 'asc' }, { activityDate: 'asc' }],
       include: {
         grades: { where: { institutionId }, select: { studentId: true, score: true, baseScore: true, reinforcementScore: true, reinforcementMode: true } },
         activityType: { select: { code: true, name: true } },
+        task: { select: { id: true, title: true } },
       },
     })
 

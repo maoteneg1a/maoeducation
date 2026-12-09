@@ -114,20 +114,21 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
 /**
  * Módulos habilitados por defecto para cuentas personales de profesores.
  *
- * Incluye TODO el grupo de docencia: es la razón por la que un docente abre una
- * cuenta personal. Antes esta lista no tenía los módulos de planificación, así
- * que el producto quedaba oculto justo para ese público.
+ * Incluye el flujo esencial de un profesor individual. Las funciones avanzadas
+ * de planificación/refuerzo se habilitan aparte para no sobrecargar el inicio.
  *
  * Mantener en sync con PERSONAL_DEFAULT_MODULES en
  * apps/api/src/modules/personal/presentation/personal.routes.ts
  */
 export const PERSONAL_DEFAULT_MODULES: ModuleKey[] = [
-  ...DOCENCIA_MODULES,
   'academic',
   'enrollment',
   'activities',
   'grades',
   'attendance',
+  'tasks',
+  'schedules',
+  'calendar',
   'reports',
   'branding',
 ]

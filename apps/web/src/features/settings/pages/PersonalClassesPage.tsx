@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Navigate } from 'react-router-dom'
 import { Input } from '@/shared/components/ui/input'
 import { toast } from 'sonner'
 import { Plus, Trash2, AlertTriangle } from 'lucide-react'
@@ -7,20 +7,24 @@ import { Button } from '@/shared/components/ui/button'
 import { Label } from '@/shared/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/shared/components/ui/card'
 import { PageLoader } from '@/shared/components/feedback/loading-spinner'
+import { confirmDialog } from '@/shared/components/ui/confirm-dialog'
 import { getErrorMessage } from '@/shared/lib/utils'
 import { useAuthStore } from '@/store/auth.store'
 import { useCurriculumAreas } from '@/features/curriculum/hooks/useCurriculum'
 import { useCompetencyAreas } from '@/features/competency-curriculum/hooks/useCompetencyCurriculum'
 import { GRADE_OPTIONS, MULTIGRADE_GRADE_OPTIONS } from '@/features/personal/lib/grade-options'
-import { usePersonalClasses, useSavePersonalClasses, useUpdatePlanningModel } from '@/features/personal/hooks/usePersonalClasses'
+import { useDeletePersonalClass, usePersonalClasses, useSavePersonalClasses, useUpdatePlanningModel } from '@/features/personal/hooks/usePersonalClasses'
 import type { PersonalClassSelection } from '@/features/personal/api/personal.api'
 
 interface EditableRow {
   key: string
   gradeCode: string
+  parallelName: string
+  attendanceMode: 'daily' | 'per_subject'
   subjectAreaId: string
   subjectId?: string
   subjectName?: string
+  isQualitative: boolean
   customSubjectName?: string
   customGradeName?: string
   courseAssignmentId?: string
@@ -35,14 +39,17 @@ function newRowKey() {
 }
 
 export function PersonalClassesPage() {
+  const isPersonalAccount = useAuthStore((s) => s.user?.institution?.accountType === 'personal')
   const { data, isLoading } = usePersonalClasses()
   const save = useSavePersonalClasses()
+  const deleteClass = useDeletePersonalClass()
   const updatePlanningModel = useUpdatePlanningModel()
   const setInstitution = useAuthStore((s) => s.setInstitution)
 
   const [rows, setRows] = useState<EditableRow[]>([])
   const [multigradeEnabled, setMultigradeEnabled] = useState(false)
   const [allowSuperiorExtension, setAllowSuperiorExtension] = useState(false)
+  const [showAdvanced, setShowAdvanced] = useState(false)
 
   useEffect(() => {
     if (!data) return
@@ -50,9 +57,12 @@ export function PersonalClassesPage() {
       data.rows.map((r) => ({
         key: r.courseAssignmentId,
         gradeCode: r.gradeCode,
+        parallelName: r.parallelName,
+        attendanceMode: r.attendanceMode,
         subjectAreaId: r.subjectAreaId ?? (r.isCustomSubject ? '__custom__' : `existing-${r.subjectId}`),
         subjectId: r.subjectId,
         subjectName: r.subjectName,
+        isQualitative: r.isQualitative,
         customSubjectName: r.isCustomSubject ? r.subjectName : undefined,
         courseAssignmentId: r.courseAssignmentId,
         hasDependentData: r.hasDependentData,
@@ -68,6 +78,7 @@ export function PersonalClassesPage() {
   const { data: competencyAreas = [] } = useCompetencyAreas()
   const catalogAreas = data?.planningModel === 'competencias' ? competencyAreas : curriculumAreas
 
+  if (!isPersonalAccount) return <Navigate to="/dashboard" replace />
   if (isLoading || !data) return <PageLoader />
 
   const egbRows = rows.filter((r) => MULTIGRADE_GRADE_OPTIONS.some((g) => g.value === r.gradeCode))
@@ -75,6 +86,15 @@ export function PersonalClassesPage() {
     (r) => MULTIGRADE_GRADE_OPTIONS.find((g) => g.value === r.gradeCode)?.superior,
   )
   const multigradeReady = !multigradeEnabled || egbRows.length >= 2
+  const classGroups = rows.reduce<Array<{ key: string; rows: EditableRow[] }>>((groups, row) => {
+    const lastGroup = groups[groups.length - 1]
+    if (lastGroup && sameGroup(row, lastGroup.rows[0])) {
+      lastGroup.rows.push(row)
+    } else {
+      groups.push({ key: row.key, rows: [row] })
+    }
+    return groups
+  }, [])
 
   function setRow(key: string, patch: Partial<EditableRow>) {
     setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)))
@@ -83,7 +103,7 @@ export function PersonalClassesPage() {
   function addRow() {
     setRows((rs) => [
       ...rs,
-      { key: newRowKey(), gradeCode: '', subjectAreaId: '', weeklyPeriodsOverride: null, needsWeeklyPeriodsOverride: false },
+      { key: newRowKey(), gradeCode: '', parallelName: 'A', attendanceMode: 'per_subject', subjectAreaId: '', isQualitative: false, weeklyPeriodsOverride: null, needsWeeklyPeriodsOverride: false },
     ])
   }
 
@@ -91,15 +111,51 @@ export function PersonalClassesPage() {
     setRows((rs) => rs.filter((r) => r.key !== key))
   }
 
+  async function handleRemoveRow(row: EditableRow) {
+    if (!row.courseAssignmentId) {
+      removeRow(row.key)
+      return
+    }
+    const confirmed = await confirmDialog({
+      title: `¿Eliminar ${row.subjectName ?? 'esta materia'}?`,
+      description: 'Se quitará inmediatamente de este grado. Si ya tiene información académica registrada, AULEKA no permitirá eliminarla.',
+      confirmText: 'Eliminar materia',
+      destructive: true,
+    })
+    if (!confirmed) return
+    try {
+      await deleteClass.mutateAsync(row.courseAssignmentId)
+      removeRow(row.key)
+      toast.success('Materia eliminada')
+    } catch (error) {
+      toast.error(getErrorMessage(error))
+    }
+  }
+
+  function sameGroup(a: EditableRow, b?: EditableRow) {
+    return !!b && a.gradeCode === b.gradeCode && a.customGradeName === b.customGradeName && a.parallelName.trim().toUpperCase() === b.parallelName.trim().toUpperCase()
+  }
+
+  function addSubject(row: EditableRow) {
+    setRows((current) => {
+      const index = current.map((item) => item.key).lastIndexOf(row.key)
+      const next = { ...row, key: newRowKey(), subjectAreaId: '', subjectId: undefined, subjectName: undefined, customSubjectName: undefined, isQualitative: false, hasDependentData: false, weeklyPeriodsOverride: null, needsWeeklyPeriodsOverride: false }
+      return [...current.slice(0, index + 1), next, ...current.slice(index + 1)]
+    })
+  }
+
   async function handleSave() {
-    if (rows.some((r) => !r.gradeCode || (r.gradeCode === '__custom__' && !r.customGradeName?.trim()) ||
+    if (rows.some((r) => !r.gradeCode || !r.parallelName.trim() || (r.gradeCode === '__custom__' && !r.customGradeName?.trim()) ||
       (!r.subjectId && (r.subjectAreaId === '__custom__' ? !r.customSubjectName?.trim() : !r.subjectAreaId)))) {
       toast.error('Completa el grado y la materia de cada fila antes de guardar')
       return
     }
     const selections: PersonalClassSelection[] = rows.map((r) => ({
       gradeCode: r.gradeCode,
+      parallelName: r.parallelName,
+      attendanceMode: r.attendanceMode,
       customGradeName: r.gradeCode === '__custom__' ? r.customGradeName?.trim() : undefined,
+      isQualitative: r.isQualitative,
       subjectId: r.subjectId,
       subjectAreaId: r.subjectAreaId !== '__custom__' ? r.subjectAreaId : undefined,
       customSubjectName: !r.subjectId && r.subjectAreaId === '__custom__' ? r.customSubjectName?.trim() : undefined,
@@ -142,30 +198,15 @@ export function PersonalClassesPage() {
   }
 
   return (
-    <div className="space-y-6 p-6 max-w-3xl">
+    <div className="mx-auto max-w-3xl space-y-5 p-4 sm:p-6">
       <div>
-        <h1 className="text-2xl font-bold">Mis grados y materias</h1>
+        <h1 className="text-2xl font-bold">Mis clases</h1>
         <p className="text-sm text-muted-foreground">
-          Corrige o amplía los grados y materias que dictas. Los cambios se aplican de inmediato a tu planificación.
+          Configura únicamente lo necesario. AULEKA crea internamente los cursos, materias y asignaciones.
         </p>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Año lectivo: {data.yearName}</CardTitle>
-          <CardDescription>
-            Configura años y períodos con los nombres y fechas de tu país. Los grados y materias de abajo corresponden al año activo.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" asChild><Link to="/academic/years">Gestionar años lectivos y períodos</Link></Button>
-            <Button variant="outline" asChild><Link to="/settings/calificacion">Configurar porcentajes de calificación</Link></Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
+      <Card className={showAdvanced ? '' : 'hidden'}>
         <CardHeader>
           <CardTitle>Modelo de planificación</CardTitle>
           <CardDescription>
@@ -189,19 +230,26 @@ export function PersonalClassesPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Grados y materias</CardTitle>
+          <CardTitle>Tus clases</CardTitle>
           <CardDescription>
-            Elige del catálogo oficial o escribe grados y materias personalizados para tu país. Las materias personalizadas quedan fuera de la malla curricular.
+            Organiza tus grupos y las materias que impartes.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-2">
-          {rows.map((row) => (
-            <div key={row.key} className="space-y-1">
-              <div className="flex gap-2 items-start">
+        <CardContent className="space-y-3">
+          {classGroups.map((group) => {
+            const groupRow = group.rows[0]
+            return (
+            <div key={group.key} className="space-y-3 rounded-lg border p-3">
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={groupRow.attendanceMode === 'daily'} onChange={(e) => { const mode = e.target.checked ? 'daily' : 'per_subject'; setRows((current) => current.map((item) => sameGroup(item, groupRow) ? { ...item, attendanceMode: mode } : item)) }} />
+                <span className="font-medium">Soy tutor</span>
+                <span className="text-xs text-muted-foreground">· asistencia diaria</span>
+              </label>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_7rem]">
                 <select
                   aria-label="Grado"
-                  value={row.gradeCode}
-                  onChange={(e) => setRow(row.key, { gradeCode: e.target.value })}
+                  value={groupRow.gradeCode}
+                  onChange={(e) => { const value = e.target.value; setRows((current) => current.map((item) => sameGroup(item, groupRow) ? { ...item, gradeCode: value } : item)) }}
                   className="flex-1 min-w-0 h-9 rounded-md border border-gray-200 px-2 text-sm text-gray-700"
                 >
                   <option value="">Grado…</option>
@@ -215,79 +263,60 @@ export function PersonalClassesPage() {
                     </option>
                   ))}
                 </select>
-                <select
-                  aria-label="Materia"
-                  value={row.subjectAreaId}
-                  onChange={(e) => setRow(row.key, { subjectAreaId: e.target.value, subjectId: undefined, needsWeeklyPeriodsOverride: false })}
-                  className="flex-1 min-w-0 h-9 rounded-md border border-gray-200 px-2 text-sm text-gray-700"
-                >
-                  <option value="">Materia…</option>
-                  <option value="__custom__">Materia personalizada (fuera de la malla)…</option>
-                  {row.subjectId && row.subjectAreaId && row.subjectAreaId !== '__custom__' && !catalogAreas.some((a) => a.id === row.subjectAreaId) && (
-                    <option value={row.subjectAreaId}>{row.subjectName}</option>
-                  )}
-                  {catalogAreas.map((area) => (
-                    <option key={area.id} value={area.id}>
-                      {area.name}
-                    </option>
-                  ))}
-                </select>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0 text-gray-400"
-                  onClick={() => removeRow(row.key)}
-                  title={row.hasDependentData ? 'Ya tiene actividades/notas registradas' : undefined}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
+                <Input aria-label="Paralelo o grupo" title="Paralelo o grupo" maxLength={10} placeholder="A, B…" value={groupRow.parallelName} onChange={(e) => { const value = e.target.value; setRows((current) => current.map((item) => sameGroup(item, groupRow) ? { ...item, parallelName: value } : item)) }} />
               </div>
-              {row.gradeCode === '__custom__' && (
-                <Input aria-label="Nombre del grado personalizado" maxLength={100} placeholder="Ej: Séptimo de primaria, Grade 8" value={row.customGradeName ?? ''}
-                  onChange={(e) => setRow(row.key, { customGradeName: e.target.value })} />
+              {groupRow.gradeCode === '__custom__' && (
+                <Input aria-label="Nombre del grado personalizado" maxLength={100} placeholder="Ej: Séptimo de primaria, Grade 8" value={groupRow.customGradeName ?? ''}
+                  onChange={(e) => { const value = e.target.value; setRows((current) => current.map((item) => sameGroup(item, groupRow) ? { ...item, customGradeName: value } : item)) }} />
               )}
-              {row.subjectAreaId === '__custom__' && (
-                <div className="space-y-1">
-                  <Input aria-label="Nombre de la materia personalizada" maxLength={150} placeholder="Ej: Robótica, Historia de Colombia" value={row.customSubjectName ?? ''}
-                    onChange={(e) => setRow(row.key, { customSubjectName: e.target.value, subjectId: undefined })} />
-                  <p className="text-xs text-muted-foreground">Fuera de la malla curricular. Puedes registrar actividades y calificaciones sin un área oficial.</p>
-                </div>
-              )}
-              {row.needsWeeklyPeriodsOverride && (
-                <div className="flex items-center gap-2 pl-1">
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                  <span className="text-xs text-gray-500">
-                    Esta materia comparte horas con otras — indica cuántas clases a la semana tienes tú:
-                  </span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={row.weeklyPeriodsOverride ?? ''}
-                    onChange={(e) =>
-                      setRow(row.key, { weeklyPeriodsOverride: e.target.value ? Number(e.target.value) : null })
-                    }
-                    className="w-16 h-8 rounded-md border border-gray-200 px-2 text-sm text-gray-700"
-                    placeholder="ej. 3"
-                  />
-                  <span className="text-xs text-gray-400">clases/semana</span>
-                </div>
-              )}
+              <div className="space-y-2 border-t pt-3">
+                <p className="text-xs font-medium text-muted-foreground">Materias</p>
+                {group.rows.map((row) => (
+                  <div key={row.key} className="space-y-2">
+                    <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-start">
+                      <select aria-label="Materia" value={row.subjectAreaId} onChange={(e) => setRow(row.key, { subjectAreaId: e.target.value, subjectId: undefined, needsWeeklyPeriodsOverride: false })} className="h-9 min-w-0 flex-1 rounded-md border border-gray-200 px-2 text-sm text-gray-700">
+                        <option value="">Materia…</option>
+                        <option value="__custom__">Materia personalizada (fuera de la malla)…</option>
+                        {row.subjectId && row.subjectAreaId && row.subjectAreaId !== '__custom__' && !catalogAreas.some((a) => a.id === row.subjectAreaId) && <option value={row.subjectAreaId}>{row.subjectName}</option>}
+                        {catalogAreas.map((area) => <option key={area.id} value={area.id}>{area.name}</option>)}
+                      </select>
+                      <div className="flex gap-2">
+                        <select aria-label="Tipo de calificación" value={row.isQualitative ? 'qualitative' : 'quantitative'} onChange={(e) => setRow(row.key, { isQualitative: e.target.value === 'qualitative' })} className="h-9 min-w-36 flex-1 rounded-md border border-gray-200 px-2 text-sm text-gray-700 sm:flex-none">
+                          <option value="quantitative">Numérica</option>
+                          <option value="qualitative">Cualitativa</option>
+                        </select>
+                        <Button type="button" variant="ghost" size="icon" className="shrink-0 text-gray-400" disabled={deleteClass.isPending} onClick={() => void handleRemoveRow(row)} title={row.hasDependentData ? 'Ya tiene información registrada; se comprobará antes de eliminar' : 'Eliminar materia'}>
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </div>
+                    {row.subjectAreaId === '__custom__' && (
+                      <div className="space-y-1">
+                        <Input aria-label="Nombre de la materia personalizada" maxLength={150} placeholder="Ej: Robótica, Historia de Colombia" value={row.customSubjectName ?? ''} onChange={(e) => setRow(row.key, { customSubjectName: e.target.value, subjectId: undefined })} />
+                        <p className="text-xs text-muted-foreground">Fuera de la malla curricular. Puedes registrar actividades y calificaciones sin un área oficial.</p>
+                      </div>
+                    )}
+                    {showAdvanced && row.needsWeeklyPeriodsOverride && (
+                      <div className="flex flex-wrap items-center gap-2 pl-1">
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                        <span className="text-xs text-gray-500">Clases semanales:</span>
+                        <input type="number" min={1} max={20} value={row.weeklyPeriodsOverride ?? ''} onChange={(e) => setRow(row.key, { weeklyPeriodsOverride: e.target.value ? Number(e.target.value) : null })} className="h-8 w-16 rounded-md border border-gray-200 px-2 text-sm text-gray-700" placeholder="ej. 3" />
+                      </div>
+                    )}
+                  </div>
+                ))}
+                <Button type="button" variant="ghost" size="sm" className="px-0 text-primary" onClick={() => addSubject(group.rows[group.rows.length - 1])}><Plus className="mr-1 h-4 w-4" />Agregar materia</Button>
+              </div>
             </div>
-          ))}
+            )
+          })}
           <Button type="button" variant="ghost" size="sm" className="text-blue-600 hover:text-blue-700 px-0" onClick={addRow}>
-            <Plus className="w-4 h-4 mr-1" /> Agregar grado + materia
+            <Plus className="w-4 h-4 mr-1" /> Agregar otro grupo
           </Button>
-          <p className="text-xs text-muted-foreground flex items-start gap-1.5 pt-1">
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-            Si quitas un grado+materia que ya tiene actividades, notas o planificación registrada, no se borrará
-            automáticamente — te avisaremos al guardar.
-          </p>
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className={showAdvanced ? '' : 'hidden'}>
         <CardHeader>
           <CardTitle>Modo multigrado</CardTitle>
           <CardDescription>
@@ -326,6 +355,10 @@ export function PersonalClassesPage() {
           )}
         </CardContent>
       </Card>
+
+      <button type="button" className="text-left text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onClick={() => setShowAdvanced((value) => !value)}>
+        {showAdvanced ? 'Ocultar opciones avanzadas' : 'Mostrar opciones avanzadas (planificación y multigrado)'}
+      </button>
 
       <div className="flex justify-end">
         <Button type="button" onClick={handleSave} disabled={save.isPending}>

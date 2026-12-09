@@ -15,7 +15,7 @@ export function PersonalStructureGuard() {
         </div>
         <h2 className="text-lg font-semibold">No disponible en tu cuenta personal</h2>
         <p className="text-sm text-muted-foreground max-w-xs">
-          Puedes configurar tus clases en «Mis grados y materias» y tu calendario en «Años lectivos».
+          Puedes configurar tus clases en «Mis clases» y tu calendario en «Calendario y trimestres».
         </p>
       </div>
     )

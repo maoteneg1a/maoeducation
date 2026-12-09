@@ -32,6 +32,20 @@ export function useSavePersonalClasses() {
   })
 }
 
+export function useDeletePersonalClass() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: personalApi.deleteClass,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: personalClassesKeys.classes })
+      qc.invalidateQueries({ queryKey: ['course-assignments'] })
+      qc.invalidateQueries({ queryKey: ['subjects'] })
+      qc.invalidateQueries({ queryKey: ['levels'] })
+      qc.invalidateQueries({ queryKey: ['parallels'] })
+    },
+  })
+}
+
 export function useUpdatePlanningModel() {
   const qc = useQueryClient()
   return useMutation({

@@ -5,8 +5,8 @@ describe('shared reinforcement case workspace', () => {
   it('opens institutional cases without requiring the separate planning module', () => {
     expect(isModuleEnabled(['academic', 'grades', 'pedagogic_recovery'], REINFORCEMENT_CASE_MODULES)).toBe(true)
   })
-  it('keeps access for personal teachers using the planning modules', () => {
-    expect(isModuleEnabled(PERSONAL_DEFAULT_MODULES, REINFORCEMENT_CASE_MODULES)).toBe(true)
+  it('keeps advanced reinforcement opt-in for personal teachers', () => {
+    expect(isModuleEnabled(PERSONAL_DEFAULT_MODULES, REINFORCEMENT_CASE_MODULES)).toBe(false)
     expect(isModuleEnabled(['reinforcement_plans'], REINFORCEMENT_CASE_MODULES)).toBe(true)
   })
   it('does not expose the workspace when neither module is enabled', () => {
