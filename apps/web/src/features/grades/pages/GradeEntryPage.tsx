@@ -7,7 +7,7 @@ import { DndContext, PointerSensor, TouchSensor, useDraggable, useDroppable, use
 import { CSS } from '@dnd-kit/utilities'
 import { toast } from 'sonner'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Save, GraduationCap, BarChart3, Settings2, ExternalLink, CheckCheck, Keyboard, AlertTriangle, Plus, Pencil, Trash2, GripVertical } from 'lucide-react'
+import { Save, GraduationCap, BarChart3, Settings2, ExternalLink, CheckCheck, Keyboard, AlertTriangle, Plus, Pencil, Trash2, GripVertical, ChevronRight } from 'lucide-react'
 import { Button } from '@/shared/components/ui/button'
 import { Input } from '@/shared/components/ui/input'
 import { Checkbox } from '@/shared/components/ui/checkbox'
@@ -1212,218 +1212,64 @@ function StudentGradesView({ periodId }: { periodId: string }) {
   return <StudentGradesTable subjects={subjects} />
 }
 
-/** Tabla presentacional Materia × insumos para un período (sin query). */
+/** Resumen por materia. Cada materia abre su propia sábana, evitando columnas vacías entre estructuras distintas. */
 function StudentGradesTable({ subjects }: { subjects: MyGradesSubject[] }) {
   const { data: gradingConfig } = useGradingConfig()
   const gradingScaleMax = gradingConfig?.gradingScaleMax ?? 10
-  const [expanded, setExpanded] = React.useState<Set<string>>(new Set())
-  const [mobileSubject, setMobileSubject] = React.useState<MyGradesSubject | null>(null)
-  // Collect all unique insumo column names (preserve order from first subject)
-  const allInsumoNames = subjects[0]?.insumoColumns.map((c) => c.name) ?? []
-  const showExam = subjects.some((subject) => subject.examenAvg != null && subject.examWeight - (subject.projectWeight ?? subject.examWeight / 2) > 0)
-  const showProject = subjects.some((subject) => subject.proyectoAvg != null && (subject.projectWeight ?? subject.examWeight / 2) > 0)
-  const subjectProjectWeight = (subject: MyGradesSubject) => subject.projectWeight ?? subject.examWeight / 2
-  const weightLabel = (getWeight: (subject: MyGradesSubject) => number) => {
-    const value = subjects[0] ? getWeight(subjects[0]) : 0
-    return subjects.every((subject) => getWeight(subject) === value) ? `${value}%` : 'según materia'
-  }
-  const columnCount = 2 + allInsumoNames.length + (allInsumoNames.length > 0 ? 1 : 0) + (showExam ? 1 : 0) + (showProject ? 1 : 0)
+  const [selectedSubject, setSelectedSubject] = React.useState<MyGradesSubject | null>(null)
 
-  function toggleDetails(assignmentId: string) {
-    setExpanded((current) => {
-      const next = new Set(current)
-      if (next.has(assignmentId)) next.delete(assignmentId)
-      else next.add(assignmentId)
-      return next
-    })
-  }
   return (
     <>
-      <div className="hidden">
-        {subjects.map((subject) => {
-          const activities = subject.activityGrades ?? []
-          const reinforcementCount = activities.filter((activity) => activity.reinforcementScore != null).length
-          const values = [
-            ...allInsumoNames.map((name) => ({
-              label: name,
-              value: subject.insumoColumns.find((column) => column.name === name)?.avg ?? null,
-            })),
-            ...(allInsumoNames.length > 0 ? [{ label: 'Formativa', value: subject.regularAvg }] : []),
-            ...(showExam ? [{ label: 'Examen', value: subject.examenAvg ?? null }] : []),
-            ...(showProject ? [{ label: 'Proyecto', value: subject.proyectoAvg ?? null }] : []),
-          ]
-
-          return (
-            <article key={subject.assignmentId} className="min-w-0 overflow-hidden rounded-lg border bg-background p-3 shadow-sm">
-              <h4 className="break-words text-sm font-semibold leading-snug">{subject.subjectName}</h4>
-              <p className="mt-0.5 break-words text-xs text-muted-foreground">{subject.teacherName}</p>
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                {values.map(({ label, value }) => (
-                  <div key={label} className="min-w-0 rounded-md bg-muted/50 px-2 py-2 text-center">
-                    <div className="truncate text-[10px] text-muted-foreground" title={label}>{label}</div>
-                    <div className={cn('mt-0.5 font-semibold tabular-nums', scoreColor(value, gradingScaleMax))}>
-                      {value != null ? value.toFixed(2) : '—'}
-                    </div>
-                  </div>
-                ))}
-                <div className="col-span-2 rounded-md border border-primary/20 bg-primary/5 px-2 py-2 text-center">
-                  <div className="text-[10px] font-medium text-muted-foreground">Total</div>
-                  <div className={cn('mt-0.5 text-base font-bold tabular-nums', scoreColor(subject.total, gradingScaleMax))}>
-                    {subject.total != null ? subject.total.toFixed(2) : '—'}
-                  </div>
-                </div>
+      <div className="mb-3 rounded-lg border border-primary/20 bg-primary/5 px-4 py-3 text-sm">
+        <strong>Resumen del trimestre.</strong>{' '}
+        <span className="text-muted-foreground">Pulsa una materia para ver todos sus insumos, actividades y notas.</span>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {subjects.map((subject) => (
+          <button key={subject.assignmentId} type="button" onClick={() => setSelectedSubject(subject)} className="group rounded-xl border bg-background p-4 text-left shadow-sm transition hover:border-primary/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <h3 className="break-words font-semibold leading-snug">{subject.subjectName}</h3>
+                <p className="mt-1 break-words text-xs text-muted-foreground">{subject.teacherName}</p>
               </div>
-              {activities.length > 0 && (
-                <button type="button" onClick={() => setMobileSubject(subject)} className="mt-3 w-full rounded-md border px-3 py-2 text-xs font-medium text-primary">
-                  Ver actividades ({activities.length})
-                  {reinforcementCount > 0 && ` · ${reinforcementCount} con mejora individual`}
-                </button>
-              )}
-            </article>
-          )
-        })}
+              <div className="text-right">
+                <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Total</div>
+                <div className={cn('text-xl font-bold tabular-nums', scoreColor(subject.total, gradingScaleMax))}>{subject.total?.toFixed(2) ?? '—'}</div>
+              </div>
+            </div>
+            <p className="mt-4 text-xs text-muted-foreground">{subject.activityGrades.length} {subject.activityGrades.length === 1 ? 'actividad registrada' : 'actividades registradas'}</p>
+            <div className="mt-4 flex items-center justify-between border-t pt-3 text-xs font-medium text-primary">
+              <span>Ver sábana completa</span><ChevronRight className="h-4 w-4 transition group-hover:translate-x-0.5" />
+            </div>
+          </button>
+        ))}
       </div>
-
-      <div className="overflow-x-auto rounded-lg border bg-background shadow-sm">
-      <table className="min-w-[760px] w-full border-collapse text-xs sm:text-sm">
-        <thead>
-          <tr className="bg-muted/60">
-            <th className="sticky left-0 z-20 w-36 min-w-36 max-w-36 border border-border bg-muted px-2 py-2 text-left font-semibold sm:w-48 sm:min-w-48 sm:max-w-48 sm:px-3">
-              Materia
-            </th>
-            {allInsumoNames.map((name) => (
-              <th key={name} className="border border-border px-3 py-2 text-center font-semibold text-primary whitespace-nowrap">
-                {name}
-              </th>
-            ))}
-            {allInsumoNames.length > 0 && (
-              <th className="border border-border px-3 py-2 text-center font-semibold text-primary bg-blue-50/50 whitespace-nowrap">
-                Formativa
-                <div className="text-[10px] font-normal text-muted-foreground">
-                  {subjects.some((s) => s.hasSummative) ? weightLabel((s) => 100 - s.examWeight) : 'promedio'}
-                </div>
-              </th>
-            )}
-            {showExam && (
-              <th className="border border-border px-3 py-2 text-center font-semibold text-primary whitespace-nowrap">
-                Examen
-                <div className="text-[10px] font-normal text-muted-foreground">{weightLabel((s) => s.examWeight - subjectProjectWeight(s))}</div>
-              </th>
-            )}
-            {showProject && (
-              <th className="border border-border px-3 py-2 text-center font-semibold text-primary whitespace-nowrap">
-                Proyecto
-                <div className="text-[10px] font-normal text-muted-foreground">{weightLabel(subjectProjectWeight)}</div>
-              </th>
-            )}
-            <th className="border border-border px-3 py-2 text-center font-semibold bg-muted whitespace-nowrap">
-              Total
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {subjects.map((s, i) => {
-            const activities = s.activityGrades ?? []
-            const reinforcementCount = activities.filter((activity) => activity.reinforcementScore != null).length
-            const isExpanded = expanded.has(s.assignmentId)
-            return <React.Fragment key={s.assignmentId}>
-            <tr className={cn('hover:bg-muted/20', i % 2 === 0 ? 'bg-white' : 'bg-muted/10')}>
-              <td className="sticky left-0 z-10 whitespace-normal border border-r-2 border-border bg-background px-2 py-2 font-medium sm:px-3">
-                <div className="break-words leading-tight">{s.subjectName}</div>
-                <div className="mt-0.5 break-words text-[10px] leading-tight text-muted-foreground sm:text-xs">{s.teacherName}</div>
-                {activities.length > 0 && (
-                  <button type="button" onClick={() => toggleDetails(s.assignmentId)} className="mt-1 text-[11px] font-normal text-primary hover:underline">
-                    {isExpanded ? 'Ocultar actividades' : `Ver actividades (${activities.length})`}
-                    {reinforcementCount > 0 && ` · ${reinforcementCount} con mejora individual`}
-                  </button>
-                )}
-              </td>
-              {allInsumoNames.map((name) => {
-                const col = s.insumoColumns.find((c) => c.name === name)
-                const v = col?.avg ?? null
-                return (
-                  <td key={name} className="border border-border px-3 py-2 text-center tabular-nums">
-                    <span className={scoreColor(v, gradingScaleMax)}>{v != null ? v.toFixed(2) : '—'}</span>
-                  </td>
-                )
-              })}
-              {allInsumoNames.length > 0 && (
-                <td className="border border-border px-3 py-2 text-center tabular-nums bg-blue-50/50 font-semibold">
-                  <span className={scoreColor(s.regularAvg, gradingScaleMax)}>
-                    {s.regularAvg != null ? s.regularAvg.toFixed(2) : '—'}
-                  </span>
-                </td>
-              )}
-              {showExam && (
-                <td className="border border-border px-3 py-2 text-center tabular-nums">
-                  <span className={scoreColor(s.examenAvg ?? null, gradingScaleMax)}>
-                    {s.examenAvg != null ? s.examenAvg.toFixed(2) : '—'}
-                  </span>
-                </td>
-              )}
-              {showProject && (
-                <td className="border border-border px-3 py-2 text-center tabular-nums">
-                  <span className={scoreColor(s.proyectoAvg ?? null, gradingScaleMax)}>
-                    {s.proyectoAvg != null ? s.proyectoAvg.toFixed(2) : '—'}
-                  </span>
-                </td>
-              )}
-              <td className="border border-border px-3 py-2 text-center font-bold tabular-nums bg-muted/20">
-                <span className={scoreColor(s.total, gradingScaleMax)}>
-                  {s.total != null ? s.total.toFixed(2) : '—'}
-                </span>
-              </td>
-            </tr>
-            {isExpanded && (
-              <tr className="bg-muted/5">
-                <td colSpan={columnCount} className="border border-border p-3">
-                  <div className="overflow-x-auto rounded-md border bg-background">
-                    <table className="w-full min-w-[620px] text-xs">
-                      <thead><tr className="bg-muted/30 text-muted-foreground">
-                        <th className="px-3 py-2 text-left font-medium">Actividad</th>
-                        <th className="px-3 py-2 text-left font-medium">Insumo</th>
-                        <th className="px-3 py-2 text-center font-medium">Nota anterior</th>
-                        <th className="px-3 py-2 text-center font-medium">Mejora individual</th>
-                        <th className="px-3 py-2 text-center font-medium">Nota final</th>
-                      </tr></thead>
-                      <tbody>{activities.map((activity) => (
-                        <tr key={activity.activityId} className="border-t">
-                          <td className="px-3 py-2 font-medium">{activity.activityName}</td>
-                          <td className="px-3 py-2 text-muted-foreground">{activity.insumoName}</td>
-                          <td className="px-3 py-2 text-center tabular-nums">{activity.previousScore?.toFixed(2) ?? '—'}</td>
-                          <td className={cn('px-3 py-2 text-center tabular-nums', activity.reinforcementScore != null && 'font-medium text-primary')}>{activity.reinforcementScore?.toFixed(2) ?? '—'}</td>
-                          <td className="px-3 py-2 text-center font-semibold tabular-nums">{activity.finalScore?.toFixed(2) ?? '—'}</td>
-                        </tr>
-                      ))}</tbody>
-                    </table>
-                  </div>
-                </td>
-              </tr>
-            )}
-            </React.Fragment>
-          })}
-        </tbody>
-      </table>
-      </div>
-      <Dialog open={mobileSubject != null} onOpenChange={(open) => !open && setMobileSubject(null)}>
-        <DialogContent className="max-h-[85vh] w-[calc(100%_-_2rem)] overflow-y-auto rounded-lg p-4 sm:max-w-lg">
+      <Dialog open={selectedSubject != null} onOpenChange={(open) => !open && setSelectedSubject(null)}>
+        <DialogContent className="max-h-[90vh] w-[calc(100%_-_1.5rem)] overflow-y-auto rounded-lg p-4 sm:max-w-3xl sm:p-6">
           <DialogHeader>
-            <DialogTitle>Actividades · {mobileSubject?.subjectName}</DialogTitle>
-            <DialogDescription>Detalle de notas del período seleccionado.</DialogDescription>
+            <DialogTitle>{selectedSubject?.subjectName}</DialogTitle>
+            <DialogDescription>Sábana completa del trimestre · {selectedSubject?.teacherName}</DialogDescription>
           </DialogHeader>
-          <div className="space-y-3">
-            {(mobileSubject?.activityGrades ?? []).map((activity) => (
-              <div key={activity.activityId} className="rounded-lg border p-3">
-                <div className="font-medium">{activity.activityName}</div>
-                <div className="mb-3 text-xs text-muted-foreground">{activity.insumoName}</div>
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  <div><div className="text-[10px] text-muted-foreground">Nota anterior</div><div className="mt-1 font-medium tabular-nums">{activity.previousScore?.toFixed(2) ?? '—'}</div></div>
-                  <div><div className="text-[10px] text-muted-foreground">Mejora individual</div><div className={cn('mt-1 font-medium tabular-nums', activity.reinforcementScore != null && 'text-primary')}>{activity.reinforcementScore?.toFixed(2) ?? '—'}</div></div>
-                  <div><div className="text-[10px] text-muted-foreground">Nota final</div><div className="mt-1 font-bold tabular-nums">{activity.finalScore?.toFixed(2) ?? '—'}</div></div>
-                </div>
-              </div>
-            ))}
-          </div>
+          {selectedSubject && <div className="space-y-4">
+            <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-center"><div className="text-xs text-muted-foreground">Resultado del trimestre</div><div className={cn('mt-1 text-2xl font-bold tabular-nums', scoreColor(selectedSubject.total, gradingScaleMax))}>{selectedSubject.total?.toFixed(2) ?? '—'}</div></div>
+            {selectedSubject.insumoColumns.map((column) => {
+              const activities = selectedSubject.activityGrades.filter((activity) => activity.category === 'formative' && activity.insumoName === column.name)
+              return <section key={column.name} className="overflow-hidden rounded-lg border">
+                <div className="flex items-start justify-between gap-3 bg-muted/40 px-3 py-2"><div><h4 className="font-semibold">{column.name}</h4>{column.name === 'Otras actividades' && <p className="text-xs font-normal text-muted-foreground">Actividades que el docente aún no ha organizado dentro de un insumo.</p>}</div><span className="font-bold tabular-nums">{column.avg?.toFixed(2) ?? '—'}</span></div>
+                {activities.length === 0 ? <p className="px-3 py-4 text-sm text-muted-foreground">{column.isManual ? 'Promedio ingresado manualmente por el docente.' : 'Sin actividades calificadas.'}</p> : <div className="divide-y">{activities.map((activity) => <div key={activity.activityId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 py-3"><div className="min-w-0"><p className="break-words text-sm font-medium">{activity.activityName}</p>{activity.reinforcementScore != null && <p className="text-xs text-primary">Mejora individual: {activity.reinforcementScore.toFixed(2)}</p>}</div><div className="text-right"><div className="font-bold tabular-nums">{activity.finalScore?.toFixed(2) ?? '—'} <span className="text-xs font-normal text-muted-foreground">/{activity.maxScore}</span></div>{activity.previousScore != null && activity.reinforcementScore != null && <div className="text-[10px] text-muted-foreground">Antes: {activity.previousScore.toFixed(2)}</div>}</div></div>)}</div>}
+              </section>
+            })}
+            {(['project', 'exam'] as const).map((category) => {
+              const activities = selectedSubject.activityGrades.filter((activity) => activity.category === category)
+              const average = category === 'project' ? selectedSubject.proyectoAvg : selectedSubject.examenAvg
+              if (activities.length === 0 && average == null) return null
+              const label = category === 'project' ? 'Proyecto' : 'Examen'
+              return <section key={category} className={cn('overflow-hidden rounded-lg border', category === 'project' ? 'border-violet-200' : 'border-amber-200')}>
+                <div className={cn('flex items-center justify-between px-3 py-2', category === 'project' ? 'bg-violet-50 text-violet-900' : 'bg-amber-50 text-amber-900')}><h4 className="font-semibold">{label}</h4><span className="font-bold tabular-nums">{average?.toFixed(2) ?? '—'}</span></div>
+                {activities.length === 0 ? <p className="px-3 py-4 text-sm text-muted-foreground">Sin calificación registrada.</p> : <div className="divide-y">{activities.map((activity) => <div key={activity.activityId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 py-3"><span className="break-words text-sm font-medium">{activity.activityName}</span><span className="font-bold tabular-nums">{activity.finalScore?.toFixed(2) ?? '—'} <span className="text-xs font-normal text-muted-foreground">/{activity.maxScore}</span></span></div>)}</div>}
+              </section>
+            })}
+          </div>}
         </DialogContent>
       </Dialog>
     </>
@@ -2697,7 +2543,7 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
 
         {isStudentOrGuardian ? (
           <div className="-mx-1 flex w-[calc(100%+0.5rem)] gap-2 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Trimestre">
-            {[{ id: ALL_PERIODS, name: 'Todos' }, ...periods.map((period) => ({ id: period.id, name: period.name }))].map((period) => (
+            {[{ id: ALL_PERIODS, name: 'Resumen anual' }, ...periods.map((period) => ({ id: period.id, name: period.name }))].map((period) => (
               <button
                 key={period.id}
                 type="button"

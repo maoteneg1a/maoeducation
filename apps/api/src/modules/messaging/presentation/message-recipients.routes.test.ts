@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const { actor, db, sendPush } = vi.hoisted(() => ({
   actor: { sub: 'teacher', institutionId: 'school', roles: ['teacher'] },
   sendPush: vi.fn(),
-  db: { parallel: { findMany: vi.fn() }, studentEnrollment: { findMany: vi.fn() }, user: { findMany: vi.fn(), count: vi.fn() } },
+  db: { parallel: { findMany: vi.fn() }, studentEnrollment: { findMany: vi.fn() }, courseAssignment: { findMany: vi.fn() }, user: { findMany: vi.fn(), count: vi.fn() } },
 }))
 vi.mock('../../../shared/infrastructure/database/prisma', () => ({ prisma: db }))
 vi.mock('../../../shared/infrastructure/middleware/auth.middleware', () => ({ authMiddleware: async (req: any) => { req.user = { ...actor } } }))
@@ -70,6 +70,23 @@ describe('message recipient courses and complete rosters', () => {
     actor.roles = ['student']
     expect((await app.inject('/messages/recipient-groups')).statusCode).toBe(403)
     expect((await app.inject('/messages/recipients?parallelId=2AM')).statusCode).toBe(403)
+  })
+  it('allows students to find only teachers from their enrolled courses', async () => {
+    actor.roles = ['student']; actor.sub = 'student-1'
+    db.studentEnrollment.findMany.mockResolvedValue([{ parallelId: '2AM', academicYearId: 'year' }])
+    db.courseAssignment.findMany.mockResolvedValue([{ teacherId: 'teacher-1' }, { teacherId: 'teacher-1' }, { teacherId: 'teacher-2' }])
+    const response = await app.inject('/messages/recipients')
+    expect(response.statusCode).toBe(200)
+    expect(db.user.findMany.mock.calls.at(-1)?.[0].where).toMatchObject({ institutionId: 'school', isActive: true, id: { in: ['teacher-1', 'teacher-2'] } })
+  })
+  it('revalidates that a student can only start a thread with their teachers', async () => {
+    actor.roles = ['student']; actor.sub = 'student-1'
+    db.studentEnrollment.findMany.mockResolvedValue([{ parallelId: '2AM', academicYearId: 'year' }])
+    db.courseAssignment.findMany.mockResolvedValue([{ teacherId: 'teacher-1' }])
+    db.user.count.mockResolvedValue(0)
+    const response = await app.inject({ method: 'POST', url: '/messages/threads', payload: { subject: 'Consulta', body: 'Mensaje', recipientIds: ['unrelated-user'] } })
+    expect(response.statusCode).toBe(403)
+    expect(db.user.count.mock.calls.at(-1)?.[0].where.AND).toEqual({ id: { in: ['teacher-1'] } })
   })
   it('allows privileged staff to filter a course and keeps the institution restriction', async () => {
     actor.roles = ['admin']
