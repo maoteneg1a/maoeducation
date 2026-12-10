@@ -1,11 +1,7 @@
-import type { CourseGradeSheet } from './course-grade-sheet'
+import { safeSpreadsheetName } from '@/shared/lib/utils'
 import * as XLSX from 'xlsx'
 import type { AttendanceConsolidatedData, AttendanceConsolidatedTotals, AttendanceReportData, EnrollmentReportData } from '../api/reports.api'
 import type { BoardData } from '@/features/course-boards/api/course-boards.api'
-
-function safeName(s: string) {
-  return s.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '_').slice(0, 80)
-}
 
 function download(sheets: Array<{ name: string; rows: Array<Array<string | number | null>>; widths?: number[] }>, fileName: string) {
   const wb = XLSX.utils.book_new()
@@ -14,22 +10,7 @@ function download(sheets: Array<{ name: string; rows: Array<Array<string | numbe
     ws['!cols'] = sheet.widths?.map(wch => ({ wch })) ?? (sheet.rows[0] ?? []).map((_, i) => ({ wch: i === 1 ? 32 : 12 }))
     XLSX.utils.book_append_sheet(wb, ws, sheet.name.slice(0, 31))
   }
-  XLSX.writeFile(wb, `${safeName(fileName)}.xlsx`)
-}
-
-export function exportCourseGradeSheet(sheet: CourseGradeSheet, title: string, institution: string | undefined, context: string[]) {
-  const columns = sheet.groups.flatMap(group => group.columns.map(column =>
-    group.columns.length === 1 ? group.name : `${group.name} · ${column.label}`,
-  ))
-  download([{
-    name: 'Calificaciones',
-    widths: [40, 16, ...columns.map(() => 24)],
-    rows: [
-      [institution ?? '', ...context],
-      ['Estudiante', 'Cédula', ...columns],
-      ...sheet.rows.map(row => [row.name, row.dni ?? '', ...row.values]),
-    ],
-  }], `${title}_${context.join('_')}`)
+  XLSX.writeFile(wb, `${safeSpreadsheetName(fileName)}.xlsx`)
 }
 
 /** Consolidado por curso: una fila por estudiante y una columna por materia. */
@@ -116,7 +97,7 @@ export function exportAttendanceConsolidated(data: AttendanceConsolidatedData) {
     [period.startDate.slice(0, 10), period.endDate.slice(0, 10)],
   ]
   const sheets = grades.map((grade, index) => ({
-    name: `${index + 1} ${safeName(grade.name).replace(/[\[\]]/g, '-')}`,
+    name: `${index + 1} ${safeSpreadsheetName(grade.name).replace(/[\[\]]/g, '-')}`,
     widths: [43, 15, 16, 17, 13],
     rows: [
       ...metadata,

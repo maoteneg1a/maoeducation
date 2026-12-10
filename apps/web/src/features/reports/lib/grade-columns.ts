@@ -1,14 +1,31 @@
 import type { GradeSummary, GradesReportData } from '../api/reports.api'
 
-/** Mismos componentes y porcentajes de la asignatura en pantalla y Excel. */
-export function gradeSummaryColumns(assignment: GradesReportData['assignment']): Array<{ key: keyof Pick<GradeSummary, 'insumosBase' | 'examenAvg' | 'proyectoAvg' | 'summativeAvg' | 'total'>; label: string }> {
+type SummaryColumn = {
+  key: keyof Pick<GradeSummary, 'insumosBase' | 'examenAvg' | 'proyectoAvg' | 'summativeAvg' | 'total'>
+  label: string
+  kind: 'component' | 'formative' | 'summative' | 'total'
+}
+
+/** Presenta los resultados del motor de notas sin duplicar la sumativa de un solo componente. */
+export function gradeSummaryColumns(assignment: GradesReportData['assignment']): SummaryColumn[] {
   const sum = assignment.examWeight
   const project = assignment.projectWeight ?? sum / 2
-  return [
-    { key: 'insumosBase' as const, label: `Formativa (${100 - sum} %)` },
-    ...(sum - project > 0 ? [{ key: 'examenAvg' as const, label: `Examen (${sum - project} %)` }] : []),
-    ...(project > 0 ? [{ key: 'proyectoAvg' as const, label: `Proyecto (${project} %)` }] : []),
-    ...(sum > 0 ? [{ key: 'summativeAvg' as const, label: `Sumativa (${sum} %)` }] : []),
-    { key: 'total' as const, label: 'Promedio del período' },
-  ]
+  const exam = sum - project
+  const hasBoth = project > 0 && exam > 0
+  const columns: SummaryColumn[] = []
+
+  if (hasBoth) {
+    columns.push(
+      { key: 'proyectoAvg', label: `Proyecto (${project} %)`, kind: 'component' },
+      { key: 'examenAvg', label: `Examen (${exam} %)`, kind: 'component' },
+    )
+  }
+
+  columns.push({ key: 'insumosBase', label: `Promedio formativa (${100 - sum} %)`, kind: 'formative' })
+  if (sum > 0) {
+    const component = hasBoth ? '' : project > 0 ? 'Proyecto · ' : 'Examen · '
+    columns.push({ key: 'summativeAvg', label: `Promedio sumativa (${component}${sum} %)`, kind: 'summative' })
+  }
+  columns.push({ key: 'total', label: 'Promedio del período', kind: 'total' })
+  return columns
 }
