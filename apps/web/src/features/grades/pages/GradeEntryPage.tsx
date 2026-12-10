@@ -92,6 +92,7 @@ function useBulkSaveGrades() {
 
 // ---- Tabs ----
 type Tab = 'entry' | 'manual' | 'summary'
+const SHOW_MANUAL_GRADE_ENTRY = false
 
 // ---- Grade Row Component ----
 const STATUS_OPTIONS: Array<{ value: GradeStatus; label: string }> = [
@@ -2470,7 +2471,6 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
   const user = useAuthStore((state) => state.user)
   const { hasAnyRole, hasPermission } = usePermissions()
   const isStudentOrGuardian = hasAnyRole('student', 'guardian')
-  const canEnterManualGrades = !isStudentOrGuardian && hasPermission('grades:write')
   const [searchParams] = useSearchParams()
   const requestedAssignmentId = isStudentOrGuardian || ignoreAssignmentLink ? '' : (searchParams.get('assignmentId') ?? '')
   const requestedPeriodId = isStudentOrGuardian ? '' : (searchParams.get('periodId') ?? '')
@@ -2488,6 +2488,7 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
   const studentPeriods = myData?.periods ?? []
 
   const consultationMode = isStudentOrGuardian || mode === 'summary'
+  const showManualGradeEntry = SHOW_MANUAL_GRADE_ENTRY && !consultationMode && hasPermission('grades:write')
   const assignments = isStudentOrGuardian
     ? studentAssignments
     : consultationMode ? teacherDefaults.consultableAssignments : teacherDefaults.assignments
@@ -2796,8 +2797,7 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
         {onOpenPreparatory && <Button variant="outline" onClick={onOpenPreparatory}>Preparatoria</Button>}
       </div>
 
-      {/* Tabs */}
-      {!isStudentOrGuardian && !consultationMode && (
+      {showManualGradeEntry && (
         <div className="flex gap-1 border-b">
           <button
             type="button"
@@ -2812,7 +2812,6 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
             <span className="sm:hidden">Libro de notas</span>
             <span className="hidden sm:inline">Ingresar Notas</span>
           </button>
-          {canEnterManualGrades && (
           <button
             type="button"
             onClick={() => {
@@ -2829,7 +2828,6 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
             <span className="sm:hidden">Ingreso manual</span>
             <span className="hidden sm:inline">Ingreso manual de calificaciones</span>
           </button>
-          )}
         </div>
       )}
 
@@ -2957,7 +2955,7 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
       )}
 
       {/* Tab content */}
-      {activeTab === 'manual' ? (
+      {showManualGradeEntry && activeTab === 'manual' ? (
         selectedAssignmentId && selectedPeriodId ? (
           <ManualGradesTab courseAssignmentId={selectedAssignmentId} periodId={selectedPeriodId} />
         ) : (
