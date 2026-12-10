@@ -2510,7 +2510,6 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
   onOpenPreparatory?: () => void
 }) {
   const qc = useQueryClient()
-  const user = useAuthStore((state) => state.user)
   const { hasAnyRole, hasPermission } = usePermissions()
   const isStudentOrGuardian = hasAnyRole('student', 'guardian')
   const [searchParams] = useSearchParams()
@@ -2546,10 +2545,14 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
   const [activeTab, setActiveTab] = React.useState<Tab>(consultationMode ? 'summary' : 'entry')
   const [filtersExpanded, setFiltersExpanded] = React.useState(false)
   const gradeFiltersId = React.useId()
-  const [selectedAssignmentId, setSelectedAssignmentId] = React.useState(() => requestedAssignmentId || localStorage.getItem('auleka.teacher.last-assignment') || '')
+  const teacherConsultation = consultationMode && !isStudentOrGuardian
+  const assignmentStorageKey = teacherConsultation ? 'auleka.teacher.last-consultation-assignment' : 'auleka.teacher.last-assignment'
+  const [assignmentSelection, setSelectedAssignmentId] = React.useState(() => requestedAssignmentId || localStorage.getItem(assignmentStorageKey) || '')
+  const selectedAssignmentId = teacherConsultation && !assignments.some(assignment => assignment.id === assignmentSelection)
+    ? (assignments.find(assignment => assignment.id === defaultAssignmentId) ?? assignments[0])?.id ?? ''
+    : assignmentSelection
   const [selectedPeriodId, setSelectedPeriodId] = React.useState(() => requestedPeriodId || localStorage.getItem('auleka.teacher.last-period') || '')
   const [selectedActivityId, setSelectedActivityId] = React.useState(requestedActivityId)
-  const [consultationScope, setConsultationScope] = React.useState<'tutor' | 'own' | null>(null)
   const previousAssignmentId = React.useRef(selectedAssignmentId)
   const previousPeriodId = React.useRef(selectedPeriodId)
 
@@ -2563,11 +2566,11 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
   }, [requestedAssignmentId, requestedPeriodId])
 
   React.useEffect(() => {
-    if ((!consultationMode || isStudentOrGuardian) && assignments.length > 0 && selectedAssignmentId && !assignments.some((assignment) => assignment.id === selectedAssignmentId)) {
+    if (!teacherConsultation && assignments.length > 0 && selectedAssignmentId && !assignments.some((assignment) => assignment.id === selectedAssignmentId)) {
       setSelectedAssignmentId('')
-      if (!isStudentOrGuardian) localStorage.removeItem('auleka.teacher.last-assignment')
+      if (!isStudentOrGuardian) localStorage.removeItem(assignmentStorageKey)
     }
-  }, [assignments, consultationMode, isStudentOrGuardian, selectedAssignmentId])
+  }, [assignments, assignmentStorageKey, isStudentOrGuardian, selectedAssignmentId, teacherConsultation])
 
   React.useEffect(() => {
     if (periods.length > 0 && selectedPeriodId && selectedPeriodId !== ALL_PERIODS && !periods.some((period) => period.id === selectedPeriodId)) {
@@ -2613,44 +2616,10 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
     () => new Map(gradeCompletion.map((item) => [item.courseAssignmentId, item])),
     [gradeCompletion],
   )
-  const tutorParallelIds = new Set(user?.tutorParallelIds ?? [])
-  const tutoredAssignments = consultationMode
-    ? assignments.filter((assignment) => tutorParallelIds.has(assignment.parallelId))
-    : []
-  const ownAssignments = consultationMode
-    ? teacherDefaults.assignments
-    : assignments
-  const tutoredParallelName = tutoredAssignments[0]
-    ? `${tutoredAssignments[0].parallel?.level?.name ?? ''} ${tutoredAssignments[0].parallel?.name ?? tutoredAssignments[0].parallelName ?? ''}`.trim()
-    : ''
-  // La consulta abre en Mis materias. Un enlace a una asignatura exclusiva de tutoría conserva su contexto.
-  const tutorLink = !!requestedAssignmentId &&
-    tutoredAssignments.some(assignment => assignment.id === requestedAssignmentId) &&
-    !ownAssignments.some(assignment => assignment.id === requestedAssignmentId)
-  const openTutorScope = tutoredAssignments.length > 0 &&
-    (consultationScope === 'tutor' || ownAssignments.length === 0 || (consultationScope === null && tutorLink))
-  const visibleAssignments = openTutorScope ? tutoredAssignments : ownAssignments
-  const defaultVisibleAssignment = visibleAssignments.find(assignment => assignment.id === defaultAssignmentId)?.id
-    ?? visibleAssignments[0]?.id ?? ''
-  const hasVisibleAssignment = visibleAssignments.some(assignment => assignment.id === selectedAssignmentId)
   const subjectsRequiringReview = gradeCompletion.filter(item =>
-    item.status !== 'complete' && visibleAssignments.some(assignment => assignment.id === item.courseAssignmentId),
+    item.status !== 'complete' && assignments.some(assignment => assignment.id === item.courseAssignmentId),
   )
 
-  React.useEffect(() => {
-    if (consultationMode && !isStudentOrGuardian && !hasVisibleAssignment && defaultVisibleAssignment) {
-      setSelectedAssignmentId(defaultVisibleAssignment)
-    }
-  }, [consultationMode, defaultVisibleAssignment, hasVisibleAssignment, isStudentOrGuardian])
-
-  function changeConsultationScope(scope: 'own' | 'tutor') {
-    setConsultationScope(scope)
-    setSelectedActivityId('')
-    const available = scope === 'own' ? ownAssignments : tutoredAssignments
-    if (!available.some(assignment => assignment.id === selectedAssignmentId)) {
-      setSelectedAssignmentId(available[0]?.id ?? '')
-    }
-  }
   const reinforcementEnabled = !!selectedActivity && (
     gradingConfig?.activityGradeReinforcement?.eligibleActivityTypeIds?.includes(selectedActivity.activityTypeId) ?? false
   )
@@ -2764,8 +2733,9 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
   const guardedRemembered = (kind: 'assignment' | 'period', setter: (v: string) => void, current: string) => async (value: string) => {
     if (value === current || !(await confirmDiscard())) return
     setter(value)
-    if (value && value !== ALL_PERIODS) localStorage.setItem(`auleka.teacher.last-${kind}`, value)
-    else localStorage.removeItem(`auleka.teacher.last-${kind}`)
+    const storageKey = kind === 'assignment' ? assignmentStorageKey : 'auleka.teacher.last-period'
+    if (value && value !== ALL_PERIODS) localStorage.setItem(storageKey, value)
+    else localStorage.removeItem(storageKey)
   }
 
   const scoreOf = (g: StudentGrade) =>
@@ -2820,7 +2790,7 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
     return parallel ? `${subject} — ${parallel}` : subject
   }
   const compactGradePage = !isStudentOrGuardian && activeTab !== 'manual'
-  const activeAssignment = visibleAssignments.find(assignment => assignment.id === selectedAssignmentId)
+  const activeAssignment = assignments.find(assignment => assignment.id === selectedAssignmentId)
   const periodLabel = selectedPeriodId === ALL_PERIODS
     ? 'Todos los trimestres'
     : periods.find(period => period.id === selectedPeriodId)?.name
@@ -2899,30 +2869,6 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
         </div>
       )}
 
-      {!isStudentOrGuardian && consultationMode && tutoredAssignments.length > 0 && (
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Tipo de consulta">
-          <Button
-            type="button"
-            size="sm"
-            variant={!openTutorScope ? 'default' : 'outline'}
-            aria-pressed={!openTutorScope}
-            disabled={ownAssignments.length === 0}
-            onClick={() => changeConsultationScope('own')}
-          >
-            Mis materias
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={openTutorScope ? 'default' : 'outline'}
-            aria-pressed={openTutorScope}
-            onClick={() => changeConsultationScope('tutor')}
-          >
-            Mi tutoría{tutoredParallelName ? ` · ${tutoredParallelName}` : ''}
-          </Button>
-        </div>
-      )}
-
       {showCompactFilters && (
         <button
           type="button"
@@ -2949,14 +2895,14 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
         {!isStudentOrGuardian && (
           <div className="w-full sm:w-64">
             <label htmlFor={`${gradeFiltersId}-subject`} className="mb-1 block text-sm font-medium">
-              {consultationMode && !tutoredAssignments.length ? 'Mis materias' : 'Materia'}
+              Materia
             </label>
             <Select value={selectedAssignmentId} onValueChange={guardedRemembered('assignment', setSelectedAssignmentId, selectedAssignmentId)}>
               <SelectTrigger id={`${gradeFiltersId}-subject`}>
                 <SelectValue placeholder="Seleccionar materia" />
               </SelectTrigger>
               <SelectContent>
-                {visibleAssignments.map(renderAssignmentOption)}
+                {assignments.map(renderAssignmentOption)}
               </SelectContent>
             </Select>
           </div>
