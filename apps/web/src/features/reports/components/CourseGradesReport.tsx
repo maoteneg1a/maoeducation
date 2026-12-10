@@ -183,6 +183,10 @@ export function CourseGradesReport({ startBySubject = false }: { startBySubject?
         )}
       </div>
 
+      {sheet?.hasUnweightedTotals && (
+        <p className="text-xs text-muted-foreground">Los aportes quedan en blanco en las filas donde todavía no se aplica la ponderación.</p>
+      )}
+
       {failed.length > 0 ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-destructive">No se pudo cargar el reporte completo. {getErrorMessage(failed[0].error)}</span>

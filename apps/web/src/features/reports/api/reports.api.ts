@@ -29,6 +29,7 @@ export interface GradesReportData {
 
 /** Resumen canónico calculado en el backend (única fuente de verdad). */
 export interface GradeSummary {
+  weightedContributions?: { formative: number | null; summative: number | null }
   formativeReinforcement?: { mode: 'activity_set' | 'period_formative'; initial: number; result: number; adjusted: number; weight: number; cap: number }
   insumoAvgs: Array<{ id: string; name: string; avg: number | null }>
   insumosBase: number | null

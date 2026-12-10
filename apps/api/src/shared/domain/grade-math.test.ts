@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computePeriodSummary, effectiveActivityScore, normalizeScore, validPeriodWeights } from './grade-math'
+import { computePeriodSummary, effectiveActivityScore, normalizeScore, periodTotal, periodWeightedContributions, validPeriodWeights } from './grade-math'
 
 describe('grade math institutional scale', () => {
   it('keeps a score over 5 on the configured /5 scale', () => {
@@ -116,5 +116,28 @@ describe('mejora individual sin descenso de la actividad', () => {
   })
   it('conserva el comportamiento sumativo separado', () => {
     expect(effectiveActivityScore({ score: 6, baseScore: 5, reinforcementScore: 7, reinforcementMode: 'agreement_with_reinforcement' })).toBe(6)
+  })
+})
+
+describe('aportes ponderados del período', () => {
+  const summary = { insumosBase: 8.5, summativeAvg: 9.02, hasSummative: true }
+
+  it('desglosa el total aplicado a cada componente del 70/30', () => {
+    const { formative, summative } = periodWeightedContributions(summary, 30)
+    expect(formative).toBeCloseTo(5.95)
+    expect(summative).toBeCloseTo(2.706)
+    expect((formative ?? 0) + (summative ?? 0)).toBe(periodTotal(8.5, 9.02, 30, true))
+  })
+
+  it('deja en blanco los aportes cuando el total aún no está ponderado', () => {
+    for (const partial of [{ ...summary, summativeAvg: null }, { ...summary, insumosBase: null }, { ...summary, hasSummative: false }]) {
+      expect(periodWeightedContributions(partial, 30)).toEqual({ formative: null, summative: null })
+    }
+  })
+
+  it('respeta asignaturas con un único componente de peso completo y notas cero', () => {
+    expect(periodWeightedContributions({ ...summary, insumosBase: 0 }, 0)).toEqual({ formative: 0, summative: null })
+    expect(periodWeightedContributions({ ...summary, summativeAvg: 0 }, 100)).toEqual({ formative: null, summative: 0 })
+    expect(periodWeightedContributions({ ...summary, summativeAvg: 0 }, 30).summative).toBe(0)
   })
 })
