@@ -610,6 +610,9 @@ export class PrismaActivityRepository {
       const activity = activityById.get(g.activityId)
       if (!activity) throw new NotFoundError('Actividad no encontrada')
       const max = Number(activity.maxScore)
+      if (g.score === undefined && g.reinforcementScore === undefined) {
+        throw new ValidationError('Ingresa la nota original o la nota de mejora')
+      }
       if (g.status !== undefined && !GRADE_STATUSES.has(g.status)) {
         throw new ValidationError(`Estado de entrega inválido: ${g.status}`)
       }
@@ -664,26 +667,31 @@ export class PrismaActivityRepository {
           if (!agreementOpen && !eligibleTypeIds.has(activity.activityTypeId)) {
             throw new ConflictError('El tipo de esta actividad no permite registrar nota de refuerzo')
           }
-          if (g.reinforcementScore < 0 || g.reinforcementScore > Number(activity.maxScore)) {
+          if (!Number.isFinite(g.reinforcementScore) || g.reinforcementScore < 0 || g.reinforcementScore > Number(activity.maxScore)) {
             throw new ConflictError('La nota de refuerzo está fuera del rango permitido')
           }
         }
 
         const existing = existingByKey.get(`${g.activityId}:${g.studentId}`)
-        const status = g.status ?? 'entregado'
+        const improvementOnly = g.score === undefined
+        const original = improvementOnly ? (existing?.baseScore ?? existing?.score) : g.score
+        if (improvementOnly && (original == null || existing?.isExcused)) {
+          throw new ConflictError('Registra primero la nota original de la actividad para ingresar una mejora')
+        }
+        const status = improvementOnly ? existing!.status : g.status ?? 'entregado'
         const rules = agreementOf(activity)
         const summative = isSummative(activity)
         // Regla de negocio del estado de entrega:
         //  - no_realizado → cuenta como 0 si no se ingresó otra nota
         //  - excusado     → se ignora en el promedio (score null + isExcused)
-        let score = g.score == null ? null : Number(g.score)
+        let score = original == null ? null : Number(original)
         let isExcused = false
         if (status === 'no_realizado') {
           // Art. 18: la evaluación (sumativa) no rendida sin justificación se registra con la nota configurada.
           const unjustified = rules && (rules.lateAssessment.applyTo === 'all' || summative)
             ? rules.lateAssessment.unjustifiedScore * (Number(activity.maxScore) / 10)
             : 0
-          score = g.score ?? unjustified
+          score = score ?? unjustified
         } else if (status === 'excusado') {
           score = null
           isExcused = true
@@ -768,7 +776,23 @@ export class PrismaActivityRepository {
     return prisma.$transaction(async (tx) => {
       await assertReinforcementGradesOpen(tx, institutionId, dto.grades.map((grade) => ({ studentId: grade.studentId, courseAssignmentId: activityById.get(grade.activityId)!.courseAssignmentId, academicPeriodId: activityById.get(grade.activityId)!.academicPeriodId, recordedAt: existingByKey.get(`${grade.activityId}:${grade.studentId}`)?.gradedAt ?? existingByKey.get(`${grade.activityId}:${grade.studentId}`)?.createdAt ?? new Date(8640000000000000) })))
       const result = []
-      for (const operation of operations) result.push(await tx.grade.upsert(operation))
+      for (const [index, operation] of operations.entries()) {
+        const requested = dto.grades[index]
+        if (requested.score !== undefined) {
+          result.push(await tx.grade.upsert(operation))
+          continue
+        }
+
+        const previous = existingByKey.get(`${requested.activityId}:${requested.studentId}`)!
+        const updated = await tx.grade.updateMany({
+          where: { id: previous.id, institutionId, updatedAt: previous.updatedAt },
+          data: operation.update,
+        })
+        if (updated.count !== 1) {
+          throw new ConflictError('La nota de la actividad cambió. Vuelve a abrir la mejora y reintenta')
+        }
+        result.push(await tx.grade.findUniqueOrThrow({ where: { id: previous.id } }))
+      }
       return result
     }, { timeout: 60000 })
   }
