@@ -54,6 +54,44 @@ export interface AttendanceReportData {
   }>
 }
 
+export interface AttendanceConsolidatedPeriod {
+  id: string
+  name: string
+  startDate: string
+  endDate: string
+  isActive: boolean
+  isClosed: boolean
+}
+
+export interface AttendanceConsolidatedYear {
+  id: string
+  name: string
+  isActive: boolean
+  academicPeriods: AttendanceConsolidatedPeriod[]
+  grades: Array<{ id: string; name: string }>
+}
+
+export interface AttendanceConsolidatedTotals {
+  attended: number
+  excused: number
+  absent: number
+}
+
+export interface AttendanceConsolidatedData {
+  institutionName: string
+  period: AttendanceConsolidatedPeriod & { academicYear: { id: string; name: string } }
+  grades: Array<{
+    id: string
+    name: string
+    totals: AttendanceConsolidatedTotals
+    parallels: Array<{
+      id: string
+      name: string
+      students: Array<AttendanceConsolidatedTotals & { id: string; name: string }>
+    }>
+  }>
+}
+
 export interface EnrollmentReportData {
   year: { id: string; name: string }
   totalEnrollments: number
@@ -210,6 +248,21 @@ export async function downloadAcademicConsolidatedPdf(parallelId: string, period
   anchor.download = 'consolidado-calificaciones.pdf'
   anchor.click()
   URL.revokeObjectURL(url)
+}
+
+export function getAttendanceConsolidatedOptions() {
+  return apiGet<AttendanceConsolidatedYear[]>('reports/attendance/consolidated/options')
+}
+
+export function getAttendanceConsolidated(params: { periodId: string; levelId?: string }) {
+  return apiGet<AttendanceConsolidatedData>('reports/attendance/consolidated', params)
+}
+
+export function getAttendanceConsolidatedPdf(params: { periodId: string; levelId?: string }) {
+  return apiClient.get('reports/attendance/consolidated/pdf', {
+    searchParams: { periodId: params.periodId, ...(params.levelId && { levelId: params.levelId }) },
+    timeout: 120_000,
+  }).blob()
 }
 
 export function getAttendanceReport(params: { courseAssignmentId?: string; parallelId?: string; startDate: string; endDate: string }) {
