@@ -1,6 +1,6 @@
-import { evaluationLabel, gradeSummaryColumns } from './grade-columns'
+import type { CourseGradeSheet } from './course-grade-sheet'
 import * as XLSX from 'xlsx'
-import type { AttendanceConsolidatedData, AttendanceConsolidatedTotals, AttendanceReportData, EnrollmentReportData, GradesReportData } from '../api/reports.api'
+import type { AttendanceConsolidatedData, AttendanceConsolidatedTotals, AttendanceReportData, EnrollmentReportData } from '../api/reports.api'
 import type { BoardData } from '@/features/course-boards/api/course-boards.api'
 
 function safeName(s: string) {
@@ -17,23 +17,19 @@ function download(sheets: Array<{ name: string; rows: Array<Array<string | numbe
   XLSX.writeFile(wb, `${safeName(fileName)}.xlsx`)
 }
 
-/** Libro de calificaciones: una columna por actividad + promedio del período. */
-export function exportGradesReport(data: GradesReportData) {
-  const acts = data.insumos.flatMap((i) => i.activities.map((a) => ({ ...a, insumo: i.name })))
-  const columns = gradeSummaryColumns(data.assignment)
-  const header = ['#', 'Estudiante', 'Cédula', ...acts.map((a) => `${a.insumo} · ${a.name} · ${evaluationLabel(a.activityType.code)} (/${Number(a.maxScore)})`), ...columns.map((c) => c.label)]
-  const rows = data.students.map((s, i) => [
-    i + 1,
-    `${s.student.profile.lastName} ${s.student.profile.firstName}`,
-    s.student.profile.dni ?? '',
-    ...acts.map((a) => (s.grades[a.id] != null ? Number(Number(s.grades[a.id]).toFixed(2)) : null)),
-    ...columns.map((column) => s.summary[column.key] == null ? null : Number(Number(s.summary[column.key]).toFixed(2))),
-  ])
-  const a = data.assignment
-  download(
-    [{ name: 'Calificaciones', rows: [header, ...rows] }],
-    `Notas_${a.subject.name}_${a.parallel.level.name}_${a.parallel.name}_${a.academicYear.name}`,
-  )
+export function exportCourseGradeSheet(sheet: CourseGradeSheet, title: string, institution: string | undefined, context: string[]) {
+  const columns = sheet.groups.flatMap(group => group.columns.map(column =>
+    group.columns.length === 1 ? group.name : `${group.name} · ${column.label}`,
+  ))
+  download([{
+    name: 'Calificaciones',
+    widths: [40, 16, ...columns.map(() => 24)],
+    rows: [
+      [institution ?? '', ...context],
+      ['Estudiante', 'Cédula', ...columns],
+      ...sheet.rows.map(row => [row.name, row.dni ?? '', ...row.values]),
+    ],
+  }], `${title}_${context.join('_')}`)
 }
 
 /** Consolidado por curso: una fila por estudiante y una columna por materia. */

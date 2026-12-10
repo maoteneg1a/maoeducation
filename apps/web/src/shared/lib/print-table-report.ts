@@ -61,6 +61,7 @@ export function printTableReport({ table, title, institution, context }: TableRe
     tr { break-inside: avoid; }
     th, td { border: .25mm solid #a8b6c5; padding: 1.2mm; overflow-wrap: anywhere; }
     thead th { background: #e7eef6; }
+    tbody th, tbody td { padding-block: .65mm; }
     td, thead th { text-align: center; }
     th:first-child { text-align: left; }
     .group { display: block; color: #475569; font-size: .9em; font-weight: normal; }

@@ -1,9 +1,5 @@
 import type { GradeSummary, GradesReportData } from '../api/reports.api'
 
-export function evaluationLabel(code: string): string {
-  return code === 'exam' ? 'Sumativa · Examen' : code === 'project' ? 'Sumativa · Proyecto' : 'Formativa'
-}
-
 /** Mismos componentes y porcentajes de la asignatura en pantalla y Excel. */
 export function gradeSummaryColumns(assignment: GradesReportData['assignment']): Array<{ key: keyof Pick<GradeSummary, 'insumosBase' | 'examenAvg' | 'proyectoAvg' | 'summativeAvg' | 'total'>; label: string }> {
   const sum = assignment.examWeight
