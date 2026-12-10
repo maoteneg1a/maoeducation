@@ -75,6 +75,7 @@ export interface AttendanceConsolidatedTotals {
   attended: number
   excused: number
   absent: number
+  late: number
 }
 
 export interface AttendanceConsolidatedData {

@@ -4,16 +4,18 @@ import { ForbiddenError, NotFoundError } from '../../../../shared/domain/errors/
 import { getTeacherParallelIds, isPrivilegedStaff } from '../../../../shared/infrastructure/services/teacher-scope.service'
 
 type Caller = { institutionId: string; sub: string; roles: string[] }
-type AttendanceTotals = { attended: number; excused: number; absent: number }
+type AttendanceTotals = { attended: number; excused: number; absent: number; late: number }
+type AttendanceDay = { status: string; late: boolean }
 type Student = AttendanceTotals & { id: string; name: string }
 
-const zero = (): AttendanceTotals => ({ attended: 0, excused: 0, absent: 0 })
+const zero = (): AttendanceTotals => ({ attended: 0, excused: 0, absent: 0, late: 0 })
 const priority = new Map([['present', 0], ['excused', 1], ['late', 2], ['absent', 3]])
 
 function addTotals(total: AttendanceTotals, source: AttendanceTotals) {
   total.attended += source.attended
   total.excused += source.excused
   total.absent += source.absent
+  total.late += source.late
 }
 
 async function parallelScope(caller: Caller): Promise<Prisma.ParallelWhereInput> {
@@ -99,7 +101,7 @@ export async function getAttendanceConsolidated(caller: Caller, periodId: string
     }),
   ])
 
-  const roster = new Map(parallels.map(p => [p.id, new Map<string, Map<number, string>>()]))
+  const roster = new Map(parallels.map(p => [p.id, new Map<string, Map<number, AttendanceDay>>()]))
   for (const student of enrollments) {
     if (student.status === 'active') roster.get(student.parallelId)?.set(student.studentId, new Map())
   }
@@ -108,11 +110,14 @@ export async function getAttendanceConsolidated(caller: Caller, periodId: string
     const students = roster.get(parallelId)!
     const rank = priority.get(record.status)
     if (rank === undefined) return
-    const days = students.get(record.studentId) ?? new Map<number, string>()
+    const days = students.get(record.studentId) ?? new Map<number, AttendanceDay>()
     students.set(record.studentId, days)
     const date = record.date.getTime()
     const previous = days.get(date)
-    if (previous === undefined || rank > priority.get(previous)!) days.set(date, record.status)
+    days.set(date, {
+      status: previous && priority.get(previous.status)! >= rank ? previous.status : record.status,
+      late: record.status === 'late' || previous?.late === true,
+    })
   }
 
   for (const record of daily) {
@@ -148,7 +153,8 @@ export async function getAttendanceConsolidated(caller: Caller, periodId: string
       const name = names.get(studentId)
       if (!name) continue
       const student = { id: studentId, name, ...zero() }
-      for (const status of days.values()) {
+      for (const { status, late } of days.values()) {
+        if (late) student.late++
         if (status === 'absent') student.absent++
         else if (status === 'excused') student.excused++
         else student.attended++

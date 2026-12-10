@@ -106,10 +106,10 @@ export function exportEnrollmentReport(data: EnrollmentReportData) {
   )
 }
 
-export const ATTENDANCE_CONSOLIDATED_COLUMNS = ['Nombre', 'Asistidos', 'Justificados', 'Injustificados']
+export const ATTENDANCE_CONSOLIDATED_COLUMNS = ['Nombre', 'Asistidos', 'Justificados', 'Injustificados', 'Atrasos']
 
 export function attendanceConsolidatedCounts(totals: AttendanceConsolidatedTotals) {
-  return [totals.attended, totals.excused, totals.absent]
+  return [totals.attended, totals.excused, totals.absent, totals.late]
 }
 
 export function exportAttendanceConsolidated(data: AttendanceConsolidatedData) {
@@ -121,7 +121,7 @@ export function exportAttendanceConsolidated(data: AttendanceConsolidatedData) {
   ]
   const sheets = grades.map((grade, index) => ({
     name: `${index + 1} ${safeName(grade.name).replace(/[\[\]]/g, '-')}`,
-    widths: [43, 15, 16, 17],
+    widths: [43, 15, 16, 17, 13],
     rows: [
       ...metadata,
       [grade.name],

@@ -25,7 +25,7 @@ const dateFormatter = new Intl.DateTimeFormat('es-EC', { dateStyle: 'medium', ti
 
 function CountCells({ totals }: { totals: AttendanceConsolidatedTotals }) {
   return attendanceConsolidatedCounts(totals).map((count, index) => (
-    <td key={ATTENDANCE_CONSOLIDATED_COLUMNS[index + 1]} className="px-3 py-2 text-right tabular-nums">{count}</td>
+    <td key={ATTENDANCE_CONSOLIDATED_COLUMNS[index + 1]} className="border-l border-border/60 px-3 py-2 text-right tabular-nums sm:px-4">{count}</td>
   ))
 }
 
@@ -135,30 +135,30 @@ export function AttendanceConsolidated() {
         <div className="space-y-4">
           <p className="text-sm text-muted-foreground">
             {dateFormatter.format(new Date(data.period.startDate))} al {dateFormatter.format(new Date(data.period.endDate))}
-            {' · '}Se cuentan los días con registro. Los atrasos cuentan como asistidos.
+            {' · '}Solo se cuentan días con registro. Asistidos incluye los días registrados con atraso.
           </p>
           {data.grades.map(grade => (
-            <section key={grade.id} className="space-y-2">
-              <h3 className="text-base font-semibold">{grade.name}</h3>
-              <div className="overflow-x-auto rounded-lg border">
+            <section key={grade.id} className="overflow-hidden rounded-xl border bg-card shadow-sm">
+              <h3 className="border-b bg-muted/40 px-4 py-3 text-base font-semibold">{grade.name}</h3>
+              <div className="overflow-x-auto">
                 <table aria-label={`Consolidado de asistencia de ${grade.name}`} className="w-full border-collapse text-sm">
-                  <thead className="bg-muted">
+                  <thead className="bg-primary text-primary-foreground">
                     <tr>
                       {ATTENDANCE_CONSOLIDATED_COLUMNS.map((label, index) => (
-                        <th key={label} scope="col" className={`px-3 py-2.5 ${index === 0 ? 'w-full text-left' : 'text-right'}`}>{label}</th>
+                        <th key={label} scope="col" className={`whitespace-nowrap px-3 py-2.5 font-semibold sm:px-4 ${index === 0 ? 'w-full text-left' : 'border-l border-primary-foreground/20 text-right'}`}>{label}</th>
                       ))}
                     </tr>
                   </thead>
                   {grade.parallels.map(parallel => (
                     <tbody key={parallel.id}>
-                      <tr className="border-t bg-muted/40">
-                        <th scope="rowgroup" colSpan={ATTENDANCE_CONSOLIDATED_COLUMNS.length} className="px-3 py-2 text-left font-medium">
+                      <tr className="border-t bg-muted">
+                        <th scope="rowgroup" colSpan={ATTENDANCE_CONSOLIDATED_COLUMNS.length} className="px-4 py-2 text-left font-semibold">
                           Paralelo {parallel.name}
                         </th>
                       </tr>
                       {parallel.students.map(student => (
-                        <tr key={student.id} className="border-t">
-                          <th scope="row" className="min-w-40 px-3 py-2 text-left font-normal">{student.name}</th>
+                        <tr key={student.id} className="border-t even:bg-muted/25 hover:bg-muted/50">
+                          <th scope="row" className="min-w-44 px-4 py-2 text-left font-medium">{student.name}</th>
                           <CountCells totals={student} />
                         </tr>
                       ))}
@@ -167,9 +167,9 @@ export function AttendanceConsolidated() {
                       )}
                     </tbody>
                   ))}
-                  <tfoot className="border-t bg-muted font-semibold">
+                  <tfoot className="border-t-2 border-primary/30 bg-primary/5 font-semibold">
                     <tr>
-                      <th scope="row" className="px-3 py-2 text-left">Total del grado</th>
+                      <th scope="row" className="px-4 py-2.5 text-left">Total del grado</th>
                       <CountCells totals={grade.totals} />
                     </tr>
                   </tfoot>
