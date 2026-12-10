@@ -2234,21 +2234,20 @@ function SpreadsheetGradebook({
         key={column.id}
         scope="col"
         className={cn(
-          'min-w-24 max-w-[7.5rem] border px-1 py-0.5 text-left transition-colors sm:min-w-32 sm:max-w-40 sm:px-2',
+          'min-w-24 max-w-[7.5rem] border px-1 py-0.5 text-left align-top transition-colors sm:min-w-32 sm:max-w-40 sm:px-2',
           column.isGroupStart && 'border-l-2',
           column.isGroupStart && groupDivider,
           highlightVisible && highlightActivityId === column.id && 'bg-primary/15 ring-2 ring-inset ring-primary',
         )}
       >
         {formative ? <GradebookDragTarget id={`activity:${column.id}`} label={column.name}>{title}</GradebookDragTarget> : title}
-        <div className="flex items-center justify-between gap-1 px-0.5 text-[10px] font-normal leading-tight text-muted-foreground">
-          <span className="shrink-0">/{column.maxScore}</span>
-          {column.isGroupStart && (formative || project) && (
+        {column.isGroupStart && (formative || project) && (
+          <div className="flex justify-center">
             <GradebookAddColumn groupName={column.groupName} onClick={() => openCreateColumn(
               project ? '__project__' : column.insumoId === 'no-insumo' ? '' : column.insumoId,
             )} />
-          )}
-        </div>
+          </div>
+        )}
       </th>
     )
   }
