@@ -58,7 +58,7 @@ export interface BulkGradeDto {
   grades: Array<{
     studentId: string
     activityId: string
-    score: number | null
+    score?: number | null
     status?: string
     notes?: string
     reinforcementScore?: number | null

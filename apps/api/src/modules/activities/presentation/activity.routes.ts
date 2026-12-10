@@ -427,7 +427,7 @@ export default async function activityRoutes(app: FastifyInstance) {
           activityId: { in: [...new Set(req.body.grades.map((g) => g.activityId))] },
           studentId: { in: [...new Set(req.body.grades.map((g) => g.studentId))] },
         },
-        select: { activityId: true, studentId: true, score: true, status: true },
+        select: { activityId: true, studentId: true, score: true, status: true, reinforcementScore: true },
       })
       const grades = await repo.bulkUpsert(req.user.institutionId, req.body, req.user.sub)
       // Auditoría: solo las notas que realmente cambiaron (valor anterior → nuevo).
@@ -437,9 +437,15 @@ export default async function activityRoutes(app: FastifyInstance) {
           const old = before.get(`${g.activityId}:${g.studentId}`)
           const from = old?.score == null ? null : Number(old.score)
           const to = g.score == null ? null : Number(g.score)
-          return from === to && old?.status === g.status
+          const previousImprovement = old?.reinforcementScore == null ? null : Number(old.reinforcementScore)
+          const currentImprovement = g.reinforcementScore == null ? null : Number(g.reinforcementScore)
+          const improvementChanged = previousImprovement !== currentImprovement
+          return from === to && old?.status === g.status && !improvementChanged
             ? null
-            : { activityId: g.activityId, studentId: g.studentId, from, to, status: g.status }
+            : {
+                activityId: g.activityId, studentId: g.studentId, from, to, status: g.status,
+                ...(improvementChanged && { improvementFrom: previousImprovement, improvementTo: currentImprovement }),
+              }
         })
         .filter((c): c is NonNullable<typeof c> => c !== null)
       if (changes.length > 0) {

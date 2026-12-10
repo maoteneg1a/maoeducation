@@ -1506,16 +1506,116 @@ function GradebookDragTarget({ id, label, children }: { id: string; label: strin
   </div>
 }
 
+type GradebookActivity = GradesReportData['insumos'][number]['activities'][number]
+
+function ActivityImprovementDialog({ activity, onClose }: { activity: GradebookActivity; onClose: () => void }) {
+  const [drafts, setDrafts] = React.useState<Record<string, string>>({})
+  const grades = useGradesByActivity(activity.id)
+  const save = useBulkSaveGrades()
+  const maxScore = Number(activity.maxScore)
+  const canImprove = (grade: StudentGrade) => grade.score != null && !grade.closedPlanId && grade.status !== 'excusado'
+  const changes = (grades.data ?? []).flatMap((grade): GradeInput[] => {
+    const raw = drafts[grade.studentId]
+    if (raw === undefined || !canImprove(grade)) return []
+    const improvement = raw.trim() === '' ? null : Number(raw.replace(',', '.'))
+    return improvement === grade.reinforcementScore ? [] : [
+      { studentId: grade.studentId, activityId: activity.id, reinforcementScore: improvement },
+    ]
+  })
+  const invalid = changes.some(({ reinforcementScore }) =>
+    reinforcementScore != null && (!Number.isFinite(reinforcementScore) || reinforcementScore < 0 || reinforcementScore > maxScore),
+  )
+
+  async function discardChanges(action: () => void) {
+    if (save.isPending) return
+    if (changes.length === 0 || await confirmDialog({
+      title: '¿Descartar los cambios?',
+      description: 'Las notas de mejora que todavía no guardaste se perderán.',
+      confirmText: 'Descartar',
+      destructive: true,
+    })) action()
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) void discardChanges(onClose) }}>
+      <DialogContent className="max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden rounded-lg p-4 sm:max-w-2xl sm:p-6">
+        <DialogHeader className="pr-8">
+          <DialogTitle>Mejora individual</DialogTitle>
+          <DialogDescription>{activity.name} · {activity.activityType.name}. Registra la segunda nota de la actividad.</DialogDescription>
+        </DialogHeader>
+        <div className="min-h-0 max-h-[52dvh] overflow-auto rounded-md border">
+          {grades.isLoading ? <PageLoader /> : grades.isError ? (
+            <p role="alert" className="p-3 text-sm text-destructive">{getErrorMessage(grades.error)}</p>
+          ) : !grades.data?.length ? (
+            <p className="p-3 text-sm text-muted-foreground">Sin estudiantes en esta actividad.</p>
+          ) : (
+            <table className="w-full text-xs sm:text-sm">
+              <thead className="sticky top-0 z-10 bg-muted">
+                <tr className="text-left">
+                  <th scope="col" className="p-2">Estudiante</th>
+                  <th scope="col" className="p-2 text-center">Original</th>
+                  <th scope="col" className="p-2 text-center">Mejora /{maxScore}</th>
+                  <th scope="col" className="p-2 text-center">Actual</th>
+                </tr>
+              </thead>
+              <tbody>
+                {grades.data.map(grade => (
+                  <tr key={grade.studentId} className="border-t">
+                    <th scope="row" className="p-2 text-left font-medium [overflow-wrap:anywhere]">
+                      {grade.studentName}
+                      {grade.closedPlanId && <span className="block text-xs font-normal text-muted-foreground">Refuerzo finalizado</span>}
+                    </th>
+                    <td className="p-2 text-center tabular-nums">{grade.score ?? '—'}</td>
+                    <td className="p-1">
+                      <Input
+                        aria-label={`Mejora de ${grade.studentName}`}
+                        type="number"
+                        min={0}
+                        max={maxScore}
+                        step="0.01"
+                        inputMode="decimal"
+                        className="mx-auto h-8 w-16 px-1 text-center text-sm"
+                        title={!canImprove(grade) && grade.score == null ? 'Registra primero la nota original' : undefined}
+                        disabled={!canImprove(grade) || save.isPending}
+                        value={drafts[grade.studentId] ?? grade.reinforcementScore ?? ''}
+                        onChange={event => setDrafts(value => ({ ...value, [grade.studentId]: event.target.value }))}
+                      />
+                    </td>
+                    <td className="p-2 text-center tabular-nums">{grade.effectiveScore ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+        <div className="space-y-2">
+          {invalid && <p role="alert" className="text-xs text-destructive">La mejora debe estar entre 0 y {maxScore}.</p>}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" disabled={save.isPending} onClick={() => { void discardChanges(onClose) }}>Cerrar</Button>
+            <Button type="button" loading={save.isPending} disabled={!changes.length || invalid} onClick={() => save.mutate(changes, { onSuccess: onClose })}>
+              Guardar mejoras
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function SpreadsheetGradebook({
   courseAssignmentId,
   periodId,
   scale,
   highlightActivityId,
+  eligibleImprovementTypes,
+  agreementActive,
 }: {
   courseAssignmentId: string
   periodId: string
   scale: number
   highlightActivityId?: string
+  eligibleImprovementTypes?: string[]
+  agreementActive: boolean
 }) {
   const groupStyles = [
     'bg-sky-50 text-sky-800 dark:bg-sky-950/40 dark:text-sky-200',
@@ -1531,12 +1631,14 @@ function SpreadsheetGradebook({
   const [saveStatus, setSaveStatus] = React.useState<'saved' | 'pending' | 'saving' | 'error'>('saved')
   const draftsRef = React.useRef<Record<string, string>>({})
   const modifiedRef = React.useRef<Set<string>>(new Set())
-  const savingRef = React.useRef(false)
+  const savingRef = React.useRef<Promise<void> | null>(null)
   const autosaveTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
   const [highlightVisible, setHighlightVisible] = React.useState(false)
   const [createOpen, setCreateOpen] = React.useState(false)
   const [createGroupOpen, setCreateGroupOpen] = React.useState(false)
   const [columnName, setColumnName] = React.useState('')
+  const [columnTypeId, setColumnTypeId] = React.useState('')
+  const [improvementActivityId, setImprovementActivityId] = React.useState('')
   const [groupId, setGroupId] = React.useState('')
   const [newGroupName, setNewGroupName] = React.useState('')
   const [organizeActivityId, setOrganizeActivityId] = React.useState('')
@@ -1557,6 +1659,7 @@ function SpreadsheetGradebook({
   )
   const openCreateColumn = (targetGroupId = '') => {
     setColumnName('')
+    setColumnTypeId('')
     setGroupId(targetGroupId)
     setNewGroupName('')
     setCreateOpen(true)
@@ -1568,6 +1671,10 @@ function SpreadsheetGradebook({
     refetchOnMount: 'always',
   })
   const { data: activityTypes = [] } = useQuery({ queryKey: ['activity-types'], queryFn: activitiesApi.getTypes })
+  const formativeTypes = activityTypes.filter(type => type.isActive && !['exam', 'project'].includes(type.code))
+  const columnType = groupId === '__project__'
+    ? activityTypes.find(type => type.isActive && type.code === 'project')
+    : formativeTypes.find(type => type.id === columnTypeId) ?? formativeTypes[0]
   const { data: insumos = [] } = useQuery({
     queryKey: ['insumos', courseAssignmentId, periodId],
     queryFn: () => activitiesApi.getInsumos(courseAssignmentId, periodId),
@@ -1576,6 +1683,7 @@ function SpreadsheetGradebook({
   React.useEffect(() => {
     setDrafts({})
     setModified(new Set())
+    setImprovementActivityId('')
     draftsRef.current = {}
     modifiedRef.current = new Set()
     setSaveStatus('saved')
@@ -1600,17 +1708,14 @@ function SpreadsheetGradebook({
     mutationFn: async () => {
       const name = columnName.trim()
       if (!name) throw new Error('Escribe un nombre para la columna')
-      const selectedType = groupId === '__project__'
-        ? activityTypes.find((type) => type.code === 'project')
-        : activityTypes.find((type) => !['exam', 'project'].includes(type.code))
-      if (!selectedType) throw new Error(groupId === '__project__' ? 'No existe el tipo de proyecto' : 'No existe un tipo de actividad formativa disponible')
+      if (!columnType) throw new Error(groupId === '__project__' ? 'No existe el tipo de proyecto' : 'No existe un tipo de actividad formativa disponible')
       const targetGroupId = groupId
       const activity = await activitiesApi.createActivity({
         name,
         description: undefined,
         maxScore: scale,
         activityDate: new Date().toISOString().slice(0, 10),
-        activityTypeId: selectedType.id,
+        activityTypeId: columnType.id,
         insumoId: targetGroupId === '__project__' ? undefined : targetGroupId || undefined,
         courseAssignmentId,
         academicPeriodId: periodId,
@@ -1745,6 +1850,13 @@ function SpreadsheetGradebook({
     groupIndex,
     isGroupStart: activityIndex === 0,
   })))
+  const editedColumn = columns.find(column => column.id === organizeActivityId)
+  const improvementActivity = columns.find(column => column.id === improvementActivityId)
+  const canImproveEditedColumn = !!editedColumn && !!eligibleImprovementTypes && (
+    eligibleImprovementTypes.includes(editedColumn.activityTypeId) || (agreementActive && eligibleImprovementTypes.length === 0)
+  )
+  const hasColumnEdits = organizeActivityName.trim() !== organizeOriginalName ||
+    (!organizeIsProject && !!moveGroupId && moveGroupId !== organizeOriginalGroupId)
   const formativeWeight = 100 - data.assignment.examWeight
   const formativeColumnCount = formativeGroups.reduce((total, group) => total + group.activities.length, 0)
   const examWeight = Math.max(0, data.assignment.examWeight - projectWeight)
@@ -1871,7 +1983,8 @@ function SpreadsheetGradebook({
   const flushAutoSave = async () => {
     if (autosaveTimer.current) clearTimeout(autosaveTimer.current)
     const keys = [...modifiedRef.current]
-    if (keys.length === 0 || savingRef.current) return
+    if (savingRef.current) return savingRef.current
+    if (keys.length === 0) return
     const snapshot = { ...draftsRef.current }
     const invalidKeys = keys.filter((key) => {
       const raw = snapshot[key]
@@ -1886,25 +1999,31 @@ function SpreadsheetGradebook({
       return
     }
     setSaveStatus('saving')
-    savingRef.current = true
-    let saved = false
-    try {
-      await activitiesApi.bulkSaveGrades(payloadFor(keys, snapshot))
-      saved = true
-      const savedKeys = new Set(keys.filter((key) => draftsRef.current[key] === snapshot[key]))
-      modifiedRef.current = new Set([...modifiedRef.current].filter((key) => !savedKeys.has(key)))
-      setModified(new Set(modifiedRef.current))
-      setSaveStatus(modifiedRef.current.size > 0 ? 'pending' : 'saved')
-      qc.invalidateQueries({ queryKey: ['grades-grid', courseAssignmentId, periodId] })
-      qc.invalidateQueries({ queryKey: ['dashboard-teacher-today'] })
-    } catch (error) {
-      setSaveStatus('error')
-      toast.error(getErrorMessage(error))
-    } finally {
-      savingRef.current = false
-      if (saved && modifiedRef.current.size > 0) scheduleAutoSave()
-    }
+    const saving = (async () => {
+      let saved = false
+      try {
+        await activitiesApi.bulkSaveGrades(payloadFor(keys, snapshot))
+        saved = true
+        await qc.invalidateQueries({ queryKey: ['grades-grid', courseAssignmentId, periodId] })
+        const savedKeys = new Set(keys.filter((key) => draftsRef.current[key] === snapshot[key]))
+        draftsRef.current = Object.fromEntries(Object.entries(draftsRef.current).filter(([key]) => !savedKeys.has(key)))
+        modifiedRef.current = new Set([...modifiedRef.current].filter((key) => !savedKeys.has(key)))
+        setDrafts(draftsRef.current)
+        setModified(new Set(modifiedRef.current))
+        setSaveStatus(modifiedRef.current.size > 0 ? 'pending' : 'saved')
+        qc.invalidateQueries({ queryKey: ['dashboard-teacher-today'] })
+      } catch (error) {
+        setSaveStatus('error')
+        toast.error(getErrorMessage(error))
+      } finally {
+        savingRef.current = null
+        if (saved && modifiedRef.current.size > 0) scheduleAutoSave()
+      }
+    })()
+    savingRef.current = saving
+    return saving
   }
+
   const scheduleAutoSave = () => {
     if (autosaveTimer.current) clearTimeout(autosaveTimer.current)
     autosaveTimer.current = setTimeout(() => { void flushAutoSave() }, 1000)
@@ -1946,6 +2065,16 @@ function SpreadsheetGradebook({
   const saveAll = () => {
     if (invalid.length > 0) return toast.error(`Corrige ${invalid.length} ${invalid.length === 1 ? 'nota fuera de rango' : 'notas fuera de rango'}`)
     void flushAutoSave()
+  }
+  const openImprovement = async () => {
+    if (!editedColumn) return
+    await flushAutoSave()
+    if (modifiedRef.current.size > 0) {
+      toast.error('Guarda las notas pendientes antes de registrar una mejora')
+      return
+    }
+    setOrganizeActivityId('')
+    setImprovementActivityId(editedColumn.id)
   }
   const pasteFrom = (studentIndex: number, columnIndex: number, event: React.ClipboardEvent<HTMLInputElement>) => {
     const matrix = event.clipboardData.getData('text').trimEnd().split(/\r?\n/).map((row) => row.split('\t'))
@@ -2100,14 +2229,29 @@ function SpreadsheetGradebook({
       </div>
     </DndContext>
 
+    {improvementActivity && <ActivityImprovementDialog activity={improvementActivity} onClose={() => setImprovementActivityId('')} />}
+
     <Dialog open={createOpen} onOpenChange={setCreateOpen}>
       <DialogContent>
-        <DialogHeader><DialogTitle>Nueva columna</DialogTitle><DialogDescription>La columna se crea como una actividad formativa. Puedes dejarla sin grupo y organizarla después.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>Nueva columna</DialogTitle><DialogDescription>La columna se guarda como una actividad del período.</DialogDescription></DialogHeader>
         <div className="space-y-4 py-2">
-          <div><label htmlFor="grade-column-name" className="mb-1 block text-sm font-medium">Nombre</label><Input id="grade-column-name" autoFocus placeholder="Ej. Deber 1" maxLength={200} value={columnName} onChange={(event) => setColumnName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && columnName.trim()) createColumn.mutate() }} /></div>
-          <div><label className="mb-1 block text-sm font-medium">Grupo</label><Select value={groupId || '__none__'} onValueChange={(value) => setGroupId(value === '__none__' ? '' : value)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="__none__">Sin agrupar</SelectItem>{insumos.map((insumo) => <SelectItem key={insumo.id} value={insumo.id}>{insumo.name}</SelectItem>)}</SelectContent></Select></div>
+          <div><label htmlFor="grade-column-name" className="mb-1 block text-sm font-medium">Nombre</label><Input id="grade-column-name" autoFocus placeholder="Ej. Deber 1" maxLength={200} value={columnName} onChange={(event) => setColumnName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && columnName.trim() && columnType && !createColumn.isPending) createColumn.mutate() }} /></div>
+          {groupId === '__project__' ? (
+            <p className="text-sm font-medium">Tipo de actividad: {columnType?.name ?? 'Proyecto'}</p>
+          ) : (
+            <div>
+              <label htmlFor="grade-column-type" className="mb-1 block text-sm font-medium">Tipo de actividad</label>
+              <Select value={columnType?.id ?? ''} onValueChange={setColumnTypeId} disabled={!formativeTypes.length}>
+                <SelectTrigger id="grade-column-type"><SelectValue placeholder="Seleccionar tipo" /></SelectTrigger>
+                <SelectContent>
+                  {formativeTypes.map(type => <SelectItem key={type.id} value={type.id}>{type.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {groupId !== '__project__' && <div><label className="mb-1 block text-sm font-medium">Grupo</label><Select value={groupId || '__none__'} onValueChange={(value) => setGroupId(value === '__none__' ? '' : value)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="__none__">Sin agrupar</SelectItem>{insumos.map((insumo) => <SelectItem key={insumo.id} value={insumo.id}>{insumo.name}</SelectItem>)}</SelectContent></Select></div>}
         </div>
-        <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>Cancelar</Button><Button type="button" onClick={() => createColumn.mutate()} loading={createColumn.isPending} disabled={!columnName.trim()}>Crear columna</Button></div>
+        <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>Cancelar</Button><Button type="button" onClick={() => createColumn.mutate()} loading={createColumn.isPending} disabled={!columnName.trim() || !columnType}>Crear columna</Button></div>
       </DialogContent>
     </Dialog>
 
@@ -2129,9 +2273,21 @@ function SpreadsheetGradebook({
 
     <Dialog open={!!organizeActivityId} onOpenChange={(open) => { if (!open) { setOrganizeActivityId(''); setOrganizeActivityName(''); setMoveGroupId('') } }}>
       <DialogContent>
-        <DialogHeader><DialogTitle>Editar columna</DialogTitle><DialogDescription>Cambia el nombre{organizeIsProject ? '' : ' o muévela al insumo correcto'}. Las notas registradas se conservan.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>Editar columna</DialogTitle><DialogDescription>Tipo de actividad: {editedColumn?.activityType.name}. Cambia el nombre{organizeIsProject ? '' : ' o muévela al insumo correcto'}. Las notas registradas se conservan.</DialogDescription></DialogHeader>
         <div className="space-y-4 py-2"><div><label htmlFor="edit-activity-name" className="mb-1 block text-sm font-medium">Nombre de la columna</label><Input id="edit-activity-name" autoFocus maxLength={200} value={organizeActivityName} onChange={(event) => setOrganizeActivityName(event.target.value)} /></div>{!organizeIsProject && <div><label className="mb-1 block text-sm font-medium">Insumo</label><Select value={moveGroupId} onValueChange={setMoveGroupId}><SelectTrigger><SelectValue placeholder="Selecciona un insumo" /></SelectTrigger><SelectContent>{insumos.map((insumo) => <SelectItem key={insumo.id} value={insumo.id}>{insumo.name}</SelectItem>)}</SelectContent></Select></div>}</div>
-        <div className="flex flex-wrap items-center justify-between gap-2"><Button type="button" variant="destructive" onClick={handleDeleteColumn} loading={deleteColumn.isPending}><Trash2 className="h-4 w-4" />Eliminar actividad</Button><div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setOrganizeActivityId('')}>Cancelar</Button><Button type="button" onClick={() => saveColumn.mutate()} loading={saveColumn.isPending} disabled={!organizeActivityName.trim() || (organizeActivityName.trim() === organizeOriginalName && (organizeIsProject || !moveGroupId || moveGroupId === organizeOriginalGroupId))}>Guardar cambios</Button></div></div>
+        {canImproveEditedColumn && (
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            disabled={hasColumnEdits || saveColumn.isPending}
+            className="h-auto justify-self-start px-0 py-1"
+            onClick={() => { void openImprovement() }}
+          >
+            Mejora individual
+          </Button>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-2"><Button type="button" variant="destructive" onClick={handleDeleteColumn} loading={deleteColumn.isPending}><Trash2 className="h-4 w-4" />Eliminar actividad</Button><div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setOrganizeActivityId('')}>Cancelar</Button><Button type="button" onClick={() => saveColumn.mutate()} loading={saveColumn.isPending} disabled={!organizeActivityName.trim() || !hasColumnEdits}>Guardar cambios</Button></div></div>
       </DialogContent>
     </Dialog>
 
@@ -2646,6 +2802,8 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
             periodId={selectedPeriodId}
             scale={gradingConfig?.gradingScaleMax ?? 10}
             highlightActivityId={requestedActivityId || undefined}
+            eligibleImprovementTypes={gradingConfig ? gradingConfig.activityGradeReinforcement?.eligibleActivityTypeIds ?? [] : undefined}
+            agreementActive={agreementActive}
           />
         ) : (
           <EmptyState icon={GraduationCap} title="Selecciona materia y período" description="Elige la materia y el período para abrir el libro de notas" />

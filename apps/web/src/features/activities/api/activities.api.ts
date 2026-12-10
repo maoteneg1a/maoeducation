@@ -85,7 +85,7 @@ function nullableNumber(value: number | string | null | undefined): number | nul
 export interface GradeInput {
   studentId: string
   activityId: string
-  score: number | null
+  score?: number | null
   status?: GradeStatus
   notes?: string
   reinforcementScore?: number | null

@@ -16,7 +16,7 @@ export interface GradesReportData {
     id: string
     name: string
     weight: number | null
-    activities: Array<{ id: string; name: string; sortOrder: number; maxScore: number; activityDate: string | null; activityType: { code: string; name: string }; task?: { id: string; title: string } | null }>
+    activities: Array<{ id: string; activityTypeId: string; name: string; sortOrder: number; maxScore: number; activityDate: string | null; activityType: { code: string; name: string }; task?: { id: string; title: string } | null }>
   }>
   students: Array<{
     closedPlanId?: string | null
