@@ -17,6 +17,15 @@ import { getGradesReport } from '../api/reports.api'
 import { courseGradeSheet } from '../lib/course-grade-sheet'
 
 const ALL_SUBJECTS = 'all'
+const subjectDivider = 'border-l border-l-slate-400/70 dark:border-l-slate-500'
+const columnColors = {
+  activity: { header: 'bg-muted font-medium', cell: 'group-hover:bg-muted/40' },
+  average: { header: 'bg-slate-200 font-medium dark:bg-slate-800', cell: 'bg-muted/40 group-hover:bg-muted' },
+  total: {
+    header: 'bg-sky-100 font-semibold text-sky-950 dark:bg-sky-950 dark:text-sky-100',
+    cell: 'bg-sky-50 font-semibold text-sky-950 group-hover:bg-sky-100 dark:bg-sky-950/60 dark:text-sky-100 dark:group-hover:bg-sky-950',
+  },
+}
 
 export function CourseGradesReport({ startBySubject = false }: { startBySubject?: boolean }) {
   const id = useId()
@@ -63,6 +72,13 @@ export function CourseGradesReport({ startBySubject = false }: { startBySubject?
   const title = wide ? 'Sábana completa de calificaciones' : 'Consolidado de calificaciones'
   const context = [parallels.get(parallelId ?? '') ?? '', period?.name ?? '', year?.name ?? '']
   const sheet = canShow ? courseGradeSheet(reports.flatMap(report => report.data ? [report.data] : []), wide) : null
+
+  const columns = sheet?.groups.flatMap((group, groupIndex) =>
+    group.columns.map((column, columnIndex) => ({
+      ...column,
+      startsSubject: groupIndex > 0 && columnIndex === 0,
+    })),
+  ) ?? []
 
   if (years.isPending || (year && (assignmentQuery.isPending || periods.isPending))) return <PageLoader />
   const optionError = years.error ?? (year ? assignmentQuery.error ?? periods.error : null)
@@ -150,25 +166,46 @@ export function CourseGradesReport({ startBySubject = false }: { startBySubject?
             <thead className="sticky top-0 z-20">
               <tr>
                 <th scope="col" rowSpan={wide ? 2 : 1} className="sticky left-0 z-10 w-36 min-w-36 border-b border-r bg-muted px-2 py-2 text-left sm:w-52 sm:min-w-52">Estudiante</th>
-                {sheet.groups.map(group => (
-                  <th key={group.id} scope={wide ? 'colgroup' : 'col'} colSpan={group.columns.length} className="border-b border-r bg-muted px-2 py-1.5 text-left font-semibold last:border-r-0">
+                {sheet.groups.map((group, index) => (
+                  <th
+                    key={group.id}
+                    scope={wide ? 'colgroup' : 'col'}
+                    colSpan={group.columns.length}
+                    className={cn(
+                      'border-b border-r px-2 py-1.5 text-left font-semibold last:border-r-0',
+                      wide ? 'bg-muted' : columnColors.total.header,
+                      index > 0 && subjectDivider,
+                    )}
+                  >
                     <span className="sticky left-[9.5rem] sm:left-[13.5rem]">{group.name}</span>
                   </th>
                 ))}
               </tr>
               {wide && (
-                <tr>{sheet.groups.flatMap(group => group.columns.map(column => (
-                  <th key={column.id} scope="col" className="min-w-24 border-b border-r bg-muted px-2 py-1.5 font-medium last:border-r-0">{column.label}</th>
-                )))}</tr>
+                <tr>{columns.map(column => (
+                  <th key={column.id} scope="col" className={cn(
+                    'min-w-24 border-b border-r px-2 py-1.5 last:border-r-0',
+                    columnColors[column.kind].header,
+                    column.startsSubject && subjectDivider,
+                  )}>{column.label}</th>
+                ))}</tr>
               )}
             </thead>
             <tbody>
               {sheet.rows.map(row => (
                 <tr key={row.id} className="group">
                   <th scope="row" className="sticky left-0 z-10 border-b border-r bg-background px-2 py-1.5 text-left font-medium [overflow-wrap:anywhere] group-hover:bg-muted">{row.name}</th>
-                  {row.values.map((value, index) => (
-                    <td key={index} className={cn('border-b border-r px-2 py-1.5 text-center tabular-nums group-hover:bg-muted/40 last:border-r-0', value == null && 'text-muted-foreground')}>{value?.toFixed(2) ?? '—'}</td>
-                  ))}
+                  {columns.map((column, index) => {
+                    const value = row.values[index]
+                    return (
+                      <td key={column.id} className={cn(
+                        'border-b border-r px-2 py-1.5 text-center tabular-nums last:border-r-0',
+                        columnColors[column.kind].cell,
+                        column.startsSubject && subjectDivider,
+                        value == null && 'text-muted-foreground',
+                      )}>{value?.toFixed(2) ?? '—'}</td>
+                    )
+                  })}
                 </tr>
               ))}
             </tbody>
