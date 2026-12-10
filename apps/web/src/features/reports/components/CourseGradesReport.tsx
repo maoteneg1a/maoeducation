@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { EmptyState } from '@/shared/components/feedback/empty-state'
 import { PageLoader } from '@/shared/components/feedback/loading-spinner'
 import { useAsyncAction } from '@/shared/hooks/useAsyncAction'
+import { institutionLogoSource } from '@/shared/lib/institution-logo'
 import { printTableReport } from '@/shared/lib/print-table-report'
 import { cn, getErrorMessage } from '@/shared/lib/utils'
 import { useAuthStore } from '@/store/auth.store'
@@ -44,7 +45,8 @@ export function CourseGradesReport({ startBySubject = false }: { startBySubject?
   const id = useId()
   const downloads = useAsyncAction()
   const [params] = useSearchParams()
-  const institution = useAuthStore(state => state.user?.institution?.name)
+  const institution = useAuthStore(state => state.user?.institution)
+  const logoSource = institutionLogoSource(institution?.branding?.logoUrl)
   const tutorParallels = useAuthStore(state => state.user?.tutorParallelIds)
   const years = useAcademicYears()
   const [yearChoice, setYear] = useState(params.get('yearId') ?? '')
@@ -84,7 +86,8 @@ export function CourseGradesReport({ startBySubject = false }: { startBySubject?
   const failed = reports.filter(report => report.isError)
   const canShow = reports.length > 0 && reports.every(report => report.isSuccess)
   const title = wide ? 'Sábana completa de calificaciones' : 'Consolidado de calificaciones'
-  const context = [parallels.get(parallelId ?? '') ?? '', period?.name ?? '', year?.name ?? '']
+  const context = [parallels.get(parallelId ?? '') ?? '', period?.name ?? '']
+  const academicYear = year?.name ?? ''
   const sheet = canShow ? courseGradeSheet(reports.flatMap(report => report.data ? [report.data] : []), wide) : null
 
   const columns = sheet?.groups.flatMap((group, groupIndex) =>
@@ -99,7 +102,10 @@ export function CourseGradesReport({ startBySubject = false }: { startBySubject?
   if (optionError) return <p role="alert" className="text-sm text-destructive">{getErrorMessage(optionError)}</p>
 
   function print() {
-    if (!table.current || !printTableReport({ table: table.current, title, institution, context })) {
+    if (!table.current || !printTableReport({
+      table: table.current, title, institution: institution?.name, context,
+      letterhead: { logoSource, academicYear },
+    })) {
       toast.error('Permite abrir ventanas emergentes para imprimir el reporte.')
     }
   }
@@ -162,7 +168,9 @@ export function CourseGradesReport({ startBySubject = false }: { startBySubject?
               onClick={() => downloads.run('excel', async () => {
                 try {
                   const { exportCourseGradeSheet } = await import('../lib/course-grade-excel')
-                  await exportCourseGradeSheet(sheet, title, institution, context)
+                  await exportCourseGradeSheet(sheet, {
+                    title, institution: institution?.name, logoSource, academicYear, context,
+                  })
                 } catch (error) {
                   toast.error(getErrorMessage(error))
                 }

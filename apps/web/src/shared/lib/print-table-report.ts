@@ -3,6 +3,7 @@ interface TableReportOptions {
   title: string
   institution?: string | null
   context: string[]
+  letterhead?: { logoSource?: string; academicYear: string }
 }
 
 const DATA_COLUMNS_PER_PAGE = 9
@@ -33,7 +34,7 @@ function tableHeadings(table: HTMLTableElement) {
 }
 
 /** Abre una vista de impresión aislada y repite la primera columna en las tablas anchas. */
-export function printTableReport({ table, title, institution, context }: TableReportOptions): boolean {
+export function printTableReport({ table, title, institution, context, letterhead }: TableReportOptions): boolean {
   const headings = tableHeadings(table)
   const rows = Array.from(table.tBodies).flatMap(body =>
     Array.from(body.rows, row => Array.from(row.cells, cellText)),
@@ -55,6 +56,10 @@ export function printTableReport({ table, title, institution, context }: TableRe
     h1 { margin: 2mm 0; font-size: 16pt; }
     p { margin: 0 0 2mm; }
     .context { color: #334155; }
+    .letterhead { position: relative; border-bottom: .4mm solid #94a3b8; padding: 0 20mm 2mm; text-align: center; }
+    .letterhead .institution { font-size: 12pt; font-weight: 700; }
+    .letterhead h1 { margin: 1mm 0; font-size: 14pt; }
+    .letterhead img { position: absolute; inset: 0 auto 0 1mm; margin: auto 0; width: 15mm; height: 15mm; object-fit: contain; }
     table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 4mm; font-size: 8pt; }
     col:first-child { width: 48mm; }
     thead { display: table-header-group; }
@@ -103,9 +108,22 @@ export function printTableReport({ table, title, institution, context }: TableRe
     const selected = [0, ...chunk]
     const section = document.createElement('section')
     document.body.append(section)
-    if (institution) appendText(section, 'p', institution, 'context')
-    appendText(section, 'h1', title)
-    appendText(section, 'p', context.filter(Boolean).join(' · '), 'context')
+    const heading = document.createElement('header')
+    section.append(heading)
+    if (letterhead) {
+      heading.className = 'letterhead'
+      if (letterhead.logoSource) {
+        const logo = document.createElement('img')
+        logo.alt = ''
+        logo.addEventListener('error', () => logo.remove(), { once: true })
+        logo.src = letterhead.logoSource
+        heading.append(logo)
+      }
+      if (institution) appendText(heading, 'p', institution.toLocaleUpperCase('es'), 'institution')
+      if (letterhead.academicYear) appendText(heading, 'p', `Año lectivo ${letterhead.academicYear}`, 'context')
+    } else if (institution) appendText(heading, 'p', institution, 'context')
+    appendText(heading, 'h1', title)
+    appendText(heading, 'p', context.filter(Boolean).join(' · '), 'context')
     if (sections > 1) appendText(section, 'p', `Columnas ${start + 1}–${start + chunk.length} de ${columns.length}`, 'context')
 
     const output = document.createElement('table')
@@ -138,6 +156,19 @@ export function printTableReport({ table, title, institution, context }: TableRe
   }
 
   preview.focus()
-  preview.requestAnimationFrame(() => preview.requestAnimationFrame(() => preview.print()))
+  let printScheduled = false
+  const print = () => {
+    if (printScheduled || preview.closed) return
+    printScheduled = true
+    preview.requestAnimationFrame(() => preview.requestAnimationFrame(() => preview.print()))
+  }
+  const logo = document.images[0]
+  if (logo) {
+    const timeout = preview.setTimeout(print, 3000)
+    void logo.decode().catch(() => undefined).then(() => {
+      preview.clearTimeout(timeout)
+      if (!preview.closed) print()
+    })
+  } else print()
   return true
 }
