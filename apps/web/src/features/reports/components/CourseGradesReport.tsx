@@ -10,6 +10,8 @@ import { PrintPdfButton } from '@/shared/components/ui/print-pdf-button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select'
 import { EmptyState } from '@/shared/components/feedback/empty-state'
 import { PageLoader } from '@/shared/components/feedback/loading-spinner'
+import { useAsyncAction } from '@/shared/hooks/useAsyncAction'
+import { institutionLogoSource } from '@/shared/lib/institution-logo'
 import { printTableReport } from '@/shared/lib/print-table-report'
 import { cn, getErrorMessage } from '@/shared/lib/utils'
 import { useAuthStore } from '@/store/auth.store'
@@ -21,6 +23,18 @@ const subjectDivider = 'border-l border-l-slate-400/70 dark:border-l-slate-500'
 const columnColors = {
   activity: { header: 'bg-muted font-medium', cell: 'group-hover:bg-muted/40' },
   average: { header: 'bg-slate-200 font-medium dark:bg-slate-800', cell: 'bg-muted/40 group-hover:bg-muted' },
+  component: {
+    header: 'bg-violet-100 font-medium text-violet-950 dark:bg-violet-950 dark:text-violet-100',
+    cell: 'bg-violet-50 group-hover:bg-violet-100 dark:bg-violet-950/60 dark:text-violet-100 dark:group-hover:bg-violet-950',
+  },
+  formative: {
+    header: 'bg-teal-100 font-semibold text-teal-950 dark:bg-teal-950 dark:text-teal-100',
+    cell: 'bg-teal-50 font-medium group-hover:bg-teal-100 dark:bg-teal-950/60 dark:text-teal-100 dark:group-hover:bg-teal-950',
+  },
+  summative: {
+    header: 'bg-amber-100 font-semibold text-amber-950 dark:bg-amber-950 dark:text-amber-100',
+    cell: 'bg-amber-50 font-medium group-hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-100 dark:group-hover:bg-amber-950',
+  },
   total: {
     header: 'bg-sky-100 font-semibold text-sky-950 dark:bg-sky-950 dark:text-sky-100',
     cell: 'bg-sky-50 font-semibold text-sky-950 group-hover:bg-sky-100 dark:bg-sky-950/60 dark:text-sky-100 dark:group-hover:bg-sky-950',
@@ -29,8 +43,10 @@ const columnColors = {
 
 export function CourseGradesReport({ startBySubject = false }: { startBySubject?: boolean }) {
   const id = useId()
+  const downloads = useAsyncAction()
   const [params] = useSearchParams()
-  const institution = useAuthStore(state => state.user?.institution?.name)
+  const institution = useAuthStore(state => state.user?.institution)
+  const logoSource = institutionLogoSource(institution?.branding?.logoUrl)
   const tutorParallels = useAuthStore(state => state.user?.tutorParallelIds)
   const years = useAcademicYears()
   const [yearChoice, setYear] = useState(params.get('yearId') ?? '')
@@ -70,7 +86,8 @@ export function CourseGradesReport({ startBySubject = false }: { startBySubject?
   const failed = reports.filter(report => report.isError)
   const canShow = reports.length > 0 && reports.every(report => report.isSuccess)
   const title = wide ? 'Sábana completa de calificaciones' : 'Consolidado de calificaciones'
-  const context = [parallels.get(parallelId ?? '') ?? '', period?.name ?? '', year?.name ?? '']
+  const context = [parallels.get(parallelId ?? '') ?? '', period?.name ?? '']
+  const academicYear = year?.name ?? ''
   const sheet = canShow ? courseGradeSheet(reports.flatMap(report => report.data ? [report.data] : []), wide) : null
 
   const columns = sheet?.groups.flatMap((group, groupIndex) =>
@@ -85,7 +102,10 @@ export function CourseGradesReport({ startBySubject = false }: { startBySubject?
   if (optionError) return <p role="alert" className="text-sm text-destructive">{getErrorMessage(optionError)}</p>
 
   function print() {
-    if (!table.current || !printTableReport({ table: table.current, title, institution, context })) {
+    if (!table.current || !printTableReport({
+      table: table.current, title, institution: institution?.name, context,
+      letterhead: { logoSource, academicYear },
+    })) {
       toast.error('Permite abrir ventanas emergentes para imprimir el reporte.')
     }
   }
@@ -140,14 +160,22 @@ export function CourseGradesReport({ startBySubject = false }: { startBySubject?
         </div>
         {sheet && sheet.rows.length > 0 && (
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={async () => {
-              try {
-                const { exportCourseGradeSheet } = await import('../lib/excel-export')
-                exportCourseGradeSheet(sheet, title, institution, context)
-              } catch (error) {
-                toast.error(getErrorMessage(error))
-              }
-            }}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              loading={downloads.isPending('excel')}
+              onClick={() => downloads.run('excel', async () => {
+                try {
+                  const { exportCourseGradeSheet } = await import('../lib/course-grade-excel')
+                  await exportCourseGradeSheet(sheet, {
+                    title, institution: institution?.name, logoSource, academicYear, context,
+                  })
+                } catch (error) {
+                  toast.error(getErrorMessage(error))
+                }
+              })}
+            >
               <FileSpreadsheet className="h-4 w-4" /> Descargar Excel
             </Button>
             <PrintPdfButton onClick={print} />
