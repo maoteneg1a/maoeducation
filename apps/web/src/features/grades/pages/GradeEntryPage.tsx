@@ -2021,11 +2021,16 @@ function SpreadsheetGradebook({
 
     {columns.length === 0 && <div className="rounded-lg border border-dashed border-primary/40 bg-primary/5 p-3"><p className="text-sm"><span className="font-medium">La lista ya está lista.</span> Agrega una actividad en un insumo o inicia el Proyecto para comenzar a calificar.</p></div>}
     <DndContext sensors={dragSensors} onDragStart={handleDragStart} onDragOver={handleDragOver} onDragEnd={handleDragEnd} onDragCancel={handleDragCancel}>
-      <div className={cn('gradebook-scroll max-h-[65vh] w-full min-w-0 max-w-full touch-pan-x overflow-x-scroll overflow-y-auto rounded-lg border bg-background', reordering && 'pointer-events-none opacity-80')}>
+      <div
+        role="region"
+        aria-label="Tabla del libro de notas"
+        tabIndex={0}
+        className={cn('gradebook-scroll max-h-[65dvh] w-full min-w-0 max-w-full touch-auto overflow-auto rounded-lg border bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary', reordering && 'pointer-events-none opacity-80')}
+      >
         <table className="w-max min-w-full border-collapse text-sm">
           <thead className="sticky top-0 z-20">
             <tr className="bg-muted">
-              <th rowSpan={2} className="sticky left-0 z-30 w-36 min-w-36 max-w-36 border bg-muted px-2 py-2 text-left sm:w-52 sm:min-w-52 sm:max-w-none sm:px-3">Estudiante</th>
+              <th rowSpan={2} className="sticky left-0 z-30 w-32 min-w-32 max-w-32 border bg-muted px-2 py-2 text-left sm:w-52 sm:min-w-52 sm:max-w-52 sm:px-3">Estudiante</th>
               {formativeGroups.map((group, groupIndex) => {
                 const isUngrouped = group.id === 'no-insumo'
                 return <th key={group.id} colSpan={Math.max(1, group.activities.length)} className={cn('border border-l-2 px-2 py-1 text-center font-semibold', groupStyles[groupIndex % groupStyles.length], groupDivider)}><GradebookDragTarget id={`group:${group.id}`} label={group.name}><div className="flex items-center justify-center gap-1"><span>{group.name}</span>{isUngrouped ? <button type="button" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" title="Crear un nuevo insumo" aria-label="Crear un nuevo insumo" onClick={() => { setNewGroupName(''); setCreateGroupOpen(true) }}><Plus className="h-3.5 w-3.5" /></button> : <button type="button" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded opacity-60 hover:bg-black/10 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" title={`Editar ${group.name}`} aria-label={`Editar ${group.name}`} onClick={() => { setEditGroupId(group.id); setEditGroupName(group.name) }}><Pencil className="h-3 w-3" /></button>}</div><button type="button" className="mt-0.5 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-normal opacity-70 hover:bg-black/10 hover:opacity-100" onClick={() => openCreateColumn(isUngrouped ? '' : group.id)}><Plus className="h-3 w-3" />columna</button></GradebookDragTarget></th>
@@ -2053,7 +2058,10 @@ function SpreadsheetGradebook({
           <tbody>{data.students.map((row, studentIndex) => {
             const currentSummary = liveSummary(row)
             return <tr key={row.student.id} className="hover:bg-muted/20">
-            <td className="sticky left-0 z-10 w-36 min-w-36 max-w-36 whitespace-normal border bg-background px-2 py-2 text-xs font-medium sm:w-52 sm:min-w-52 sm:max-w-none sm:px-3 sm:text-sm"><StudentName lastName={row.student.profile.lastName} firstName={row.student.profile.firstName} /></td>
+            <th scope="row" className="sticky left-0 z-10 w-32 min-w-32 max-w-32 whitespace-normal border bg-background px-2 py-1.5 text-left text-[11px] font-medium leading-tight [overflow-wrap:anywhere] sm:w-52 sm:min-w-52 sm:max-w-52 sm:px-3 sm:text-xs">
+              <span className="block">{row.student.profile.lastName}</span>
+              <span className="block font-normal text-muted-foreground">{row.student.profile.firstName}</span>
+            </th>
             {columns.slice(0, formativeGroups.reduce((total, group) => total + group.activities.length, 0)).map((column, columnIndex) => {
               const key = `${column.id}:${row.student.id}`
               const raw = valueOf(column.id, row.student.id)
