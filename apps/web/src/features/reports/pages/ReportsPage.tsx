@@ -1,3 +1,4 @@
+import { AttendanceConsolidated } from '../components/AttendanceConsolidated'
 import { PreparatoryBulletin } from '@/features/preparatoria/PreparatoryBulletin'
 import { GradeConsultationPage } from '@/features/grades/pages/GradeEntryPage'
 import { BoardConsolidated } from '@/features/course-boards/components/BoardConsolidated'
@@ -1062,6 +1063,28 @@ const STATUS_CLASS: Record<string, string> = {
 }
 
 function AttendanceReportTab() {
+  const [view, setView] = React.useState<'detail' | 'consolidated'>('detail')
+  const { hasPermission, hasAnyRole } = usePermissions()
+  const canConsolidate = hasPermission('attendance:read') && hasAnyRole('admin', 'rector', 'dece', 'inspector', 'teacher')
+
+  if (!canConsolidate) return <AttendanceDetailReport />
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant={view === 'detail' ? 'default' : 'outline'} aria-pressed={view === 'detail'} onClick={() => setView('detail')}>
+          Asistencia por fecha
+        </Button>
+        <Button size="sm" variant={view === 'consolidated' ? 'default' : 'outline'} aria-pressed={view === 'consolidated'} onClick={() => setView('consolidated')}>
+          Consolidado trimestral
+        </Button>
+      </div>
+      {view === 'detail' ? <AttendanceDetailReport /> : <AttendanceConsolidated />}
+    </div>
+  )
+}
+
+function AttendanceDetailReport() {
   const [assignmentId, setAssignmentId] = React.useState('')
   const [startDate, setStartDate] = React.useState('')
   const [endDate, setEndDate] = React.useState('')

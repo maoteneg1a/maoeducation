@@ -1,17 +1,17 @@
 import { evaluationLabel, gradeSummaryColumns } from './grade-columns'
 import * as XLSX from 'xlsx'
-import type { AttendanceReportData, EnrollmentReportData, GradesReportData } from '../api/reports.api'
+import type { AttendanceConsolidatedData, AttendanceConsolidatedTotals, AttendanceReportData, EnrollmentReportData, GradesReportData } from '../api/reports.api'
 import type { BoardData } from '@/features/course-boards/api/course-boards.api'
 
 function safeName(s: string) {
   return s.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '_').slice(0, 80)
 }
 
-function download(sheets: Array<{ name: string; rows: Array<Array<string | number | null>> }>, fileName: string) {
+function download(sheets: Array<{ name: string; rows: Array<Array<string | number | null>>; widths?: number[] }>, fileName: string) {
   const wb = XLSX.utils.book_new()
   for (const sheet of sheets) {
     const ws = XLSX.utils.aoa_to_sheet(sheet.rows)
-    ws['!cols'] = (sheet.rows[0] ?? []).map((_, i) => ({ wch: i === 1 ? 32 : 12 }))
+    ws['!cols'] = sheet.widths?.map(wch => ({ wch })) ?? (sheet.rows[0] ?? []).map((_, i) => ({ wch: i === 1 ? 32 : 12 }))
     XLSX.utils.book_append_sheet(wb, ws, sheet.name.slice(0, 31))
   }
   XLSX.writeFile(wb, `${safeName(fileName)}.xlsx`)
@@ -104,4 +104,34 @@ export function exportEnrollmentReport(data: EnrollmentReportData) {
     ],
     `Matricula_${data.year.name}`,
   )
+}
+
+export const ATTENDANCE_CONSOLIDATED_COLUMNS = ['Nombre', 'Asistidos', 'Justificados', 'Injustificados']
+
+export function attendanceConsolidatedCounts(totals: AttendanceConsolidatedTotals) {
+  return [totals.attended, totals.excused, totals.absent]
+}
+
+export function exportAttendanceConsolidated(data: AttendanceConsolidatedData) {
+  const { period, grades } = data
+  const metadata = [
+    [data.institutionName],
+    [period.name, period.academicYear.name],
+    [period.startDate.slice(0, 10), period.endDate.slice(0, 10)],
+  ]
+  const sheets = grades.map((grade, index) => ({
+    name: `${index + 1} ${safeName(grade.name).replace(/[\[\]]/g, '-')}`,
+    widths: [43, 15, 16, 17],
+    rows: [
+      ...metadata,
+      [grade.name],
+      ATTENDANCE_CONSOLIDATED_COLUMNS,
+      ...grade.parallels.flatMap(parallel => [
+        [`Paralelo ${parallel.name}`],
+        ...parallel.students.map(student => [student.name, ...attendanceConsolidatedCounts(student)]),
+      ]),
+      ['Total del grado', ...attendanceConsolidatedCounts(grade.totals)],
+    ],
+  }))
+  download(sheets, `Asistencia_${period.academicYear.name}_${period.name}`)
 }
