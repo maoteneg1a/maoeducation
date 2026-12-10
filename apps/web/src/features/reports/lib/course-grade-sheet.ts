@@ -2,7 +2,12 @@ import type { GradesReportData } from '../api/reports.api'
 import { gradeSummaryColumns } from './grade-columns'
 
 type GradeRow = GradesReportData['students'][number]
-type Column = { id: string; label: string; score: (row: GradeRow) => number | null | undefined }
+type Column = {
+  id: string
+  label: string
+  kind: 'activity' | 'average' | 'total'
+  score: (row: GradeRow) => number | null | undefined
+}
 
 export function courseGradeSheet(reports: GradesReportData[], wide: boolean) {
   const students = new Map<string, { name: string; dni?: string }>()
@@ -14,21 +19,28 @@ export function courseGradeSheet(reports: GradesReportData[], wide: boolean) {
     }))
     const columns: Column[] = wide
       ? [
-          ...report.insumos.flatMap(insumo => [
-            ...insumo.activities.map(activity => ({
+          ...report.insumos.flatMap<Column>(insumo => [
+            ...insumo.activities.map<Column>(activity => ({
               id: activity.id,
+              kind: 'activity',
               label: `${insumo.name} · ${activity.name} (/${Number(activity.maxScore)})`,
               score: (row: GradeRow) => row.grades[activity.id],
             })),
-            { id: `insumo-${insumo.id}`, label: `Prom. ${insumo.name}`, score: (row: GradeRow) => row.summary.insumoAvgs.find(item => item.id === insumo.id)?.avg },
+            {
+              id: `insumo-${insumo.id}`,
+              kind: 'average',
+              label: `Prom. ${insumo.name}`,
+              score: (row: GradeRow) => row.summary.insumoAvgs.find(item => item.id === insumo.id)?.avg,
+            },
           ]),
-          ...gradeSummaryColumns(report.assignment).map(column => ({
+          ...gradeSummaryColumns(report.assignment).map<Column>(column => ({
             id: column.key,
+            kind: column.key === 'total' ? 'total' : 'average',
             label: column.label,
             score: (row: GradeRow) => row.summary[column.key],
           })),
         ]
-      : [{ id: 'total', label: 'Promedio del período', score: row => row.summary.total }]
+      : [{ id: 'total', kind: 'total', label: 'Promedio del período', score: row => row.summary.total }]
     return { id: report.assignment.id, name: report.assignment.subject.name, columns, byStudent }
   })
 
@@ -36,7 +48,7 @@ export function courseGradeSheet(reports: GradesReportData[], wide: boolean) {
     groups: sources.map(({ id, name, columns }) => ({
       id,
       name,
-      columns: columns.map(column => ({ id: `${id}-${column.id}`, label: column.label })),
+      columns: columns.map(({ id: columnId, label, kind }) => ({ id: `${id}-${columnId}`, label, kind })),
     })),
     rows: [...students].sort(([, a], [, b]) => a.name.localeCompare(b.name, 'es')).map(([id, student]) => ({
       id,
