@@ -7,7 +7,7 @@ import { DndContext, PointerSensor, TouchSensor, useDraggable, useDroppable, use
 import { CSS } from '@dnd-kit/utilities'
 import { toast } from 'sonner'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Save, GraduationCap, BarChart3, Settings2, ExternalLink, CheckCheck, Keyboard, AlertTriangle, Plus, Pencil, Trash2, GripVertical, ChevronRight } from 'lucide-react'
+import { Save, GraduationCap, BarChart3, Settings2, ExternalLink, CheckCheck, Keyboard, AlertTriangle, Plus, Pencil, Trash2, GripVertical, ChevronRight, ChevronDown } from 'lucide-react'
 import { Button } from '@/shared/components/ui/button'
 import { Input } from '@/shared/components/ui/input'
 import { Checkbox } from '@/shared/components/ui/checkbox'
@@ -1665,6 +1665,11 @@ function SpreadsheetGradebook({
     setCreateOpen(true)
   }
 
+  const openCreateGroup = () => {
+    setNewGroupName('')
+    setCreateGroupOpen(true)
+  }
+
   const { data, isLoading } = useQuery({
     queryKey: ['grades-grid', courseAssignmentId, periodId],
     queryFn: () => getGradesReport({ courseAssignmentId, periodId }),
@@ -2134,21 +2139,34 @@ function SpreadsheetGradebook({
     return { insumosBase, total }
   }
 
-  return <div className="space-y-3">
-    <div className="flex flex-col gap-3 rounded-lg border bg-muted/20 p-3 sm:flex-row sm:items-center sm:justify-between">
+  return <div className="space-y-2 sm:space-y-3">
+    <div className="flex flex-col gap-2 rounded-lg border bg-muted/20 p-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:p-3">
       <div>
-        <p className="font-medium">Libro de notas</p>
-        <p className="text-xs text-muted-foreground">{data.students.length} estudiantes · {columns.length} columnas. Escribe o pega directamente desde Excel. <span className={cn(saveStatus === 'error' && 'font-medium text-destructive', saveStatus === 'saving' && 'text-primary')}>{saveStatus === 'saving' ? 'Guardando…' : saveStatus === 'pending' ? 'Cambios pendientes' : saveStatus === 'error' ? 'Error al guardar' : 'Guardado'}</span></p>
+        <p className="hidden font-medium sm:block">Libro de notas</p>
+        <p className="text-xs text-muted-foreground">
+          {data.students.length} estudiantes
+          <span className="hidden sm:inline"> · {columns.length} {columns.length === 1 ? 'columna' : 'columnas'}. Escribe o pega directamente desde Excel.</span>
+          {' · '}
+          <span role="status" className={cn(saveStatus === 'error' && 'font-medium text-destructive', saveStatus === 'saving' && 'text-primary')}>
+            {saveStatus === 'saving' ? 'Guardando…' : saveStatus === 'pending' ? 'Cambios pendientes' : saveStatus === 'error' ? 'Error al guardar' : 'Guardado'}
+          </span>
+        </p>
       </div>
-      <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
-        <Button type="button" variant="outline" className="min-w-0 px-2 sm:px-4" onClick={() => openCreateColumn()}><Plus className="h-4 w-4" /><span className="truncate">Nueva columna</span></Button>
-        <Button type="button" className="min-w-0 px-2 sm:px-4" onClick={saveAll} disabled={modified.size === 0 && saveStatus !== 'error'} loading={saveStatus === 'saving'}>
-          <Save className="h-4 w-4" />{saveStatus === 'error' ? 'Reintentar' : 'Guardar ahora'}{modified.size > 0 ? ` (${modified.size})` : ''}
+      <div className="grid w-full grid-cols-3 gap-1.5 sm:flex sm:w-auto sm:gap-2">
+        <Button type="button" variant="outline" className="min-w-0 gap-1 px-1.5 text-xs sm:gap-2 sm:px-3 sm:text-sm" aria-label="Nuevo insumo" onClick={openCreateGroup}>
+          <Plus className="h-4 w-4 shrink-0" /><span className="sm:hidden">Insumo</span><span className="hidden sm:inline">Nuevo insumo</span>
+        </Button>
+        <Button type="button" variant="outline" className="min-w-0 gap-1 px-1.5 text-xs sm:gap-2 sm:px-3 sm:text-sm" aria-label="Nueva columna" onClick={() => openCreateColumn()}>
+          <Plus className="h-4 w-4 shrink-0" /><span className="sm:hidden">Columna</span><span className="hidden sm:inline">Nueva columna</span>
+        </Button>
+        <Button type="button" className="min-w-0 gap-1 px-1.5 text-xs sm:gap-2 sm:px-3 sm:text-sm" onClick={saveAll} disabled={modified.size === 0 && saveStatus !== 'error'} loading={saveStatus === 'saving'}>
+          {saveStatus !== 'saving' && <Save className="h-4 w-4 shrink-0" />}
+          {saveStatus === 'error' ? 'Reintentar' : <>Guardar<span className="hidden sm:inline"> ahora{modified.size > 0 ? ` (${modified.size})` : ''}</span></>}
         </Button>
       </div>
     </div>
 
-    {columns.length === 0 && <div className="rounded-lg border border-dashed border-primary/40 bg-primary/5 p-3"><p className="text-sm"><span className="font-medium">La lista ya está lista.</span> Agrega una actividad en un insumo o inicia el Proyecto para comenzar a calificar.</p></div>}
+    {columns.length === 0 && <p className="rounded-lg border border-dashed border-primary/40 bg-primary/5 px-3 py-2 text-xs sm:text-sm">Agrega una columna para empezar a calificar.</p>}
     <DndContext sensors={dragSensors} onDragStart={handleDragStart} onDragOver={handleDragOver} onDragEnd={handleDragEnd} onDragCancel={handleDragCancel}>
       <div
         role="region"
@@ -2157,16 +2175,15 @@ function SpreadsheetGradebook({
         className={cn('gradebook-scroll max-h-[65dvh] w-full min-w-0 max-w-full touch-auto overflow-auto rounded-lg border bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary', reordering && 'pointer-events-none opacity-80')}
       >
         <table className="w-max min-w-full border-collapse text-sm">
-          <thead className="sticky top-0 z-20">
+          <thead className="sticky top-0 z-20 text-xs sm:text-sm">
             <tr className="bg-muted">
               <th rowSpan={2} className="sticky left-0 z-30 w-32 min-w-32 max-w-32 border bg-muted px-2 py-2 text-left sm:w-52 sm:min-w-52 sm:max-w-52 sm:px-3">Estudiante</th>
               {formativeGroups.map((group, groupIndex) => {
                 const isUngrouped = group.id === 'no-insumo'
-                return <th key={group.id} colSpan={Math.max(1, group.activities.length)} className={cn('border border-l-2 px-2 py-1 text-center font-semibold', groupStyles[groupIndex % groupStyles.length], groupDivider)}><GradebookDragTarget id={`group:${group.id}`} label={group.name}><div className="flex items-center justify-center gap-1"><span>{group.name}</span>{isUngrouped ? <button type="button" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" title="Crear un nuevo insumo" aria-label="Crear un nuevo insumo" onClick={() => { setNewGroupName(''); setCreateGroupOpen(true) }}><Plus className="h-3.5 w-3.5" /></button> : <button type="button" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded opacity-60 hover:bg-black/10 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" title={`Editar ${group.name}`} aria-label={`Editar ${group.name}`} onClick={() => { setEditGroupId(group.id); setEditGroupName(group.name) }}><Pencil className="h-3 w-3" /></button>}</div><button type="button" className="mt-0.5 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-normal opacity-70 hover:bg-black/10 hover:opacity-100" onClick={() => openCreateColumn(isUngrouped ? '' : group.id)}><Plus className="h-3 w-3" />columna</button></GradebookDragTarget></th>
+                return <th key={group.id} colSpan={Math.max(1, group.activities.length)} className={cn('border border-l-2 px-2 py-1 text-center font-semibold', groupStyles[groupIndex % groupStyles.length], groupDivider)}><GradebookDragTarget id={`group:${group.id}`} label={group.name}><div className="flex items-center justify-start gap-1 pl-4 sm:justify-center sm:pl-0"><span>{group.name}</span>{isUngrouped ? <button type="button" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-black/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" title="Crear un nuevo insumo" aria-label="Crear un nuevo insumo" onClick={openCreateGroup}><Plus className="h-3.5 w-3.5" /></button> : <button type="button" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded opacity-60 hover:bg-black/10 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" title={`Editar ${group.name}`} aria-label={`Editar ${group.name}`} onClick={() => { setEditGroupId(group.id); setEditGroupName(group.name) }}><Pencil className="h-3 w-3" /></button>}</div><button type="button" className="mt-0.5 hidden items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-normal opacity-70 hover:bg-black/10 hover:opacity-100 sm:inline-flex" onClick={() => openCreateColumn(isUngrouped ? '' : group.id)}><Plus className="h-3 w-3" />columna</button></GradebookDragTarget></th>
               })}
-              <th rowSpan={2} className={cn('min-w-20 border border-l-2 bg-background p-1 text-center', groupDivider)}><button type="button" className="inline-flex flex-col items-center gap-0.5 rounded-md border border-dashed px-2 py-1.5 text-[10px] font-medium text-muted-foreground hover:border-primary hover:text-primary" title="Crear nuevo insumo" onClick={() => { setNewGroupName(''); setCreateGroupOpen(true) }}><Plus className="h-4 w-4" />Insumo</button></th>
               <th rowSpan={2} className={cn('min-w-24 border border-l-2 bg-slate-100 px-2 py-2 text-center text-xs dark:bg-slate-900', groupDivider)}>Prom.<br />insumos<div className="mt-1 text-[10px] font-normal text-muted-foreground">Aporte {formativeWeight}%</div></th>
-              {!hasProjectGroup && <th colSpan={1} className={cn('border border-l-2 bg-violet-50 px-2 py-1 text-center font-semibold text-violet-800 dark:bg-violet-950/40 dark:text-violet-200', groupDivider)}><div>Proyecto {projectWeight}%</div><button type="button" className="mt-0.5 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-normal opacity-70 hover:bg-black/10 hover:opacity-100" title="Agregar actividad al Proyecto" aria-label="Agregar actividad al Proyecto" onClick={() => openCreateColumn('__project__')}><Plus className="h-3 w-3" />actividad</button></th>}
+              {!hasProjectGroup && <th colSpan={1} className={cn('border border-l-2 bg-violet-50 px-2 py-1 text-center font-semibold text-violet-800 dark:bg-violet-950/40 dark:text-violet-200', groupDivider)}><div>Proyecto {projectWeight}%</div><button type="button" className="mt-0.5 hidden items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-normal opacity-70 hover:bg-black/10 hover:opacity-100 sm:inline-flex" title="Agregar actividad al Proyecto" aria-label="Agregar actividad al Proyecto" onClick={() => openCreateColumn('__project__')}><Plus className="h-3 w-3" />actividad</button></th>}
               {summativeGroups.map((group, offset) => {
                 const groupIndex = formativeGroups.length + offset
                 const isProject = group.activities[0]?.activityType.code === 'project'
@@ -2174,14 +2191,14 @@ function SpreadsheetGradebook({
               })}
               <th rowSpan={2} className={cn('min-w-20 border border-l-2 bg-muted px-2 py-2 text-center', groupDivider)}>Final</th>
             </tr>
-            <tr className="bg-muted/90">
+            <tr className="bg-muted">
               {columns.slice(0, formativeColumnCount).map((column) => <th id={`grade-column-${column.id}`} key={column.id} className={cn('min-w-24 border px-1.5 py-1.5 text-center transition-colors sm:min-w-32 sm:px-2', column.isGroupStart && 'border-l-2', column.isGroupStart && groupDivider, highlightVisible && highlightActivityId === column.id && 'bg-primary/15 ring-2 ring-inset ring-primary')}><GradebookDragTarget id={`activity:${column.id}`} label={column.name}>
                 <div className="flex items-start justify-center gap-1"><div className="max-w-28 break-words text-xs font-medium leading-tight" title={column.name}>{column.name}</div><button type="button" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground" title={`Editar ${column.name}`} aria-label={`Editar ${column.name}`} onClick={() => { const currentGroupId = column.insumoId === 'no-insumo' || column.activityType.code === 'project' ? '' : column.insumoId; setOrganizeActivityId(column.id); setOrganizeActivityName(column.name); setOrganizeOriginalName(column.name); setOrganizeOriginalGroupId(currentGroupId); setOrganizeIsProject(column.activityType.code === 'project'); setMoveGroupId(currentGroupId) }}><Pencil className="h-3 w-3" /></button></div>
-                <div className="text-[10px] font-normal text-muted-foreground">/{column.maxScore}</div><button type="button" className="mt-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/10" onClick={() => { setFillActivityId(column.id); setFillColumnValue('') }}>Completar vacías</button>
+                <div className="flex flex-wrap items-center justify-center gap-x-1 sm:block"><span className="text-[10px] font-normal text-muted-foreground sm:block">/{column.maxScore}</span><button type="button" className="rounded px-1 py-1 text-[10px] font-medium text-primary hover:bg-primary/10 sm:mt-1 sm:px-1.5 sm:py-0.5" aria-label={`Completar notas vacías de ${column.name}`} onClick={() => { setFillActivityId(column.id); setFillColumnValue('') }}>Completar<span className="hidden sm:inline"> vacías</span></button></div>
               </GradebookDragTarget></th>)}
               {emptyGroups.map((group) => <th key={`empty-${group.id}`} className={cn('min-w-24 border border-l-2 px-1.5 py-1.5 text-center sm:min-w-32', groupDivider)}><button type="button" className="inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] text-muted-foreground hover:bg-muted hover:text-primary" onClick={() => openCreateColumn(group.id)}><Plus className="h-3 w-3" />Primera actividad</button></th>)}
               {!hasProjectGroup && <th className={cn('min-w-28 border border-l-2 bg-violet-50/40 px-2 py-1.5 text-center sm:min-w-32 dark:bg-violet-950/10', groupDivider)}><button type="button" className="inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] font-medium text-violet-700 hover:bg-violet-100 dark:text-violet-300 dark:hover:bg-violet-950/50" onClick={() => openCreateColumn('__project__')}><Plus className="h-3 w-3" />Primera actividad</button></th>}
-              {columns.slice(formativeColumnCount).map((column) => <th id={`grade-column-${column.id}`} key={column.id} className={cn('min-w-24 border px-1.5 py-1.5 text-center transition-colors sm:min-w-32 sm:px-2', column.isGroupStart && 'border-l-2', column.isGroupStart && groupDivider, highlightVisible && highlightActivityId === column.id && 'bg-primary/15 ring-2 ring-inset ring-primary')}><div className="flex items-start justify-center gap-1"><div className="max-w-28 break-words text-xs font-medium leading-tight" title={column.name}>{column.name}</div><button type="button" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground" title={`Editar ${column.name}`} aria-label={`Editar ${column.name}`} onClick={() => { setOrganizeActivityId(column.id); setOrganizeActivityName(column.name); setOrganizeOriginalName(column.name); setOrganizeOriginalGroupId(''); setOrganizeIsProject(true); setMoveGroupId('') }}><Pencil className="h-3 w-3" /></button></div><div className="text-[10px] font-normal text-muted-foreground">/{column.maxScore}</div><button type="button" className="mt-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/10" onClick={() => { setFillActivityId(column.id); setFillColumnValue('') }}>Completar vacías</button></th>)}
+              {columns.slice(formativeColumnCount).map((column) => <th id={`grade-column-${column.id}`} key={column.id} className={cn('min-w-24 border px-1.5 py-1.5 text-center transition-colors sm:min-w-32 sm:px-2', column.isGroupStart && 'border-l-2', column.isGroupStart && groupDivider, highlightVisible && highlightActivityId === column.id && 'bg-primary/15 ring-2 ring-inset ring-primary')}><div className="flex items-start justify-center gap-1"><div className="max-w-28 break-words text-xs font-medium leading-tight" title={column.name}>{column.name}</div><button type="button" className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground" title={`Editar ${column.name}`} aria-label={`Editar ${column.name}`} onClick={() => { setOrganizeActivityId(column.id); setOrganizeActivityName(column.name); setOrganizeOriginalName(column.name); setOrganizeOriginalGroupId(''); setOrganizeIsProject(true); setMoveGroupId('') }}><Pencil className="h-3 w-3" /></button></div><div className="flex flex-wrap items-center justify-center gap-x-1 sm:block"><span className="text-[10px] font-normal text-muted-foreground sm:block">/{column.maxScore}</span><button type="button" className="rounded px-1 py-1 text-[10px] font-medium text-primary hover:bg-primary/10 sm:mt-1 sm:px-1.5 sm:py-0.5" aria-label={`Completar notas vacías de ${column.name}`} onClick={() => { setFillActivityId(column.id); setFillColumnValue('') }}>Completar<span className="hidden sm:inline"> vacías</span></button></div></th>)}
             </tr>
           </thead>
           <tbody>{data.students.map((row, studentIndex) => {
@@ -2209,7 +2226,6 @@ function SpreadsheetGradebook({
               </td>
             })}
             {emptyGroups.map((group) => <td key={`empty-${group.id}-${row.student.id}`} className={cn('min-w-24 border border-l-2 bg-muted/5 sm:min-w-32', groupDivider)} />)}
-            <td className={cn('min-w-20 border border-l-2 bg-background', groupDivider)} />
             <td className={cn('border border-l-2 bg-slate-100 px-2 py-2 text-center text-xs font-medium tabular-nums dark:bg-slate-900', groupDivider)}>{currentSummary.insumosBase == null ? '—' : <><div>{currentSummary.insumosBase.toFixed(2)}</div><div className="mt-1 whitespace-nowrap text-[10px] text-muted-foreground">Aporta {(currentSummary.insumosBase * formativeWeight / 100).toFixed(2)} / {(scale * formativeWeight / 100).toFixed(0)}</div></>}</td>
             {!hasProjectGroup && <td className={cn('min-w-28 border border-l-2 bg-violet-50/20 sm:min-w-32 dark:bg-violet-950/10', groupDivider)} />}
             {columns.slice(formativeGroups.reduce((total, group) => total + group.activities.length, 0)).map((column, summativeIndex) => {
@@ -2343,6 +2359,8 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
 
   // Students only see summary tab
   const [activeTab, setActiveTab] = React.useState<Tab>(consultationMode ? 'summary' : 'entry')
+  const [filtersExpanded, setFiltersExpanded] = React.useState(false)
+  const gradeFiltersId = React.useId()
   const [selectedAssignmentId, setSelectedAssignmentId] = React.useState(() => requestedAssignmentId || localStorage.getItem('auleka.teacher.last-assignment') || '')
   const [selectedPeriodId, setSelectedPeriodId] = React.useState(() => requestedPeriodId || localStorage.getItem('auleka.teacher.last-period') || '')
   const [selectedActivityId, setSelectedActivityId] = React.useState(requestedActivityId)
@@ -2585,6 +2603,18 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
     setFillValue('')
   }
 
+  const assignmentLabel = (assignment: (typeof assignments)[number]) => {
+    const subject = assignment.subject?.name ?? assignment.subjectName ?? assignment.subjectId
+    const parallel = assignment.parallel?.level?.name
+      ? `${assignment.parallel.level.name} ${assignment.parallel.name}`
+      : assignment.parallelName
+    return parallel ? `${subject} — ${parallel}` : subject
+  }
+  const gradebookMode = !consultationMode && activeTab === 'entry'
+  const activeAssignment = gradebookMode ? visibleAssignments.find(assignment => assignment.id === selectedAssignmentId) : undefined
+  const activePeriod = gradebookMode ? periods.find(period => period.id === selectedPeriodId) : undefined
+  const canCollapseFilters = !!activeAssignment && !!activePeriod
+
   const renderAssignmentOption = (assignment: (typeof assignments)[number]) => {
     const teacherName = assignment.teacher?.profile
       ? `${assignment.teacher.profile.firstName} ${assignment.teacher.profile.lastName}`
@@ -2599,10 +2629,7 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
           : ''
     return (
       <SelectItem key={assignment.id} value={assignment.id}>
-        {assignment.subject?.name ?? assignment.subjectName ?? assignment.subjectId}
-        {(assignment.parallel?.level?.name || assignment.parallelName)
-          ? ` — ${assignment.parallel?.level?.name ? `${assignment.parallel.level.name} ${assignment.parallel.name}` : assignment.parallelName}`
-          : ''}
+        {assignmentLabel(assignment)}
         {consultationMode && teacherName ? ` · ${teacherName}` : ''}
         {status}
       </SelectItem>
@@ -2610,13 +2637,13 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
   }
 
   return (
-    <div className="space-y-4 sm:space-y-6">
+    <div className={cn(gradebookMode ? 'space-y-2' : 'space-y-4', 'sm:space-y-6')}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">
+          <h1 className={cn(gradebookMode ? 'text-lg sm:text-2xl' : 'text-2xl', 'font-bold tracking-tight')}>
             {isStudentOrGuardian ? 'Mis calificaciones' : consultationMode ? 'Consultar notas' : 'Calificar'}
           </h1>
-          <p className="text-muted-foreground text-sm mt-1">
+          <p className={cn('mt-1 text-sm text-muted-foreground', gradebookMode && 'hidden sm:block')}>
             {isStudentOrGuardian
               ? 'Consulta tus resultados por trimestre'
               : consultationMode
@@ -2634,13 +2661,14 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
             type="button"
             onClick={() => setActiveTab('entry')}
             className={cn(
-              'px-4 py-2 text-sm font-medium border-b-2 transition-colors',
+              'border-b-2 px-2 py-2 text-xs font-medium transition-colors sm:px-4 sm:text-sm',
               activeTab === 'entry'
                 ? 'border-primary text-primary'
                 : 'border-transparent text-muted-foreground hover:text-foreground',
             )}
           >
-            Ingresar Notas
+            <span className="sm:hidden">Libro de notas</span>
+            <span className="hidden sm:inline">Ingresar Notas</span>
           </button>
           {canEnterManualGrades && (
           <button
@@ -2650,13 +2678,14 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
               if (selectedPeriodId === ALL_PERIODS) setSelectedPeriodId(defaultPeriodId)
             }}
             className={cn(
-              'px-4 py-2 text-sm font-medium border-b-2 transition-colors',
+              'border-b-2 px-2 py-2 text-xs font-medium transition-colors sm:px-4 sm:text-sm',
               activeTab === 'manual'
                 ? 'border-primary text-primary'
                 : 'border-transparent text-muted-foreground hover:text-foreground',
             )}
           >
-            Ingreso manual de calificaciones
+            <span className="sm:hidden">Ingreso manual</span>
+            <span className="hidden sm:inline">Ingreso manual de calificaciones</span>
           </button>
           )}
         </div>
@@ -2689,8 +2718,29 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
         </div>
       )}
 
-      {/* Filter bar */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:gap-4">
+      {canCollapseFilters && (
+        <button
+          type="button"
+          aria-controls={gradeFiltersId}
+          aria-expanded={filtersExpanded}
+          onClick={() => setFiltersExpanded(value => !value)}
+          className="flex w-full items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:hidden"
+        >
+          <span className="min-w-0">
+            <span className="block break-words text-xs font-semibold leading-tight">{assignmentLabel(activeAssignment)}</span>
+            <span className="block text-xs text-muted-foreground">{activePeriod.name}</span>
+          </span>
+          <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-primary">
+            {filtersExpanded ? 'Ocultar' : 'Cambiar'}
+            <ChevronDown className={cn('h-4 w-4', filtersExpanded && 'rotate-180')} aria-hidden />
+          </span>
+        </button>
+      )}
+
+      <div id={gradeFiltersId} className={cn(
+        canCollapseFilters && !filtersExpanded ? 'hidden sm:flex' : 'flex',
+        'flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:gap-4',
+      )}>
         {!isStudentOrGuardian && (
           <div className="w-full sm:w-64">
             <label className="mb-1 block text-sm font-medium">Materia</label>
