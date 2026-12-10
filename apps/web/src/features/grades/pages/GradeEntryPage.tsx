@@ -7,8 +7,9 @@ import { DndContext, PointerSensor, TouchSensor, useDraggable, useDroppable, use
 import { CSS } from '@dnd-kit/utilities'
 import { toast } from 'sonner'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Save, GraduationCap, BarChart3, Settings2, ExternalLink, CheckCheck, Keyboard, AlertTriangle, Plus, Pencil, Trash2, GripVertical, ChevronRight, ChevronDown, Ellipsis } from 'lucide-react'
+import { Save, GraduationCap, BarChart3, Settings2, ExternalLink, CheckCheck, Keyboard, Plus, Pencil, Trash2, GripVertical, ChevronRight, ChevronDown, Ellipsis } from 'lucide-react'
 import { Button } from '@/shared/components/ui/button'
+import { PrintPdfButton } from '@/shared/components/ui/print-pdf-button'
 import { Input } from '@/shared/components/ui/input'
 import { Checkbox } from '@/shared/components/ui/checkbox'
 import { Badge } from '@/shared/components/ui/badge'
@@ -44,6 +45,7 @@ import {
 import { PageLoader } from '@/shared/components/feedback/loading-spinner'
 import { EmptyState } from '@/shared/components/feedback/empty-state'
 import { getErrorMessage, cn } from '@/shared/lib/utils'
+import { printTableReport } from '@/shared/lib/print-table-report'
 import { activitiesApi, type StudentGrade, type GradeInput, type GradeStatus } from '@/features/activities/api/activities.api'
 import type { useTeacherDefaults } from '@/features/academic/hooks/useTeacherDefaults'
 import { getGradesReport, getMyGrades, type GradesReportData, type MyGradesSubject } from '@/features/reports/api/reports.api'
@@ -275,10 +277,79 @@ function scoreColor(score: number | null | undefined, max: number) {
   return 'text-red-600 font-semibold'
 }
 
+const gradeReportScroll = 'gradebook-scroll max-h-[65dvh] w-full min-w-0 touch-auto overflow-auto rounded-lg border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary'
+const reportStudentHeading = 'sticky left-0 z-10 w-32 min-w-32 max-w-32 border border-border bg-muted px-2 py-2 text-left font-semibold sm:w-52 sm:min-w-52 sm:max-w-52 sm:px-3'
+const reportStudentCell = 'sticky left-0 z-10 w-32 min-w-32 max-w-32 border border-r-2 border-border bg-background px-2 py-1.5 text-left sm:w-52 sm:min-w-52 sm:max-w-52 sm:px-3'
+
+function ReportStudentName({ lastName, firstName }: { lastName: string; firstName: string }) {
+  return (
+    <div className="text-[11px] leading-tight [overflow-wrap:anywhere] sm:text-xs" data-print-text={`${lastName} ${firstName}`}>
+      <span className="block font-medium">{lastName}</span>
+      <span className="block text-muted-foreground">{firstName}</span>
+    </div>
+  )
+}
+
+function GradeReportView({ wide, annual, onChange }: { wide: boolean; annual?: boolean; onChange: (wide: boolean) => void }) {
+  return (
+    <div className="inline-flex rounded-md border text-xs" role="group" aria-label="Vista de calificaciones">
+      <button
+        type="button"
+        aria-pressed={!wide}
+        className={cn('rounded-l-md px-3 py-2 font-medium', !wide ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}
+        onClick={() => onChange(false)}
+      >
+        Consolidado
+      </button>
+      <button
+        type="button"
+        aria-pressed={wide}
+        className={cn('rounded-r-md border-l px-3 py-2 font-medium', wide ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}
+        onClick={() => onChange(true)}
+      >
+        {annual ? 'Sábana anual' : 'Sábana'}
+      </button>
+    </div>
+  )
+}
+
+function GradeReportPrint({ assignment, period, wide, report, disabled }: {
+  assignment: GradesReportData['assignment']
+  period: string
+  wide: boolean
+  report: React.RefObject<HTMLDivElement>
+  disabled?: boolean
+}) {
+  const institution = useAuthStore(state => state.user?.institution?.name)
+  const title = wide ? 'Sábana de calificaciones' : 'Consolidado de calificaciones'
+  return (
+    <PrintPdfButton disabled={disabled} onClick={() => {
+      const table = report.current?.querySelector('table')
+      if (!table) {
+        toast.info('No hay calificaciones para imprimir en esta vista')
+        return
+      }
+      const opened = printTableReport({
+        table,
+        title,
+        institution,
+        context: [
+          assignment.subject.name,
+          `${assignment.parallel.level.name} ${assignment.parallel.name}`,
+          period,
+          assignment.academicYear.name,
+        ],
+      })
+      if (!opened) toast.error('Permite abrir la vista de impresión para generar el PDF')
+    }} />
+  )
+}
+
 function GradesGrid({ data }: { data: GradesReportData }) {
   const { data: gradingConfig } = useGradingConfig()
   const gradingScaleMax = gradingConfig?.gradingScaleMax ?? 10
-  const { insumos, students } = data
+  const { students } = data
+  const insumos = data.insumos.filter(insumo => insumo.activities.length > 0)
   const allActivities = insumos.flatMap((ins) => ins.activities.map((a) => ({ ...a, insumoName: ins.name })))
 
   if (allActivities.length === 0) {
@@ -288,12 +359,12 @@ function GradesGrid({ data }: { data: GradesReportData }) {
   }
 
   return (
-    <div className="overflow-x-auto rounded-lg border">
+    <div className={gradeReportScroll} role="region" aria-label="Tabla de calificaciones" tabIndex={0}>
       <table className="text-sm border-collapse w-full">
-        <thead>
+        <thead className="sticky top-0 z-20 bg-muted">
           {/* Row 1: Insumo headers */}
           <tr className="bg-muted/60">
-            <th className="sticky left-0 z-20 bg-muted border border-border px-3 py-2 text-left font-semibold w-28 min-w-28 max-w-28 md:w-auto md:min-w-[180px] md:max-w-none">
+            <th className={reportStudentHeading}>
               Estudiante
             </th>
             {insumos.map((ins) => (
@@ -314,7 +385,7 @@ function GradesGrid({ data }: { data: GradesReportData }) {
           </tr>
           {/* Row 2: Activity headers */}
           <tr className="bg-muted/40">
-            <th className="sticky left-0 z-20 bg-muted border border-border px-3 py-1.5" />
+            <th className={reportStudentHeading} />
             {insumos.map((ins) =>
               ins.activities.map((act) => (
                 <th
@@ -345,9 +416,9 @@ function GradesGrid({ data }: { data: GradesReportData }) {
             const overall = row.summary.total
 
             return (
-              <tr key={student.id} className={cn('hover:bg-muted/20', i % 2 === 0 ? 'bg-white' : 'bg-muted/10')}>
-                <td className="sticky left-0 z-10 bg-background border-r-2 border border-border px-3 py-2 font-medium whitespace-nowrap">
-                  <StudentName lastName={student.profile.lastName} firstName={student.profile.firstName} />
+              <tr key={student.id} className={cn('hover:bg-muted/20', i % 2 === 0 ? 'bg-background' : 'bg-muted/10')}>
+                <td className={reportStudentCell}>
+                  <ReportStudentName lastName={student.profile.lastName} firstName={student.profile.firstName} />
                 </td>
                 {insumos.map((ins, idx) =>
                   ins.activities.map((act) => {
@@ -421,17 +492,17 @@ function CompactGrid({ data, examWeight, canEditWeight, onEditWeight }: CompactG
       <EmptyState
         icon={BarChart3}
         title="Sin actividades publicadas"
-        description="Publica actividades para ver el resumen compacto."
+        description="Publica actividades para ver el consolidado."
       />
     )
   }
 
   return (
-    <div className="overflow-x-auto rounded-lg border">
+    <div className={gradeReportScroll} role="region" aria-label="Tabla de calificaciones" tabIndex={0}>
       <table className="text-sm border-collapse w-full">
-        <thead>
+        <thead className="sticky top-0 z-20 bg-muted">
           <tr className="bg-muted/60">
-            <th className="sticky left-0 z-20 bg-muted border border-border px-3 py-2 text-left font-semibold w-28 min-w-28 max-w-28 md:w-auto md:min-w-[180px] md:max-w-none">
+            <th className={reportStudentHeading}>
               Estudiante
             </th>
             {regularInsumos.map((ins) => (
@@ -493,9 +564,9 @@ function CompactGrid({ data, examWeight, canEditWeight, onEditWeight }: CompactG
             const total = row.summary.total
 
             return (
-              <tr key={student.id} className={cn('hover:bg-muted/20', i % 2 === 0 ? 'bg-white' : 'bg-muted/10')}>
-                <td className="sticky left-0 z-10 bg-background border-r-2 border border-border px-3 py-2 font-medium whitespace-nowrap">
-                  <StudentName lastName={student.profile.lastName} firstName={student.profile.firstName} />
+              <tr key={student.id} className={cn('hover:bg-muted/20', i % 2 === 0 ? 'bg-background' : 'bg-muted/10')}>
+                <td className={reportStudentCell}>
+                  <ReportStudentName lastName={student.profile.lastName} firstName={student.profile.firstName} />
                 </td>
                 {insumoAvgs.map((avg, idx) => (
                   <td key={regularInsumos[idx].id} className="border border-border px-3 py-2 text-center tabular-nums">
@@ -679,7 +750,8 @@ function ManualGradesTab({ courseAssignmentId, periodId }: SummaryTabProps) {
   return <ManualInsumoAveragesGrid data={data} />
 }
 
-function SummaryTab({ courseAssignmentId, periodId }: SummaryTabProps) {
+function SummaryTab({ courseAssignmentId, periodId, periodName }: SummaryTabProps & { periodName: string }) {
+  const table = React.useRef<HTMLDivElement>(null)
   const [view, setView] = React.useState<SummaryView>('compact')
   const [editingWeight, setEditingWeight] = React.useState(false)
   const [weightInput, setWeightInput] = React.useState('')
@@ -814,6 +886,8 @@ function SummaryTab({ courseAssignmentId, periodId }: SummaryTabProps) {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start">
+          <GradeReportView wide={view === 'full'} onChange={wide => setView(wide ? 'full' : 'compact')} />
+          <GradeReportPrint assignment={data.assignment} period={periodName} wide={view === 'full'} report={table} disabled={!data.students.length || totalActivities === 0} />
           {canManage && !editingWeight && <Button variant="outline" size="sm" onClick={handleOpenWeightEdit}><Settings2 className="h-4 w-4" /> Porcentajes</Button>}
           {(gradingConfig?.educarEcuadorExportEnabled ?? true) && (
             <Button type="button" variant="outline" size="sm" onClick={exportForEducarEcuador}>
@@ -821,34 +895,13 @@ function SummaryTab({ courseAssignmentId, periodId }: SummaryTabProps) {
               Enviar a Educar Ecuador
             </Button>
           )}
-          <div className="flex rounded-md border overflow-hidden text-xs">
-          <button
-            type="button"
-            onClick={() => setView('compact')}
-            className={cn(
-              'px-3 py-1.5 font-medium transition-colors',
-              view === 'compact' ? 'bg-primary text-primary-foreground' : 'bg-background hover:bg-muted',
-            )}
-          >
-            Compacto
-          </button>
-          <button
-            type="button"
-            onClick={() => setView('full')}
-            className={cn(
-              'px-3 py-1.5 font-medium transition-colors border-l',
-              view === 'full' ? 'bg-primary text-primary-foreground' : 'bg-background hover:bg-muted',
-            )}
-          >
-            Sábana total
-          </button>
-          </div>
         </div>
       </div>
-      {view === 'compact'
-        ? <CompactGrid data={data} examWeight={examWeight} canEditWeight={canManage} onEditWeight={handleOpenWeightEdit} />
-        : <GradesGrid data={data} />
-      }
+      <div ref={table}>
+        {view === 'compact'
+          ? <CompactGrid data={data} examWeight={examWeight} canEditWeight={canManage} onEditWeight={handleOpenWeightEdit} />
+          : <GradesGrid data={data} />}
+      </div>
     </div>
   )
 }
@@ -874,6 +927,7 @@ function AnnualSummaryTab({
   courseAssignmentId: string
   periods: AcademicPeriod[]
 }) {
+  const table = React.useRef<HTMLDivElement>(null)
   const [view, setView] = React.useState<AnnualView>('byPeriod')
   const sortedPeriods = React.useMemo(
     () => [...periods].sort((a, b) => a.periodNumber - b.periodNumber),
@@ -911,35 +965,23 @@ function AnnualSummaryTab({
         <span className="text-sm text-muted-foreground">
           Vista anual · {loaded.length} de {sortedPeriods.length} período(s) con datos
         </span>
-        <div className="grid w-full grid-cols-2 overflow-hidden rounded-md border text-xs sm:flex sm:w-auto sm:self-start">
-          <button
-            type="button"
-            onClick={() => setView('byPeriod')}
-            className={cn(
-              'px-2 py-1.5 text-center font-medium leading-tight transition-colors sm:px-3',
-              view === 'byPeriod' ? 'bg-primary text-primary-foreground' : 'bg-background hover:bg-muted',
-            )}
-          >
-            Promedio por trimestre
-          </button>
-          <button
-            type="button"
-            onClick={() => setView('detail')}
-            className={cn(
-              'border-l px-2 py-1.5 text-center font-medium leading-tight transition-colors sm:px-3',
-              view === 'detail' ? 'bg-primary text-primary-foreground' : 'bg-background hover:bg-muted',
-            )}
-          >
-            Detalle por trimestre
-          </button>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <GradeReportView wide={view === 'detail'} annual onChange={wide => setView(wide ? 'detail' : 'byPeriod')} />
+          <GradeReportPrint
+            assignment={loaded[0].data.assignment}
+            period="Todos los trimestres"
+            wide={view === 'detail'}
+            report={table}
+            disabled={loaded.every(({ data }) => data.students.length === 0)}
+          />
         </div>
       </div>
 
-      {view === 'byPeriod' ? (
-        <AnnualByPeriodGrid periodData={loaded} />
-      ) : (
-        <AnnualDetailGrid periodData={loaded} examWeight={examWeight} />
-      )}
+      <div ref={table}>
+        {view === 'byPeriod'
+          ? <AnnualByPeriodGrid periodData={loaded} />
+          : <AnnualDetailGrid periodData={loaded} examWeight={examWeight} />}
+      </div>
     </div>
   )
 }
@@ -969,11 +1011,11 @@ function AnnualByPeriodGrid({
     .sort(comparePersonNames)
 
   return (
-    <div className="overflow-x-auto rounded-lg border">
+    <div className={gradeReportScroll} role="region" aria-label="Tabla de calificaciones" tabIndex={0}>
       <table className="w-full border-collapse text-sm">
-        <thead>
+        <thead className="sticky top-0 z-20 bg-muted">
           <tr className="bg-muted/60">
-            <th className="sticky left-0 z-20 w-28 min-w-28 max-w-28 md:w-auto md:min-w-[180px] md:max-w-none border border-border bg-muted px-3 py-2 text-left font-semibold">
+            <th className={reportStudentHeading}>
               Estudiante
             </th>
             {periodData.map(({ period }) => (
@@ -991,9 +1033,9 @@ function AnnualByPeriodGrid({
             const perPeriod = totalsByPeriod.map((m) => m.get(s.id) ?? null)
             const annual = mean(perPeriod)
             return (
-              <tr key={s.id} className={cn('hover:bg-muted/20', i % 2 === 0 ? 'bg-white' : 'bg-muted/10')}>
-                <td className="sticky left-0 z-10 whitespace-nowrap border border-r-2 border-border bg-background px-3 py-2 font-medium">
-                  <StudentName lastName={s.lastName} firstName={s.firstName} />
+              <tr key={s.id} className={cn('hover:bg-muted/20', i % 2 === 0 ? 'bg-background' : 'bg-muted/10')}>
+                <td className={reportStudentCell}>
+                  <ReportStudentName lastName={s.lastName} firstName={s.firstName} />
                 </td>
                 {perPeriod.map((v, idx) => (
                   <td key={periodData[idx].period.id} className="border border-border px-3 py-2 text-center tabular-nums">
@@ -1059,14 +1101,14 @@ function AnnualDetailGrid({
     .sort(comparePersonNames)
 
   return (
-    <div className="overflow-x-auto rounded-lg border">
+    <div className={gradeReportScroll} role="region" aria-label="Tabla de calificaciones" tabIndex={0}>
       <table className="w-full border-collapse text-sm">
-        <thead>
+        <thead className="sticky top-0 z-20 bg-muted">
           {/* Fila 1: grupos por trimestre */}
           <tr className="bg-muted/60">
             <th
               rowSpan={2}
-              className="sticky left-0 z-20 w-28 min-w-28 max-w-28 md:w-auto md:min-w-[180px] md:max-w-none border border-border bg-muted px-3 py-2 text-left align-bottom font-semibold"
+              className={reportStudentHeading}
             >
               Estudiante
             </th>
@@ -1138,9 +1180,9 @@ function AnnualDetailGrid({
         </thead>
         <tbody>
           {students.map((s, i) => (
-            <tr key={s.id} className={cn('hover:bg-muted/20', i % 2 === 0 ? 'bg-white' : 'bg-muted/10')}>
-              <td className="sticky left-0 z-10 whitespace-nowrap border border-r-2 border-border bg-background px-3 py-2 font-medium">
-                <StudentName lastName={s.lastName} firstName={s.firstName} />
+            <tr key={s.id} className={cn('hover:bg-muted/20', i % 2 === 0 ? 'bg-background' : 'bg-muted/10')}>
+              <td className={reportStudentCell}>
+                <ReportStudentName lastName={s.lastName} firstName={s.firstName} />
               </td>
               {cols.map((c) => {
                 const summary = c.summaryByStudent.get(s.id)
@@ -2468,7 +2510,6 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
   onOpenPreparatory?: () => void
 }) {
   const qc = useQueryClient()
-  const user = useAuthStore((state) => state.user)
   const { hasAnyRole, hasPermission } = usePermissions()
   const isStudentOrGuardian = hasAnyRole('student', 'guardian')
   const [searchParams] = useSearchParams()
@@ -2504,10 +2545,14 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
   const [activeTab, setActiveTab] = React.useState<Tab>(consultationMode ? 'summary' : 'entry')
   const [filtersExpanded, setFiltersExpanded] = React.useState(false)
   const gradeFiltersId = React.useId()
-  const [selectedAssignmentId, setSelectedAssignmentId] = React.useState(() => requestedAssignmentId || localStorage.getItem('auleka.teacher.last-assignment') || '')
+  const teacherConsultation = consultationMode && !isStudentOrGuardian
+  const assignmentStorageKey = teacherConsultation ? 'auleka.teacher.last-consultation-assignment' : 'auleka.teacher.last-assignment'
+  const [assignmentSelection, setSelectedAssignmentId] = React.useState(() => requestedAssignmentId || localStorage.getItem(assignmentStorageKey) || '')
+  const selectedAssignmentId = teacherConsultation && !assignments.some(assignment => assignment.id === assignmentSelection)
+    ? (assignments.find(assignment => assignment.id === defaultAssignmentId) ?? assignments[0])?.id ?? ''
+    : assignmentSelection
   const [selectedPeriodId, setSelectedPeriodId] = React.useState(() => requestedPeriodId || localStorage.getItem('auleka.teacher.last-period') || '')
   const [selectedActivityId, setSelectedActivityId] = React.useState(requestedActivityId)
-  const [consultationScope, setConsultationScope] = React.useState<'tutor' | 'own'>('tutor')
   const previousAssignmentId = React.useRef(selectedAssignmentId)
   const previousPeriodId = React.useRef(selectedPeriodId)
 
@@ -2521,11 +2566,11 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
   }, [requestedAssignmentId, requestedPeriodId])
 
   React.useEffect(() => {
-    if (assignments.length > 0 && selectedAssignmentId && !assignments.some((assignment) => assignment.id === selectedAssignmentId)) {
+    if (!teacherConsultation && assignments.length > 0 && selectedAssignmentId && !assignments.some((assignment) => assignment.id === selectedAssignmentId)) {
       setSelectedAssignmentId('')
-      if (!isStudentOrGuardian) localStorage.removeItem('auleka.teacher.last-assignment')
+      if (!isStudentOrGuardian) localStorage.removeItem(assignmentStorageKey)
     }
-  }, [assignments, isStudentOrGuardian, selectedAssignmentId])
+  }, [assignments, assignmentStorageKey, isStudentOrGuardian, selectedAssignmentId, teacherConsultation])
 
   React.useEffect(() => {
     if (periods.length > 0 && selectedPeriodId && selectedPeriodId !== ALL_PERIODS && !periods.some((period) => period.id === selectedPeriodId)) {
@@ -2538,10 +2583,10 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
     if (selectedPeriodId) return
     if (isStudentOrGuardian && studentPeriods.length > 0) {
       setSelectedPeriodId(ALL_PERIODS)
-    } else if (isStudentOrGuardian && defaultPeriodId && (selectedAssignmentId || consultationMode)) {
+    } else if (consultationMode && defaultPeriodId) {
       setSelectedPeriodId(defaultPeriodId)
     }
-  }, [consultationMode, defaultPeriodId, isStudentOrGuardian, selectedAssignmentId, selectedPeriodId, studentPeriods.length])
+  }, [consultationMode, defaultPeriodId, isStudentOrGuardian, selectedPeriodId, studentPeriods.length])
 
   const { data: activitiesList = [] } = useQuery({
     queryKey: ['activities', selectedAssignmentId, selectedPeriodId],
@@ -2571,20 +2616,10 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
     () => new Map(gradeCompletion.map((item) => [item.courseAssignmentId, item])),
     [gradeCompletion],
   )
-  const subjectsRequiringReview = gradeCompletion.filter((item) => item.status !== 'complete')
-  const tutorParallelIds = new Set(user?.tutorParallelIds ?? [])
-  const tutoredAssignments = consultationMode
-    ? assignments.filter((assignment) => tutorParallelIds.has(assignment.parallelId))
-    : []
-  const ownAssignments = consultationMode
-    ? teacherDefaults.assignments
-    : assignments
-  const tutoredParallelName = tutoredAssignments[0]
-    ? `${tutoredAssignments[0].parallel?.level?.name ?? ''} ${tutoredAssignments[0].parallel?.name ?? tutoredAssignments[0].parallelName ?? ''}`.trim()
-    : ''
-  const visibleAssignments = consultationMode && tutoredAssignments.length > 0
-    ? consultationScope === 'tutor' ? tutoredAssignments : ownAssignments
-    : ownAssignments
+  const subjectsRequiringReview = gradeCompletion.filter(item =>
+    item.status !== 'complete' && assignments.some(assignment => assignment.id === item.courseAssignmentId),
+  )
+
   const reinforcementEnabled = !!selectedActivity && (
     gradingConfig?.activityGradeReinforcement?.eligibleActivityTypeIds?.includes(selectedActivity.activityTypeId) ?? false
   )
@@ -2698,8 +2733,9 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
   const guardedRemembered = (kind: 'assignment' | 'period', setter: (v: string) => void, current: string) => async (value: string) => {
     if (value === current || !(await confirmDiscard())) return
     setter(value)
-    if (value && value !== ALL_PERIODS) localStorage.setItem(`auleka.teacher.last-${kind}`, value)
-    else localStorage.removeItem(`auleka.teacher.last-${kind}`)
+    const storageKey = kind === 'assignment' ? assignmentStorageKey : 'auleka.teacher.last-period'
+    if (value && value !== ALL_PERIODS) localStorage.setItem(storageKey, value)
+    else localStorage.removeItem(storageKey)
   }
 
   const scoreOf = (g: StudentGrade) =>
@@ -2753,10 +2789,12 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
       : assignment.parallelName
     return parallel ? `${subject} — ${parallel}` : subject
   }
-  const gradebookMode = !consultationMode && activeTab === 'entry'
-  const activeAssignment = gradebookMode ? visibleAssignments.find(assignment => assignment.id === selectedAssignmentId) : undefined
-  const activePeriod = gradebookMode ? periods.find(period => period.id === selectedPeriodId) : undefined
-  const canCollapseFilters = !!activeAssignment && !!activePeriod
+  const compactGradePage = !isStudentOrGuardian && activeTab !== 'manual'
+  const activeAssignment = assignments.find(assignment => assignment.id === selectedAssignmentId)
+  const periodLabel = selectedPeriodId === ALL_PERIODS
+    ? 'Todos los trimestres'
+    : periods.find(period => period.id === selectedPeriodId)?.name
+  const showCompactFilters = compactGradePage && activeAssignment && periodLabel
 
   const renderAssignmentOption = (assignment: (typeof assignments)[number]) => {
     const teacherName = assignment.teacher?.profile
@@ -2780,13 +2818,13 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
   }
 
   return (
-    <div className={cn(gradebookMode ? 'space-y-2' : 'space-y-4', 'sm:space-y-6')}>
+    <div className={cn(compactGradePage ? 'space-y-2' : 'space-y-4', 'sm:space-y-6')}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className={cn(gradebookMode ? 'text-lg sm:text-2xl' : 'text-2xl', 'font-bold tracking-tight')}>
+          <h1 className={cn(compactGradePage ? 'text-lg sm:text-2xl' : 'text-2xl', 'font-bold tracking-tight')}>
             {isStudentOrGuardian ? 'Mis calificaciones' : consultationMode ? 'Consultar notas' : 'Calificar'}
           </h1>
-          <p className={cn('mt-1 text-sm text-muted-foreground', gradebookMode && 'hidden sm:block')}>
+          <p className={cn('mt-1 text-sm text-muted-foreground', compactGradePage && 'hidden sm:block')}>
             {isStudentOrGuardian
               ? 'Consulta tus resultados por trimestre'
               : consultationMode
@@ -2831,34 +2869,7 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
         </div>
       )}
 
-      {!isStudentOrGuardian && consultationMode && tutoredAssignments.length > 0 && (
-        <div className="flex flex-wrap gap-2" aria-label="Tipo de consulta">
-          <Button
-            type="button"
-            variant={consultationScope === 'tutor' ? 'default' : 'outline'}
-            onClick={() => {
-              setConsultationScope('tutor')
-              setSelectedAssignmentId(tutoredAssignments[0]?.id ?? '')
-              setSelectedActivityId('')
-            }}
-          >
-            Mi tutoría{tutoredParallelName ? ` · ${tutoredParallelName}` : ''}
-          </Button>
-          <Button
-            type="button"
-            variant={consultationScope === 'own' ? 'default' : 'outline'}
-            onClick={() => {
-              setConsultationScope('own')
-              setSelectedAssignmentId(ownAssignments[0]?.id ?? '')
-              setSelectedActivityId('')
-            }}
-          >
-            Mis materias
-          </Button>
-        </div>
-      )}
-
-      {canCollapseFilters && (
+      {showCompactFilters && (
         <button
           type="button"
           aria-controls={gradeFiltersId}
@@ -2868,7 +2879,7 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
         >
           <span className="min-w-0">
             <span className="block break-words text-xs font-semibold leading-tight">{assignmentLabel(activeAssignment)}</span>
-            <span className="block text-xs text-muted-foreground">{activePeriod.name}</span>
+            <span className="block text-xs text-muted-foreground">{periodLabel}</span>
           </span>
           <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-primary">
             {filtersExpanded ? 'Ocultar' : 'Cambiar'}
@@ -2878,18 +2889,20 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
       )}
 
       <div id={gradeFiltersId} className={cn(
-        canCollapseFilters && !filtersExpanded ? 'hidden sm:flex' : 'flex',
+        showCompactFilters && !filtersExpanded ? 'hidden sm:flex' : 'flex',
         'flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:gap-4',
       )}>
         {!isStudentOrGuardian && (
           <div className="w-full sm:w-64">
-            <label className="mb-1 block text-sm font-medium">Materia</label>
+            <label htmlFor={`${gradeFiltersId}-subject`} className="mb-1 block text-sm font-medium">
+              Materia
+            </label>
             <Select value={selectedAssignmentId} onValueChange={guardedRemembered('assignment', setSelectedAssignmentId, selectedAssignmentId)}>
-              <SelectTrigger>
-                <SelectValue placeholder="Seleccionar asignación" />
+              <SelectTrigger id={`${gradeFiltersId}-subject`}>
+                <SelectValue placeholder="Seleccionar materia" />
               </SelectTrigger>
               <SelectContent>
-                {visibleAssignments.map(renderAssignmentOption)}
+                {assignments.map(renderAssignmentOption)}
               </SelectContent>
             </Select>
           </div>
@@ -2917,13 +2930,13 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
           </div>
         ) : (
           <div className="w-full sm:w-44">
-            <label className="mb-1 block text-sm font-medium">Período</label>
+            <label htmlFor={`${gradeFiltersId}-period`} className="mb-1 block text-sm font-medium">Período</label>
             <Select
               value={selectedPeriodId}
               onValueChange={guardedRemembered('period', setSelectedPeriodId, selectedPeriodId)}
               disabled={!selectedAssignmentId}
             >
-              <SelectTrigger>
+              <SelectTrigger id={`${gradeFiltersId}-period`}>
                 <SelectValue placeholder="Período" />
               </SelectTrigger>
               <SelectContent>
@@ -2937,21 +2950,19 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
       </div>
 
       {consultationMode && !isStudentOrGuardian && completionPeriodId && subjectsRequiringReview.length > 0 && (
-        <div className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          <div className="flex items-start gap-2">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-            <div>
-              <p className="font-medium">{subjectsRequiringReview.length} {subjectsRequiringReview.length === 1 ? 'materia requiere' : 'materias requieren'} revisión</p>
-              <p className="mt-1 text-xs">
-                {subjectsRequiringReview.map((item) => item.status === 'no_activities'
-                  ? `${item.subject}: sin actividades registradas`
-                  : item.status === 'no_grades'
-                    ? `${item.subject}: sin notas cargadas`
-                    : `${item.subject}: ${item.missing} calificaciones pendientes`).join(' · ')}
-              </p>
-            </div>
-          </div>
-        </div>
+        <details className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+          <summary className="cursor-pointer font-medium">
+            {subjectsRequiringReview.length} {subjectsRequiringReview.length === 1 ? 'materia requiere' : 'materias requieren'} revisión
+          </summary>
+          <ul className="mt-2 space-y-1">
+            {subjectsRequiringReview.map(item => (
+              <li key={item.courseAssignmentId}>
+                {item.subject} · {item.status === 'no_activities' ? 'sin actividades registradas'
+                  : item.status === 'no_grades' ? 'sin notas cargadas' : `${item.missing} calificaciones pendientes`}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
 
       {/* Tab content */}
@@ -2977,7 +2988,7 @@ function GradesPage({ mode, teacherDefaults, onPendingChange, onOpenPreparatory,
         ) : selectedAssignmentId && selectedPeriodId === ALL_PERIODS ? (
           <AnnualSummaryTab courseAssignmentId={selectedAssignmentId} periods={periods} />
         ) : selectedAssignmentId && selectedPeriodId ? (
-          <SummaryTab courseAssignmentId={selectedAssignmentId} periodId={selectedPeriodId} />
+          <SummaryTab courseAssignmentId={selectedAssignmentId} periodId={selectedPeriodId} periodName={periods.find(period => period.id === selectedPeriodId)?.name ?? 'Período académico'} />
         ) : (
           <EmptyState
             icon={BarChart3}

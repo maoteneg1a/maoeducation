@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ClipboardList, FileSpreadsheet, Printer } from 'lucide-react'
+import { ClipboardList, FileSpreadsheet } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/shared/components/ui/button'
+import { PrintPdfButton } from '@/shared/components/ui/print-pdf-button'
 import { Label } from '@/shared/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select'
 import { EmptyState } from '@/shared/components/feedback/empty-state'
@@ -123,9 +124,7 @@ export function AttendanceConsolidated() {
         <Button variant="outline" disabled={!data?.grades.length} onClick={() => data && exportAttendanceConsolidated(data)}>
           <FileSpreadsheet className="mr-2 h-4 w-4" /> Exportar Excel
         </Button>
-        <Button variant="outline" disabled={!data?.grades.length} loading={printing} onClick={openPrintPdf}>
-          <Printer className="mr-2 h-4 w-4" /> Imprimir PDF
-        </Button>
+        <PrintPdfButton disabled={!data?.grades.length} loading={printing} onClick={openPrintPdf} />
       </div>
 
       {!period && <EmptyState icon={ClipboardList} title="No hay períodos configurados para este año lectivo" />}

@@ -6,9 +6,10 @@ import { evaluationLabel, gradeSummaryColumns } from '../lib/grade-columns'
 import { useSearchParams } from 'react-router-dom'
 import * as React from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { BarChart2, ClipboardList, Download, FileSpreadsheet, FileText, MoreHorizontal, Printer, ScrollText, Settings2, Upload } from 'lucide-react'
+import { BarChart2, ClipboardList, Download, FileSpreadsheet, FileText, MoreHorizontal, ScrollText, Settings2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/shared/components/ui/button'
+import { PrintPdfButton } from '@/shared/components/ui/print-pdf-button'
 import { Input } from '@/shared/components/ui/input'
 import { Label } from '@/shared/components/ui/label'
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/shared/components/ui/sheet'
@@ -429,10 +430,7 @@ function BulletinReportTab() {
             {isDownloadingParallel ? 'Generando libretas…' : 'Libretas de todo el paralelo (PDF)'}
           </Button>
           {report && (
-            <Button variant="outline" onClick={() => window.print()} className="w-full sm:w-auto print:hidden">
-              <Printer className="h-4 w-4" />
-              Imprimir
-            </Button>
+            <PrintPdfButton className="w-full sm:w-auto" />
           )}
           {report && (
             <Button
@@ -1004,9 +1002,7 @@ function GradesReportView({ data }: { data: GradesReportData }) {
           <Button variant="outline" size="sm" onClick={() => exportGradesReport(data)} className="w-full sm:w-auto">
             <FileSpreadsheet className="h-4 w-4" /> Exportar Excel
           </Button>
-          <Button variant="outline" size="sm" onClick={() => window.print()} className="w-full sm:w-auto">
-            <Printer className="h-4 w-4" /> Imprimir
-          </Button>
+          <PrintPdfButton className="w-full sm:w-auto" />
         </div>
       </div>
 
@@ -1165,9 +1161,7 @@ function AttendanceReportView({ data }: { data: AttendanceReportData }) {
           <Button variant="outline" size="sm" onClick={() => exportAttendanceReport(data)} className="w-full sm:w-auto">
             <FileSpreadsheet className="h-4 w-4" /> Exportar Excel
           </Button>
-          <Button variant="outline" size="sm" onClick={() => window.print()} className="w-full sm:w-auto">
-            <Printer className="h-4 w-4" /> Imprimir
-          </Button>
+          <PrintPdfButton className="w-full sm:w-auto" />
         </div>
       </div>
 
@@ -1299,9 +1293,7 @@ function EnrollmentReportView({ data }: { data: EnrollmentReportData }) {
           <Button variant="outline" size="sm" onClick={() => exportEnrollmentReport(data)} className="w-full sm:w-auto">
             <FileSpreadsheet className="h-4 w-4" /> Exportar Excel
           </Button>
-          <Button variant="outline" size="sm" onClick={() => window.print()} className="w-full sm:w-auto">
-            <Printer className="h-4 w-4" /> Imprimir
-          </Button>
+          <PrintPdfButton className="w-full sm:w-auto" />
         </div>
       </div>
 
