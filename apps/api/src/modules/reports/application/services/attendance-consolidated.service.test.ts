@@ -53,6 +53,7 @@ describe('consolidado trimestral', () => {
       .mockResolvedValueOnce([subject('legacy', 3, 'present'), subject('math', 2, 'absent')])
     db.classAttendanceRecord.findMany.mockResolvedValue([
       subject('math', 2, 'present'), subject('science', 2, 'present'), subject('science', 3, 'absent'),
+      subject('language', 3, 'late'), subject('arts', 3, 'late'),
     ])
 
     const report = await getAttendanceConsolidated(admin, 'period', grade.id)
@@ -64,15 +65,15 @@ describe('consolidado trimestral', () => {
       },
     }))
     expect(report.grades[0]).toMatchObject({
-      totals: { attended: 4, excused: 1, absent: 2 },
+      totals: { attended: 4, excused: 1, absent: 2, late: 2 },
       parallels: [
         { name: 'A', students: [
-          { name: 'Alvarado Luis', attended: 1, excused: 0, absent: 0 },
-          { name: 'Carrera Ana', attended: 2, excused: 1, absent: 1 },
+          { name: 'Alvarado Luis', attended: 1, excused: 0, absent: 0, late: 0 },
+          { name: 'Carrera Ana', attended: 2, excused: 1, absent: 1, late: 1 },
         ] },
         { name: 'B', students: [
-          { name: 'López Rosa', attended: 1, excused: 0, absent: 1 },
-          { name: 'Vera Luz', attended: 0, excused: 0, absent: 0 },
+          { name: 'López Rosa', attended: 1, excused: 0, absent: 1, late: 1 },
+          { name: 'Vera Luz', attended: 0, excused: 0, absent: 0, late: 0 },
         ] },
       ],
     })
