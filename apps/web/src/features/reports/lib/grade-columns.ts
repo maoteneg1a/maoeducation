@@ -1,7 +1,8 @@
 import type { GradeSummary, GradesReportData } from '../api/reports.api'
 
 type SummaryColumn = {
-  key: keyof Pick<GradeSummary, 'insumosBase' | 'examenAvg' | 'proyectoAvg' | 'summativeAvg' | 'total'>
+  id: string
+  value: (summary: GradeSummary) => number | null | undefined
   label: string
   kind: 'component' | 'formative' | 'summative' | 'total'
 }
@@ -16,16 +17,32 @@ export function gradeSummaryColumns(assignment: GradesReportData['assignment']):
 
   if (hasBoth) {
     columns.push(
-      { key: 'proyectoAvg', label: `Proyecto (${project} %)`, kind: 'component' },
-      { key: 'examenAvg', label: `Examen (${exam} %)`, kind: 'component' },
+      { id: 'proyectoAvg', value: summary => summary.proyectoAvg, label: `Proyecto (${project} %)`, kind: 'component' },
+      { id: 'examenAvg', value: summary => summary.examenAvg, label: `Examen (${exam} %)`, kind: 'component' },
     )
   }
 
-  columns.push({ key: 'insumosBase', label: `Promedio formativa (${100 - sum} %)`, kind: 'formative' })
+  columns.push({ id: 'insumosBase', value: summary => summary.insumosBase, label: `Promedio formativa (${100 - sum} %)`, kind: 'formative' })
   if (sum > 0) {
     const component = hasBoth ? '' : project > 0 ? 'Proyecto · ' : 'Examen · '
-    columns.push({ key: 'summativeAvg', label: `Promedio sumativa (${component}${sum} %)`, kind: 'summative' })
+    columns.push({ id: 'summativeAvg', value: summary => summary.summativeAvg, label: `Promedio sumativa (${component}${sum} %)`, kind: 'summative' })
   }
-  columns.push({ key: 'total', label: 'Promedio del período', kind: 'total' })
+  if (sum < 100) {
+    columns.push({
+      id: 'formativeContribution',
+      value: summary => summary.weightedContributions?.formative,
+      label: `Aporte formativa (${100 - sum} %)`,
+      kind: 'formative',
+    })
+  }
+  if (sum > 0) {
+    columns.push({
+      id: 'summativeContribution',
+      value: summary => summary.weightedContributions?.summative,
+      label: `Aporte sumativa (${sum} %)`,
+      kind: 'summative',
+    })
+  }
+  columns.push({ id: 'total', value: summary => summary.total, label: 'Promedio del período', kind: 'total' })
   return columns
 }

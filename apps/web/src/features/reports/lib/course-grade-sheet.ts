@@ -28,7 +28,9 @@ export function courseGradeSheet(reports: GradesReportData[], wide: boolean) {
             ...insumo.activities.map<Column>(activity => ({
               id: activity.id,
               kind: ['exam', 'project'].includes(activity.activityType.code) ? 'component' : 'activity',
-              label: `${insumo.name} · ${activity.name} (/${Number(activity.maxScore)})`,
+              label: insumo.id === 'no-insumo' && activity.activityType.code === 'project'
+                ? `${activity.name} (/${Number(activity.maxScore)})`
+                : `${insumo.name} · ${activity.name} (/${Number(activity.maxScore)})`,
               score: (row: GradeRow) => row.grades[activity.id],
             })),
             ...(insumo.activities.some(activity => !['exam', 'project'].includes(activity.activityType.code)) || reportedAverages.has(insumo.id)
@@ -41,10 +43,10 @@ export function courseGradeSheet(reports: GradesReportData[], wide: boolean) {
               : []),
           ]),
           ...gradeSummaryColumns(report.assignment).map<Column>(column => ({
-            id: column.key,
+            id: column.id,
             kind: column.kind,
             label: column.label,
-            score: (row: GradeRow) => row.summary[column.key],
+            score: (row: GradeRow) => column.value(row.summary),
           })),
         ]
       : [{ id: 'total', kind: 'total', label: 'Promedio del período', score: row => row.summary.total }]
@@ -53,6 +55,9 @@ export function courseGradeSheet(reports: GradesReportData[], wide: boolean) {
 
   return {
     wide,
+    hasUnweightedTotals: wide && reports.some(report => report.students.some(({ summary }) =>
+      summary.total != null && summary.weightedContributions?.formative === null && summary.weightedContributions.summative === null,
+    )),
     groups: sources.map(({ id, name, columns }) => ({
       id,
       name,
