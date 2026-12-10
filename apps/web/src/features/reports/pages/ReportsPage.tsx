@@ -2,7 +2,7 @@ import { AttendanceConsolidated } from '../components/AttendanceConsolidated'
 import { PreparatoryBulletin } from '@/features/preparatoria/PreparatoryBulletin'
 import { GradeConsultationPage } from '@/features/grades/pages/GradeEntryPage'
 import { BoardConsolidated } from '@/features/course-boards/components/BoardConsolidated'
-import { evaluationLabel, gradeSummaryColumns } from '../lib/grade-columns'
+import { CourseGradesReport } from '../components/CourseGradesReport'
 import { useSearchParams } from 'react-router-dom'
 import * as React from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -30,7 +30,6 @@ import {
   getBulletinBranding,
   getBulletinOptions,
   getEnrollmentReport,
-  getGradesReport,
   getAcademicConsolidated,
   downloadAcademicConsolidatedPdf,
   getConsolidatedOptions,
@@ -44,17 +43,16 @@ import {
   type BulletinBranding,
   type BulletinOptionsData,
   type EnrollmentReportData,
-  type GradesReportData,
   type StudentBulletinData,
   type BulletinSubject,
 } from '../api/reports.api'
-import { exportAcademicConsolidated, exportAttendanceReport, exportEnrollmentReport, exportGradesReport } from '../lib/excel-export'
+import { exportAcademicConsolidated, exportAttendanceReport, exportEnrollmentReport } from '../lib/excel-export'
 import { useAsyncAction } from '@/shared/hooks/useAsyncAction'
 import { useAuthStore } from '@/store/auth.store'
 import { EducarEcuadorDialog } from '../components/EducarEcuadorDialog'
 import { useGradingConfig } from '@/features/settings/hooks/useSettings'
 
-type Tab = 'bulletin' | 'consultation' | 'consolidated' | 'grades' | 'attendance' | 'enrollment'
+type Tab = 'bulletin' | 'consultation' | 'consolidated' | 'grade-sheet' | 'attendance' | 'enrollment'
 
 interface Assignment {
   id: string
@@ -98,7 +96,7 @@ export function ReportsPage({ embedded = false }: { embedded?: boolean }) {
   const isPersonal = useAuthStore((state) => state.user?.institution?.accountType === 'personal')
   const [params, setParams] = useSearchParams()
   const requestedTab = params.get('report')
-  const tab: Tab = requestedTab === 'bulletin' || requestedTab === 'consultation' || requestedTab === 'grades' || requestedTab === 'attendance' || requestedTab === 'enrollment' ? requestedTab : 'consolidated'
+  const tab: Tab = requestedTab === 'bulletin' || requestedTab === 'consultation' || requestedTab === 'grade-sheet' || requestedTab === 'attendance' || requestedTab === 'enrollment' ? requestedTab : requestedTab === 'grades' ? 'grade-sheet' : 'consolidated'
   const setTab = (value: Tab) => setParams((previous) => { const next = new URLSearchParams(previous); next.delete('section'); next.set('report', value); return next })
 
   return (
@@ -108,21 +106,22 @@ export function ReportsPage({ embedded = false }: { embedded?: boolean }) {
       <div className="flex flex-wrap items-center gap-2 border-b pb-3">
         {([
           { id: 'consolidated' as const, label: isPersonal ? 'Consolidado de calificaciones' : 'Consolidado del curso', icon: FileText },
+          { id: 'grade-sheet' as const, label: 'Sábana completa', icon: FileSpreadsheet },
           { id: 'bulletin' as const, label: 'Boletines', icon: ScrollText },
           { id: 'attendance' as const, label: 'Asistencia', icon: ClipboardList },
         ]).map(({ id, label, icon: Icon }) => (
-          <button key={id} type="button" onClick={() => setTab(id)} className={`flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors ${tab === id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}><Icon className="h-4 w-4" />{label}</button>
+          <button key={id} type="button" onClick={() => setTab(id)} aria-current={tab === id ? 'page' : undefined} className={`flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors ${tab === id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}><Icon className="h-4 w-4" />{label}</button>
         ))}
-        <Select value={tab === 'grades' || tab === 'enrollment' ? tab : ''} onValueChange={(value) => setTab(value as Tab)}>
+        <Select value={tab === 'enrollment' ? tab : ''} onValueChange={(value) => setTab(value as Tab)}>
           <SelectTrigger className="h-9 w-auto min-w-40 border-0 text-muted-foreground shadow-none hover:bg-muted hover:text-foreground"><MoreHorizontal className="mr-2 h-4 w-4" /><SelectValue placeholder="Más reportes" /></SelectTrigger>
-          <SelectContent><SelectItem value="grades"><span className="flex items-center gap-2"><FileSpreadsheet className="h-4 w-4" />Reporte por materia</span></SelectItem><SelectItem value="enrollment"><span className="flex items-center gap-2"><FileText className="h-4 w-4" />Nómina</span></SelectItem></SelectContent>
+          <SelectContent><SelectItem value="enrollment"><span className="flex items-center gap-2"><FileText className="h-4 w-4" />Nómina</span></SelectItem></SelectContent>
         </Select>
       </div>
 
       {tab === 'bulletin' && <BulletinReportTab />}
       {tab === 'consultation' && <GradeConsultationPage />}
       {tab === 'consolidated' && <AcademicConsolidatedTab />}
-      {tab === 'grades' && <GradesReportTab />}
+      {tab === 'grade-sheet' && <CourseGradesReport key={requestedTab} startBySubject={requestedTab === 'grades'} />}
       {tab === 'attendance' && <AttendanceReportTab />}
       {tab === 'enrollment' && <EnrollmentReportTab />}
     </div>
@@ -912,142 +911,6 @@ function AttendanceRow({ label, values }: { label: string; values: number[] }) {
 
 function formatScore(value: number | null) {
   return value != null ? value.toFixed(2) : '—'
-}
-
-function GradesReportTab() {
-  const [assignmentId, setAssignmentId] = React.useState('')
-  const [periodId, setPeriodId] = React.useState('')
-  const [enabled, setEnabled] = React.useState(false)
-
-  const { data: assignments = [] } = useQuery({
-    queryKey: ['assignments-report'],
-    queryFn: () => apiGet<Assignment[]>('academic/course-assignments'),
-  })
-
-  const selected = assignments.find((assignment) => assignment.id === assignmentId)
-
-  const { data: periods = [] } = useQuery({
-    queryKey: ['periods-report', selected?.academicYear.id],
-    queryFn: () => apiGet<Period[]>(`academic/years/${selected!.academicYear.id}/periods`),
-    enabled: !!selected,
-  })
-
-  const { data: report, isLoading, isFetching: isGenerating } = useQuery({
-    queryKey: ['report-grades', assignmentId, periodId],
-    queryFn: () => getGradesReport({ courseAssignmentId: assignmentId, periodId }),
-    enabled: enabled && !!assignmentId && !!periodId,
-  })
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-        <div className="w-full space-y-1.5 sm:w-72">
-          <Label>Asignación</Label>
-          <Select value={assignmentId} onValueChange={(value) => {
-            setAssignmentId(value)
-            setPeriodId('')
-            setEnabled(false)
-          }}>
-            <SelectTrigger><SelectValue placeholder="Selecciona asignación" /></SelectTrigger>
-            <SelectContent>
-              {assignments.map((assignment) => (
-                <SelectItem key={assignment.id} value={assignment.id}>
-                  {assignment.parallel.level.name} {assignment.parallel.name} / {assignment.subject.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="w-full space-y-1.5 sm:w-48">
-          <Label>Período</Label>
-          <Select value={periodId} onValueChange={(value) => {
-            setPeriodId(value)
-            setEnabled(false)
-          }} disabled={!assignmentId}>
-            <SelectTrigger><SelectValue placeholder="Período" /></SelectTrigger>
-            <SelectContent>
-              {periods.map((period) => (
-                <SelectItem key={period.id} value={period.id}>
-                  {period.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <Button onClick={() => setEnabled(true)} disabled={!assignmentId || !periodId} loading={isGenerating} className="w-full sm:w-auto">
-          {isGenerating ? 'Generando calificaciones…' : 'Generar reporte'}
-        </Button>
-      </div>
-
-      {isLoading && <PageLoader />}
-      {report && !isLoading && <GradesReportView data={report} />}
-      {!enabled && <EmptyState icon={BarChart2} title="Selecciona asignación y período" description="Luego haz clic en Generar reporte" />}
-    </div>
-  )
-}
-
-function GradesReportView({ data }: { data: GradesReportData }) {
-  const summaryColumns = gradeSummaryColumns(data.assignment)
-  const allActivities = data.insumos.flatMap((insumo) =>
-    insumo.activities.map((activity) => ({ ...activity, insumoName: insumo.name })),
-  )
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-muted-foreground">
-          {data.assignment.parallel.level.name} {data.assignment.parallel.name} · {data.assignment.subject.name} · {data.assignment.academicYear.name}
-        </p>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Button variant="outline" size="sm" onClick={() => exportGradesReport(data)} className="w-full sm:w-auto">
-            <FileSpreadsheet className="h-4 w-4" /> Exportar Excel
-          </Button>
-          <PrintPdfButton className="w-full sm:w-auto" />
-        </div>
-      </div>
-
-      <p className="text-sm text-muted-foreground">Examen y proyecto son componentes de la sumativa. El resumen usa los porcentajes configurados en la asignatura y las notas vigentes del motor de calificaciones.</p>
-
-      <div className="overflow-x-auto rounded-lg border">
-        <table className="w-full min-w-[640px] border-collapse text-xs">
-          <thead>
-            <tr className="bg-muted">
-              <th className="w-8 border px-2 py-1.5 text-left font-medium">#</th>
-              <th className="min-w-[160px] border px-2 py-1.5 text-left font-medium">Estudiante</th>
-              {allActivities.map((activity) => (
-                <th key={activity.id} className="min-w-[56px] border px-2 py-1.5 text-center font-medium">
-                  <div className="text-[10px] text-muted-foreground">{activity.insumoName}</div>
-                  <div>{activity.name}</div>
-                  <div className="text-[10px] font-normal">{evaluationLabel(activity.activityType.code)}</div>
-                  <div className="text-[10px] font-normal">/{Number(activity.maxScore)}</div>
-                </th>
-              ))}
-              {summaryColumns.map((column) => <th key={column.key} className="min-w-[90px] border bg-primary/5 px-2 py-1.5 text-center font-medium">{column.label}</th>)}
-            </tr>
-          </thead>
-          <tbody>
-            {data.students.map((student, index) => (
-              <tr key={student.student.id} className="hover:bg-muted/30">
-                <td className="border px-2 py-1 text-center">{index + 1}</td>
-                <td className="border px-2 py-1">
-                  {student.student.profile.lastName} {student.student.profile.firstName}
-                  {student.student.profile.dni && (
-                    <span className="ml-1 text-[10px] text-muted-foreground">{student.student.profile.dni}</span>
-                  )}
-                </td>
-                {allActivities.map((activity) => (
-                  <td key={activity.id} className="border px-2 py-1 text-center">
-                    {student.grades[activity.id] != null ? Number(student.grades[activity.id]).toFixed(2) : '—'}
-                  </td>
-                ))}
-                {summaryColumns.map((column) => <td key={column.key} className="border bg-primary/5 px-2 py-1 text-center font-semibold tabular-nums">{student.summary[column.key] == null ? '—' : Number(student.summary[column.key]).toFixed(2)}</td>)}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  )
 }
 
 const STATUS_SHORT: Record<string, string> = { present: 'P', absent: 'A', late: 'T', excused: 'J' }

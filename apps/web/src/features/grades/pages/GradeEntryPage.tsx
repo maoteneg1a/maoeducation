@@ -1,3 +1,4 @@
+import { CourseGradesReport } from '@/features/reports/components/CourseGradesReport'
 import { comparePersonNames } from '@/shared/lib/person-name'
 import { PreparatoryGrades } from '@/features/preparatoria/PreparatoryGrades'
 import { StudentName } from '../components/StudentName'
@@ -3144,5 +3145,31 @@ export function GradeEntryPage() {
 }
 
 export function GradeConsultationPage() {
-  return <PreparatoryGrades mode="summary">{props => <GradesPage mode="summary" {...props} />}</PreparatoryGrades>
+  const { hasAnyRole } = usePermissions()
+  const [params, setParams] = useSearchParams()
+  const canOpenCourseReport = !hasAnyRole('student', 'guardian')
+  const showCourseReport = canOpenCourseReport && params.get('view') === 'course-sheet'
+
+  function changeView(open: boolean) {
+    setParams(previous => {
+      const next = new URLSearchParams(previous)
+      if (open) next.set('view', 'course-sheet')
+      else next.delete('view')
+      return next
+    })
+  }
+
+  return (
+    <div className="space-y-3">
+      {canOpenCourseReport && (
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Consulta de notas">
+          <Button type="button" size="sm" variant={showCourseReport ? 'ghost' : 'secondary'} aria-pressed={!showCourseReport} onClick={() => changeView(false)}>Por materia</Button>
+          <Button type="button" size="sm" variant={showCourseReport ? 'secondary' : 'ghost'} aria-pressed={showCourseReport} onClick={() => changeView(true)}>Sábana completa del curso</Button>
+        </div>
+      )}
+      {showCourseReport
+        ? <CourseGradesReport />
+        : <PreparatoryGrades mode="summary">{props => <GradesPage mode="summary" {...props} />}</PreparatoryGrades>}
+    </div>
+  )
 }
