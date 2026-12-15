@@ -64,6 +64,13 @@ export function useInterpretCurriculumContext() {
   })
 }
 
+export function useAnalyzePlanningReference() {
+  return useMutation({
+    mutationFn: aiAssistantApi.analyzePlanningReference,
+    onError: (err) => toast.error(getErrorMessage(err)),
+  })
+}
+
 export function useDraftProject() {
   return useMutation({
     mutationFn: aiAssistantApi.draftProject,

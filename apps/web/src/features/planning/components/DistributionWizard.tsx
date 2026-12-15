@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AlertTriangle, Sparkles, GripVertical, Plus, Trash2, Search, Pencil } from 'lucide-react'
+import { AlertTriangle, FileCheck2, Sparkles, GripVertical, Plus, Trash2, Search, Pencil, Upload } from 'lucide-react'
 import { Button } from '@/shared/components/ui/button'
 import { Badge } from '@/shared/components/ui/badge'
 import { Card } from '@/shared/components/ui/card'
@@ -13,7 +13,7 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog'
 import { getErrorMessage } from '@/shared/lib/utils'
 import { usePeriods } from '@/features/academic/hooks/useAcademic'
-import { useAiEnabled, useDraftSituationBlock, useInterpretCurriculumContext } from '@/features/ai-assistant/hooks/useAiAssistant'
+import { useAiEnabled, useAnalyzePlanningReference, useDraftSituationBlock, useInterpretCurriculumContext } from '@/features/ai-assistant/hooks/useAiAssistant'
 import { useSuggestDistribution, useConfirmDistribution } from '../hooks/usePlanning'
 import { CompetencyAndSaberSelector } from './CompetencyAndSaberSelector'
 import { useCompetenciesForSubject } from '@/features/competency-curriculum/hooks/useCompetencyCurriculum'
@@ -67,6 +67,8 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
   const confirmDistribution = useConfirmDistribution()
   const draftBlock = useDraftSituationBlock()
   const interpretCurriculum = useInterpretCurriculumContext()
+  const analyzeReference = useAnalyzePlanningReference()
+  const referenceInput = React.useRef<HTMLInputElement>(null)
 
   const [academicPeriodId, setAcademicPeriodId] = React.useState('')
   const [weeksCount, setWeeksCount] = React.useState('')
@@ -79,8 +81,9 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
   // antes de que el banco cargue, para el resumen colapsado de cada semana).
   const [competencyCodes, setCompetencyCodes] = React.useState<Record<string, string>>({})
   const [teacherContext, setTeacherContext] = React.useState({
-    topic: '', classroomContext: '', curriculum: '', interpretedCurriculum: '', methodology: '', resources: '', assessment: '',
+    topic: '', classroomContext: '', curriculum: '', interpretedCurriculum: '', methodology: '', resources: '', assessment: '', referencePlanning: '',
   })
+  const [referenceFilename, setReferenceFilename] = React.useState('')
   const [curriculumRecognition, setCurriculumRecognition] = React.useState<string | null>(null)
   const [curriculumDistributed, setCurriculumDistributed] = React.useState(false)
   const [generationProgress, setGenerationProgress] = React.useState<string | null>(null)
@@ -341,6 +344,38 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
               className="min-h-64 resize-y bg-white leading-relaxed"
             />
             <p className="text-xs text-muted-foreground">El ejemplo es editable: cambia escuela, ciudad, grado, metodología, número de actividades o cualquier otra indicación.</p>
+          </div>
+          <div className="space-y-2 rounded-lg border bg-white p-3 sm:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium">Planificación de referencia <span className="font-normal text-muted-foreground">(opcional)</span></p>
+                <p className="text-xs text-muted-foreground">Sube un PDF, Word o TXT. AULEKA aprenderá su estructura y estilo, sin copiar el contenido curricular.</p>
+              </div>
+              <input
+                ref={referenceInput}
+                type="file"
+                accept=".pdf,.doc,.docx,.txt,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  if (!file) return
+                  analyzeReference.mutate(file, { onSuccess: (result) => {
+                    setReferenceFilename(result.filename)
+                    setTeacherContext((current) => ({ ...current, referencePlanning: result.referenceText }))
+                  } })
+                  event.target.value = ''
+                }}
+              />
+              <Button type="button" variant="outline" loading={analyzeReference.isPending} onClick={() => referenceInput.current?.click()}>
+                <Upload className="h-4 w-4" /> {referenceFilename ? 'Cambiar referencia' : 'Subir referencia'}
+              </Button>
+            </div>
+            {referenceFilename && (
+              <div className="flex items-center justify-between gap-2 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+                <span className="flex min-w-0 items-center gap-2"><FileCheck2 className="h-4 w-4 shrink-0" /><span className="truncate">{referenceFilename} · referencia lista</span></span>
+                <Button type="button" variant="ghost" size="sm" onClick={() => { setReferenceFilename(''); setTeacherContext((current) => ({ ...current, referencePlanning: '' })) }}>Quitar</Button>
+              </div>
+            )}
           </div>
           <div className="space-y-1.5 sm:col-span-2">
             <Label>Información curricular e instrucciones</Label>

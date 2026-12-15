@@ -9,7 +9,7 @@ import {
   type FlowColumn,
   type FlowBlock,
 } from '../../../../shared/infrastructure/services/pdf-table-helpers'
-import { getDuaColor, type CompetencyWeekMomentos } from '../../../../shared/domain/pedagogical-methodology'
+import type { CompetencyWeekMomentos } from '../../../../shared/domain/pedagogical-methodology'
 import type { MicrocurricularTemplateConfig, SaberType } from '../../../institution/application/dtos/institution.dto'
 
 export interface MicrocurricularSignatory {
@@ -291,19 +291,12 @@ export function buildPhaseBlocks(
     },
   })
   for (const [i, activity] of activities.entries()) {
-    const text = `${i + 1}. ${activity.text}`
+    const text = `${i + 1}. ${activity.text}${activity.duaCode ? ` (${activity.duaCode})` : ''}`
     const textHeight = doc.font('Helvetica').fontSize(8.5).heightOfString(text, { width: width - 8 })
-    const duaLineHeight = activity.duaCode ? 15 : 0
     blocks.push({
-      height: textHeight + duaLineHeight + 6,
+      height: textHeight + 6,
       draw: (d, x, y, w) => {
         d.font('Helvetica').fontSize(8.5).fillColor('#111111').text(text, x + 4, y + 2, { width: w - 8 })
-        if (activity.duaCode) {
-          const lineY = y + 2 + textHeight + 2
-          d.font('Helvetica-Bold').fontSize(7.5).fillColor('#111111').text('DUA: ', x + 4, lineY, { lineBreak: false })
-          const labelWidth = d.widthOfString('DUA: ')
-          drawBadge(d, x + 4 + labelWidth + 2, lineY - 1, activity.duaCode, { fill: getDuaColor(activity.duaCode) })
-        }
       },
     })
   }

@@ -24,7 +24,7 @@ import {
 } from 'docx'
 import { resolveLogo } from '../../../../shared/infrastructure/services/pdf-helpers'
 import { applyPngWashout } from '../../../../shared/infrastructure/services/png-alpha'
-import { getDuaColor, type CompetencyWeekMomentos } from '../../../../shared/domain/pedagogical-methodology'
+import type { CompetencyWeekMomentos } from '../../../../shared/domain/pedagogical-methodology'
 import type { MicrocurricularTemplateConfig, SaberType } from '../../../institution/application/dtos/institution.dto'
 import type { MicrocurricularPdfData, MicrocurricularWeek } from './microcurricular-pdf.service'
 
@@ -286,22 +286,7 @@ function competencyWeekSection(week: MicrocurricularWeek, headerFill: string, he
     estrategiasParas.push(new Paragraph({ children: [new TextRun({ text: phaseLabelByKey[key], bold: true, size: SIZE_PHASE_LABEL })] }))
     const activities = m.fases[key]?.activities ?? []
     for (const [i, activity] of activities.entries()) {
-      estrategiasParas.push(new Paragraph({ text: `${i + 1}. ${activity.text}` }))
-      if (activity.duaCode) {
-        estrategiasParas.push(
-          new Paragraph({
-            children: [
-              new TextRun({ text: 'DUA: ', bold: true, size: SIZE_DUA }),
-              new TextRun({
-                text: activity.duaCode,
-                bold: true,
-                size: SIZE_DUA,
-                shading: { fill: hex(getDuaColor(activity.duaCode)), type: ShadingType.CLEAR },
-              }),
-            ],
-          }),
-        )
-      }
+      estrategiasParas.push(new Paragraph({ text: `${i + 1}. ${activity.text}${activity.duaCode ? ` (${activity.duaCode})` : ''}` }))
     }
   }
 

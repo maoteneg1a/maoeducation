@@ -23,6 +23,7 @@ export interface DraftSituationBlockDto {
     methodology?: string
     resources?: string
     assessment?: string
+    referencePlanning?: string
   }
 }
 
@@ -82,7 +83,7 @@ export async function draftSituationBlock(
     throw new ConflictError('El número de semanas debe estar entre 1 y 40')
   }
 
-  const situation = await prisma.learningSituation.findFirst({ where: { id: dto.situationId, institutionId } })
+  const situation = await prisma.learningSituation.findFirst({ where: { id: dto.situationId, institutionId }, include: { plan: true } })
   if (!situation) throw new NotFoundError('Situación de aprendizaje no encontrada')
 
   const existingWeeks = await prisma.planningWeek.findMany({
@@ -117,16 +118,33 @@ export async function draftSituationBlock(
   const highestNumber = existingNumbers.size ? Math.max(...existingNumbers) : 0
 
   const isCompetencyModel = !!dto.competencyIds?.length
-  const teacherContext = dto.teacherContext?.interpretedCurriculum?.trim()
-    ? dto.teacherContext
-    : dto.teacherContext?.curriculum?.trim()
+  const previousWeeks = await prisma.planningWeek.findMany({
+    where: {
+      institutionId,
+      situationId: { not: dto.situationId },
+      situation: { plan: { courseAssignmentId: situation.plan.courseAssignmentId, courseAssignment: { teacherId: actorId } } },
+      momentos: { not: Prisma.DbNull },
+    },
+    orderBy: { updatedAt: 'desc' },
+    take: 2,
+    select: { weekNumber: true, momentos: true },
+  })
+  const existingReference = previousWeeks.length
+    ? `Ejemplos recientes del mismo docente y materia (usa solo su estructura y estilo; no copies su contenido):\n${previousWeeks.map((week) => `Semana ${week.weekNumber}: ${JSON.stringify(week.momentos)}`).join('\n').slice(0, 6000)}`
+    : ''
+  const suppliedContext = dto.teacherContext
+    ? { ...dto.teacherContext, referencePlanning: [dto.teacherContext.referencePlanning, existingReference].filter(Boolean).join('\n\n').slice(0, 12000) }
+    : existingReference ? { referencePlanning: existingReference } : undefined
+  const teacherContext = suppliedContext?.interpretedCurriculum?.trim()
+    ? suppliedContext
+    : suppliedContext?.curriculum?.trim()
     ? {
-        ...dto.teacherContext,
+        ...suppliedContext,
         interpretedCurriculum: JSON.stringify(await interpretCurriculumContext(
-          institutionId, actorId, dto.teacherContext.curriculum,
+          institutionId, actorId, suppliedContext.curriculum,
         )),
       }
-    : dto.teacherContext
+    : suppliedContext
 
   // Reserva primero los N slots (reutilizando huecos vacíos, creando el resto) —
   // rápido y secuencial, sin llamadas a IA todavía — y solo después dispara la

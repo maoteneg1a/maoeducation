@@ -13,8 +13,10 @@ import {
 } from '../application/services/multigrade-week-generator.service'
 import type { DraftCompetencyWeekDto, DraftProjectDto, DraftWeekDto } from '../application/dtos/ai-assistant.dto'
 import { PrismaInstitutionRepository } from '../../institution/infrastructure/repositories/prisma-institution.repository'
-import { ForbiddenError } from '../../../shared/domain/errors/app.errors'
+import { BadRequestError, ForbiddenError } from '../../../shared/domain/errors/app.errors'
 import { interpretCurriculumContext } from '../application/services/interpret-curriculum-context.service'
+import { env } from '../../../config/env'
+import { prisma } from '../../../shared/infrastructure/database/prisma'
 
 export default async function aiAssistantRoutes(app: FastifyInstance) {
   const institutionRepo = new PrismaInstitutionRepository()
@@ -30,6 +32,51 @@ export default async function aiAssistantRoutes(app: FastifyInstance) {
     '/ai-assistant/interpret-curriculum-context',
     { preHandler: [requirePermission('planning', 'write', 'own')] },
     async (req, reply) => reply.send(await interpretCurriculumContext(req.user.institutionId, req.user.sub, req.body?.content ?? '')),
+  )
+
+  app.post(
+    '/ai-assistant/planning-reference',
+    { preHandler: [requirePermission('planning', 'write', 'own')] },
+    async (req, reply) => {
+      if (!env.OPENAI_API_KEY) throw new ForbiddenError('La lectura de documentos necesita OPENAI_API_KEY')
+      const file = await req.file()
+      if (!file) throw new BadRequestError('Selecciona una planificación de referencia')
+      const allowed = new Set(['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword', 'text/plain'])
+      if (!allowed.has(file.mimetype)) throw new BadRequestError('Usa un archivo PDF, Word o TXT')
+      const buffer = await file.toBuffer()
+      if (buffer.length > 10 * 1024 * 1024) throw new BadRequestError('El archivo no puede superar 10 MB')
+      const response = await fetch('https://api.openai.com/v1/responses', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: env.OPENAI_PEDAGOGY_MODEL,
+          max_output_tokens: 2200,
+          input: [{ role: 'user', content: [
+            { type: 'input_file', filename: file.filename, file_data: `data:${file.mimetype};base64,${buffer.toString('base64')}`, detail: file.mimetype === 'application/pdf' ? 'low' : undefined },
+            { type: 'input_text', text: 'Analiza esta planificación ecuatoriana como REFERENCIA DE ESTILO, no como currículo para copiar. Resume con fidelidad: estructura y encabezados; cantidad y forma de actividades por momento; modo de escribir códigos DUA; metodología; recursos; actividad evaluativa; técnicas; instrumentos; criterios; nivel de detalle y reglas de redacción. No copies competencias, saberes, indicadores, temas ni actividades específicas. Devuelve texto compacto en español, máximo 6000 caracteres, listo para orientar la generación de otra planificación.' },
+          ] }],
+        }),
+        signal: AbortSignal.timeout(120_000),
+      })
+      const body = await response.json() as { output?: Array<{ content?: Array<{ type?: string; text?: string }> }>; usage?: { input_tokens?: number; output_tokens?: number }; error?: { message?: string } }
+      if (!response.ok) throw new BadRequestError(body.error?.message ?? 'No pudimos leer la planificación de referencia')
+      const referenceText = body.output?.flatMap((item) => item.content ?? []).find((item) => item.type === 'output_text')?.text?.trim()
+      if (!referenceText) throw new BadRequestError('No pudimos reconocer contenido útil en el documento')
+      const inputTokens = body.usage?.input_tokens ?? 0
+      const outputTokens = body.usage?.output_tokens ?? 0
+      await prisma.auditLog.create({ data: {
+        institutionId: req.user.institutionId,
+        userId: req.user.sub,
+        action: 'ai.planning_reference',
+        resourceType: 'planning',
+        newValue: {
+          provider: 'openai', model: env.OPENAI_PEDAGOGY_MODEL, inputTokens, outputTokens,
+          estimatedCostUsd: inputTokens / 1_000_000 * env.OPENAI_PEDAGOGY_INPUT_PER_MILLION + outputTokens / 1_000_000 * env.OPENAI_PEDAGOGY_OUTPUT_PER_MILLION,
+          filename: file.filename,
+        },
+      } })
+      return reply.send({ filename: file.filename, referenceText: referenceText.slice(0, 6000) })
+    },
   )
 
   // Genera un borrador de semana (competencias/indicadores/saberes/momentos DUA) — no guarda nada.

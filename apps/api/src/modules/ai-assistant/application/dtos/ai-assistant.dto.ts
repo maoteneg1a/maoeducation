@@ -83,6 +83,7 @@ export interface DraftCompetencyWeekDto {
     methodology?: string
     resources?: string
     assessment?: string
+    referencePlanning?: string
   }
   weekName?: string
   /** Número de semana dentro del bloque — rota la estrategia/técnica del fallback determinista para que semanas consecutivas no salgan idénticas. */

@@ -158,6 +158,7 @@ export const aiAssistantApi = {
       methodology?: string
       resources?: string
       assessment?: string
+      referencePlanning?: string
     }
   }) => {
     const total = data.weeksCount
@@ -183,6 +184,12 @@ export const aiAssistantApi = {
       window.dispatchEvent(new CustomEvent('planning-generation-progress', { detail: { completed: total, from: total, to: total, total } }))
     }
     return { weeks: [...completed.values()].sort((a, b) => a.weekNumber - b.weekNumber) }
+  },
+
+  analyzePlanningReference: async (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return apiClient.post('ai-assistant/planning-reference', { body: form, timeout: 130_000 }).json<{ filename: string; referenceText: string }>()
   },
 
   /** Genera y guarda TODO el proyecto interdisciplinario a partir de un prompt/idea breve. */

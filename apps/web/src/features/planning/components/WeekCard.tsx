@@ -711,7 +711,7 @@ function CompetencyReviewTabContent({
             <ol className="ml-4 list-decimal space-y-1">
               {(m.fases[key]?.activities ?? []).map((a, i) => (
                 <li key={i}>
-                  {a.text} <span className="text-xs font-mono text-muted-foreground">DUA: [{a.duaCode}]</span>
+                  {a.text} {a.duaCode && <span className="text-xs font-mono text-muted-foreground">({a.duaCode})</span>}
                 </li>
               ))}
             </ol>
