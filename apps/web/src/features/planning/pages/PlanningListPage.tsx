@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
-import { FileText, NotebookPen, Plus, Search, ShieldCheck, Users } from 'lucide-react'
+import { FileText, NotebookPen, Pencil, Plus, Search, ShieldCheck, Trash2, Users } from 'lucide-react'
 import { Button } from '@/shared/components/ui/button'
 import { Badge } from '@/shared/components/ui/badge'
 import { Card } from '@/shared/components/ui/card'
@@ -14,7 +14,7 @@ import { useTeacherDefaults } from '@/features/academic/hooks/useTeacherDefaults
 import { usePlanningModel } from '@/features/settings/hooks/useSettings'
 import { usePersonalClasses } from '@/features/personal/hooks/usePersonalClasses'
 import { useAiEnabled } from '@/features/ai-assistant/hooks/useAiAssistant'
-import { usePlans, useCreatePlan } from '../hooks/usePlanning'
+import { usePlans, useCreatePlan, useDeleteSituation } from '../hooks/usePlanning'
 
 export function PlanningListPage() {
   const navigate = useNavigate()
@@ -29,6 +29,7 @@ export function PlanningListPage() {
 
   const { data: plans = [], isLoading } = usePlans(assignmentIds)
   const createPlan = useCreatePlan()
+  const deleteSituation = useDeleteSituation()
 
   // Aula multigrado: sus miembros no se listan como tarjetas sueltas — se
   // agrupan en una sola tarjeta que lleva al flujo real (experiencia común +
@@ -77,6 +78,11 @@ export function PlanningListPage() {
     && (subjectFilter === 'all' || item.subject === subjectFilter)
     && (gradeFilter === 'all' || item.grade === gradeFilter)
   ))
+
+  const handleDelete = (situationId: string, title: string) => {
+    if (!window.confirm(`¿Eliminar la planificación "${title}"?\n\nTambién se eliminarán todas sus semanas. Esta acción no se puede deshacer.`)) return
+    deleteSituation.mutate(situationId)
+  }
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -164,7 +170,30 @@ export function PlanningListPage() {
                 <div className="flex items-start justify-between gap-2"><span className="rounded-md bg-blue-100 px-2 py-1 text-[10px] font-bold text-blue-700">PLAN</span><span className="text-xs text-muted-foreground">{situation._count?.weeks ?? 0} semanas</span></div>
                 <h2 className="mt-4 line-clamp-2 font-semibold">{situation.title}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">{subject} · {grade}</p>
-                <div className="mt-4 flex items-center justify-between border-t pt-3 text-xs text-muted-foreground"><span>{situation.academicPeriod?.name ?? 'Sin periodo'}</span><span>Abrir planificación →</span></div>
+                <div className="mt-4 flex items-center justify-between gap-2 border-t pt-3">
+                  <span className="text-xs text-muted-foreground">{situation.academicPeriod?.name ?? 'Sin periodo'}</span>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={(event) => { event.stopPropagation(); navigate(`/planning/situations/${situation.id}`) }}
+                    >
+                      <Pencil className="h-3.5 w-3.5" /> Editar
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      loading={deleteSituation.isPending && deleteSituation.variables === situation.id}
+                      disabled={deleteSituation.isPending}
+                      onClick={(event) => { event.stopPropagation(); handleDelete(situation.id, situation.title) }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Eliminar
+                    </Button>
+                  </div>
+                </div>
               </Card>
           ))}
         </div>

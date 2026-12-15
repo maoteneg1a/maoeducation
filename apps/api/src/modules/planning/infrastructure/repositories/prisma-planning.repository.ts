@@ -319,9 +319,6 @@ export class PrismaPlanningRepository {
   async deleteSituation(id: string, institutionId: string) {
     const situation = await prisma.learningSituation.findFirst({ where: { id, institutionId } })
     if (!situation) throw new NotFoundError('Situación de aprendizaje no encontrada')
-    if (situation.status !== 'borrador') {
-      throw new ConflictError('Solo una situación en borrador puede eliminarse')
-    }
     // PlanningWeek no tiene onDelete: Cascade — se borran explícitamente primero.
     await prisma.$transaction([
       prisma.planningWeek.deleteMany({ where: { situationId: id } }),
