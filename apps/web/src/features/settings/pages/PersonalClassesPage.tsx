@@ -219,8 +219,8 @@ export function PersonalClassesPage() {
                 Sube el Excel que ya utilizas <Sparkles className="h-4 w-4 text-blue-600" />
               </p>
               <p className="mt-1 max-w-xl text-sm text-blue-900/75">
-                No necesitas adaptar primero tu archivo. AULEKA reconoce sus columnas, te muestra una vista previa y
-                matricula los estudiantes en el grado que elijas, sin duplicarlos.
+                AULEKA reconoce columnas separadas de nombres, apellidos y cédula. Si el formato no es compatible te lo
+                indicará; nunca dividirá nombres por su cuenta y siempre podrás verificar antes de matricular.
               </p>
             </div>
           </div>

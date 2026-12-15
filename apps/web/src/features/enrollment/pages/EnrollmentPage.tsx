@@ -35,7 +35,7 @@ import { PageLoader } from '@/shared/components/feedback/loading-spinner'
 import { usePermissions } from '@/shared/hooks/usePermissions'
 import { useAuthStore } from '@/store/auth.store'
 import { PersonalParallelsDialog } from '@/features/personal/components/PersonalParallelsDialog'
-import { analyzeSpreadsheet, splitFullName } from '@/shared/lib/smart-spreadsheet-import'
+import { analyzeSpreadsheet } from '@/shared/lib/smart-spreadsheet-import'
 import {
   listEnrollments,
   createEnrollment,
@@ -417,6 +417,7 @@ export function EnrollmentPage() {
   const [importParallelId, setImportParallelId] = useState('')
   const [importResult, setImportResult] = useState<StudentImportResult | null>(null)
   const [importInsight, setImportInsight] = useState<string | null>(null)
+  const [importFormatError, setImportFormatError] = useState<string | null>(null)
 
   // Single enrollment form state
   const [singleYearId, setSingleYearId] = useState('')
@@ -500,6 +501,7 @@ export function EnrollmentPage() {
     setImportRows([])
     setImportResult(null)
     setImportInsight(null)
+    setImportFormatError(null)
     setImportEnroll(true)
     setImportYearId(yearId)
     setImportParallelId(parallelId)
@@ -528,14 +530,25 @@ export function EnrollmentPage() {
   async function handleImportFile(file?: File) {
     if (!file) return
     try {
+      setImportRows([])
+      setImportResult(null)
+      setImportInsight(null)
+      setImportFormatError(null)
       const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true })
       const mapping = await analyzeSpreadsheet(workbook)
+      if (
+        mapping.columns.firstName === null ||
+        mapping.columns.lastName === null ||
+        mapping.columns.firstName === mapping.columns.lastName
+      ) {
+        throw new Error(
+          'Este formato no permite identificar con seguridad las columnas de nombres y apellidos. Descarga la plantilla y copia allí tus estudiantes.',
+        )
+      }
       const sheet = workbook.Sheets[mapping.sheetName]
       const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '', raw: true })
-      const headers = matrix[mapping.headerRow] ?? []
       const get = (row: unknown[], index: number | null) => index === null ? '' : row[index]
       const normalized = matrix.slice(mapping.headerRow + 1).map((row) => {
-        const combined = mapping.columns.fullName === null ? null : splitFullName(get(row, mapping.columns.fullName), headers[mapping.columns.fullName])
         const dateValue = get(row, mapping.columns.birthDate)
         const birthDate = dateValue instanceof Date
           ? dateValue.toISOString().slice(0, 10)
@@ -544,8 +557,8 @@ export function EnrollmentPage() {
         const dni = normalizeStudentDocument(rawDni)
         return {
           dni,
-          firstName: combined?.firstName ?? String(get(row, mapping.columns.firstName)).trim(),
-          lastName: combined?.lastName ?? String(get(row, mapping.columns.lastName)).trim(),
+          firstName: String(get(row, mapping.columns.firstName)).trim(),
+          lastName: String(get(row, mapping.columns.lastName)).trim(),
           ...(birthDate ? { birthDate } : {}),
         }
       }).filter((row) => row.firstName && row.lastName)
@@ -555,7 +568,9 @@ export function EnrollmentPage() {
       setImportResult(null)
       setImportInsight(`${mapping.source === 'ai' ? 'IA' : 'Reconocimiento automático'} · hoja “${mapping.sheetName}” · ${Math.round(mapping.confidence * 100)}% de confianza${mapping.warnings.length ? ` · ${mapping.warnings.join(' · ')}` : ''}`)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo leer el archivo')
+      const message = error instanceof Error ? error.message : 'No se pudo leer el archivo'
+      setImportFormatError(message)
+      toast.error(message)
     } finally {
       if (importFileRef.current) importFileRef.current.value = ''
     }
@@ -989,9 +1004,9 @@ export function EnrollmentPage() {
           </DialogHeader>
           <div className="space-y-4">
             <div className="rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground">
-              Sube el archivo que ya utilizas: AULEKA intentará reconocer automáticamente nombres, apellidos, cédula
-              y fecha de nacimiento aunque los encabezados o su posición sean diferentes. Antes de guardar podrás
-              revisar lo detectado. Los estudiantes existentes se reutilizan y no se duplican.
+              AULEKA busca columnas separadas de <strong>nombres</strong>, <strong>apellidos</strong> y <strong>cédula</strong>.
+              Cada estudiante puede tener uno o varios nombres y apellidos. La IA puede sugerir dónde están las columnas,
+              pero nunca dividirá ni modificará nombres por su cuenta: tú revisarás la vista previa antes de confirmar.
             </div>
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
@@ -1008,6 +1023,11 @@ export function EnrollmentPage() {
                 <Download className="h-4 w-4" /> Descargar plantilla
               </Button>
             </div>
+            {importFormatError && (
+              <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                <strong>El formato no es el indicado.</strong> {importFormatError}
+              </div>
+            )}
             <label className="flex items-start gap-3 rounded-md border p-3 text-sm">
               <input
                 type="checkbox"
@@ -1047,7 +1067,7 @@ export function EnrollmentPage() {
             {importRows.length > 0 && (
               <div className="space-y-2">
                 {importInsight && <p className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800">{importInsight}. El archivo permaneció en tu dispositivo; solo analizamos una estructura anonimizada.</p>}
-                <p className="text-sm font-medium">Vista previa: {importRows.length} estudiante(s)</p>
+                <p className="text-sm font-medium">Verifica antes de confirmar: {importRows.length} estudiante(s)</p>
                 <div className="max-h-64 overflow-auto rounded-md border">
                   <table className="w-full min-w-[640px] text-sm">
                     <thead className="sticky top-0 bg-muted"><tr><th className="p-2 text-left">Cédula</th><th className="p-2 text-left">Apellidos</th><th className="p-2 text-left">Nombres</th><th className="p-2 text-left">Validación</th></tr></thead>
