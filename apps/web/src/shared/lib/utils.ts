@@ -102,3 +102,7 @@ export function hslToHex(hsl: string): string | null {
       .padStart(2, '0')
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`
 }
+
+export function safeSpreadsheetName(s: string) {
+  return s.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '_').slice(0, 80)
+}

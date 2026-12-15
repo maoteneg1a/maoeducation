@@ -1,3 +1,5 @@
+import { buildAttendanceConsolidatedPdf } from '../application/services/attendance-consolidated-pdf.service'
+import { getAttendanceConsolidated, getAttendanceConsolidatedOptions } from '../application/services/attendance-consolidated.service'
 import { preparatoryTeacherScope } from '../../preparatoria/domain/preparatoria-scope'
 import { preparatoryReport } from '../../preparatoria/application/preparatoria.service'
 import { agreementFor } from '../../../shared/infrastructure/services/agreement.service'
@@ -269,6 +271,32 @@ export default async function reportRoutes(app: FastifyInstance) {
       return reply.send(result)
     },
   )
+
+  app.get('/reports/attendance/consolidated/options', {
+    preHandler: [requirePermission('attendance', 'read')],
+  }, (req) => getAttendanceConsolidatedOptions(req.user))
+
+  type AttendanceConsolidatedQuery = { periodId: string; levelId?: string }
+  const attendanceConsolidatedRoute = {
+    preHandler: [requirePermission('attendance', 'read')],
+    schema: {
+      querystring: {
+        type: 'object',
+        required: ['periodId'],
+        properties: { periodId: { type: 'string', minLength: 1 }, levelId: { type: 'string', minLength: 1 } },
+      },
+    },
+  }
+  app.get<{ Querystring: AttendanceConsolidatedQuery }>('/reports/attendance/consolidated', attendanceConsolidatedRoute,
+    (req) => getAttendanceConsolidated(req.user, req.query.periodId, req.query.levelId))
+  app.get<{ Querystring: AttendanceConsolidatedQuery }>('/reports/attendance/consolidated/pdf', attendanceConsolidatedRoute,
+    async (req, reply) => {
+      const data = await getAttendanceConsolidated(req.user, req.query.periodId, req.query.levelId)
+      const pdf = await buildAttendanceConsolidatedPdf(data)
+      return reply.header('Content-Type', 'application/pdf')
+        .header('Content-Disposition', 'inline; filename="consolidado-asistencia.pdf"')
+        .send(pdf)
+    })
 
   // GET /reports/my-grades?periodId=X&studentId=  — student/guardian
   app.get<{ Querystring: { periodId: string; studentId?: string } }>('/reports/my-grades', async (req, reply) => {

@@ -12,6 +12,7 @@ import {
   activityKind,
   toQualitativeCode,
   periodTotal,
+  periodWeightedContributions,
   effectiveActivityScore,
   type InsumoGroupInput,
   type QualitativeBand,
@@ -223,7 +224,7 @@ export class PrismaReportRepository {
           closedPlanId: closedPlans.find((plan) => plan.studentId === e.studentId || plan.participants.some((participant) => participant.studentId === e.studentId))?.id ?? null,
           student: e.student,
           grades: grades.size > 0 ? Object.fromEntries(grades) : {},
-          summary,
+          summary: { ...summary, weightedContributions: periodWeightedContributions(summary, examWeight) },
           manualInsumoAverages: Object.fromEntries(studentManual),
         }
       }),

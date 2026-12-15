@@ -1,39 +1,16 @@
-import { evaluationLabel, gradeSummaryColumns } from './grade-columns'
+import { safeSpreadsheetName } from '@/shared/lib/utils'
 import * as XLSX from 'xlsx'
-import type { AttendanceReportData, EnrollmentReportData, GradesReportData } from '../api/reports.api'
+import type { AttendanceConsolidatedData, AttendanceConsolidatedTotals, AttendanceReportData, EnrollmentReportData } from '../api/reports.api'
 import type { BoardData } from '@/features/course-boards/api/course-boards.api'
 
-function safeName(s: string) {
-  return s.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '_').slice(0, 80)
-}
-
-function download(sheets: Array<{ name: string; rows: Array<Array<string | number | null>> }>, fileName: string) {
+function download(sheets: Array<{ name: string; rows: Array<Array<string | number | null>>; widths?: number[] }>, fileName: string) {
   const wb = XLSX.utils.book_new()
   for (const sheet of sheets) {
     const ws = XLSX.utils.aoa_to_sheet(sheet.rows)
-    ws['!cols'] = (sheet.rows[0] ?? []).map((_, i) => ({ wch: i === 1 ? 32 : 12 }))
+    ws['!cols'] = sheet.widths?.map(wch => ({ wch })) ?? (sheet.rows[0] ?? []).map((_, i) => ({ wch: i === 1 ? 32 : 12 }))
     XLSX.utils.book_append_sheet(wb, ws, sheet.name.slice(0, 31))
   }
-  XLSX.writeFile(wb, `${safeName(fileName)}.xlsx`)
-}
-
-/** Libro de calificaciones: una columna por actividad + promedio del período. */
-export function exportGradesReport(data: GradesReportData) {
-  const acts = data.insumos.flatMap((i) => i.activities.map((a) => ({ ...a, insumo: i.name })))
-  const columns = gradeSummaryColumns(data.assignment)
-  const header = ['#', 'Estudiante', 'Cédula', ...acts.map((a) => `${a.insumo} · ${a.name} · ${evaluationLabel(a.activityType.code)} (/${Number(a.maxScore)})`), ...columns.map((c) => c.label)]
-  const rows = data.students.map((s, i) => [
-    i + 1,
-    `${s.student.profile.lastName} ${s.student.profile.firstName}`,
-    s.student.profile.dni ?? '',
-    ...acts.map((a) => (s.grades[a.id] != null ? Number(Number(s.grades[a.id]).toFixed(2)) : null)),
-    ...columns.map((column) => s.summary[column.key] == null ? null : Number(Number(s.summary[column.key]).toFixed(2))),
-  ])
-  const a = data.assignment
-  download(
-    [{ name: 'Calificaciones', rows: [header, ...rows] }],
-    `Notas_${a.subject.name}_${a.parallel.level.name}_${a.parallel.name}_${a.academicYear.name}`,
-  )
+  XLSX.writeFile(wb, `${safeSpreadsheetName(fileName)}.xlsx`)
 }
 
 /** Consolidado por curso: una fila por estudiante y una columna por materia. */
@@ -104,4 +81,34 @@ export function exportEnrollmentReport(data: EnrollmentReportData) {
     ],
     `Matricula_${data.year.name}`,
   )
+}
+
+export const ATTENDANCE_CONSOLIDATED_COLUMNS = ['Nombre', 'Asistidos', 'Justificados', 'Injustificados', 'Atrasos']
+
+export function attendanceConsolidatedCounts(totals: AttendanceConsolidatedTotals) {
+  return [totals.attended, totals.excused, totals.absent, totals.late]
+}
+
+export function exportAttendanceConsolidated(data: AttendanceConsolidatedData) {
+  const { period, grades } = data
+  const metadata = [
+    [data.institutionName],
+    [period.name, period.academicYear.name],
+    [period.startDate.slice(0, 10), period.endDate.slice(0, 10)],
+  ]
+  const sheets = grades.map((grade, index) => ({
+    name: `${index + 1} ${safeSpreadsheetName(grade.name).replace(/[\[\]]/g, '-')}`,
+    widths: [43, 15, 16, 17, 13],
+    rows: [
+      ...metadata,
+      [grade.name],
+      ATTENDANCE_CONSOLIDATED_COLUMNS,
+      ...grade.parallels.flatMap(parallel => [
+        [`Paralelo ${parallel.name}`],
+        ...parallel.students.map(student => [student.name, ...attendanceConsolidatedCounts(student)]),
+      ]),
+      ['Total del grado', ...attendanceConsolidatedCounts(grade.totals)],
+    ],
+  }))
+  download(sheets, `Asistencia_${period.academicYear.name}_${period.name}`)
 }

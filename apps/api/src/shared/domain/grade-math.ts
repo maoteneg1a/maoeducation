@@ -136,6 +136,19 @@ export function periodTotal(
   return regularAvg
 }
 
+/** Aportes del período cuando el motor aplica los pesos configurados. */
+export function periodWeightedContributions(summary: Pick<PeriodSummary, 'insumosBase' | 'summativeAvg' | 'hasSummative'>, summativeWeight: number) {
+  const { insumosBase, summativeAvg, hasSummative } = summary
+  if (summativeWeight === 0) return { formative: insumosBase, summative: null }
+  if (summativeWeight === 100) return { formative: null, summative: summativeAvg }
+  if (!hasSummative || insumosBase == null || summativeAvg == null) return { formative: null, summative: null }
+
+  return {
+    formative: periodTotal(insumosBase, 0, summativeWeight, true),
+    summative: periodTotal(0, summativeAvg, summativeWeight, true),
+  }
+}
+
 /**
  * Aplica la nota de recuperación pedagógica al total del período según el modo configurado.
  * - replace_if_higher: la nota de recuperación reemplaza el período solo si es mayor.

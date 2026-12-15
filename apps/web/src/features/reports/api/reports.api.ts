@@ -16,7 +16,7 @@ export interface GradesReportData {
     id: string
     name: string
     weight: number | null
-    activities: Array<{ id: string; name: string; sortOrder: number; maxScore: number; activityDate: string | null; activityType: { code: string; name: string }; task?: { id: string; title: string } | null }>
+    activities: Array<{ id: string; activityTypeId: string; name: string; sortOrder: number; maxScore: number; activityDate: string | null; activityType: { code: string; name: string }; task?: { id: string; title: string } | null }>
   }>
   students: Array<{
     closedPlanId?: string | null
@@ -29,6 +29,7 @@ export interface GradesReportData {
 
 /** Resumen canónico calculado en el backend (única fuente de verdad). */
 export interface GradeSummary {
+  weightedContributions?: { formative: number | null; summative: number | null }
   formativeReinforcement?: { mode: 'activity_set' | 'period_formative'; initial: number; result: number; adjusted: number; weight: number; cap: number }
   insumoAvgs: Array<{ id: string; name: string; avg: number | null }>
   insumosBase: number | null
@@ -51,6 +52,45 @@ export interface AttendanceReportData {
   students: Array<{
     student: { id: string; profile: { firstName: string; lastName: string } }
     records: Record<string, string>
+  }>
+}
+
+export interface AttendanceConsolidatedPeriod {
+  id: string
+  name: string
+  startDate: string
+  endDate: string
+  isActive: boolean
+  isClosed: boolean
+}
+
+export interface AttendanceConsolidatedYear {
+  id: string
+  name: string
+  isActive: boolean
+  academicPeriods: AttendanceConsolidatedPeriod[]
+  grades: Array<{ id: string; name: string }>
+}
+
+export interface AttendanceConsolidatedTotals {
+  attended: number
+  excused: number
+  absent: number
+  late: number
+}
+
+export interface AttendanceConsolidatedData {
+  institutionName: string
+  period: AttendanceConsolidatedPeriod & { academicYear: { id: string; name: string } }
+  grades: Array<{
+    id: string
+    name: string
+    totals: AttendanceConsolidatedTotals
+    parallels: Array<{
+      id: string
+      name: string
+      students: Array<AttendanceConsolidatedTotals & { id: string; name: string }>
+    }>
   }>
 }
 
@@ -210,6 +250,21 @@ export async function downloadAcademicConsolidatedPdf(parallelId: string, period
   anchor.download = 'consolidado-calificaciones.pdf'
   anchor.click()
   URL.revokeObjectURL(url)
+}
+
+export function getAttendanceConsolidatedOptions() {
+  return apiGet<AttendanceConsolidatedYear[]>('reports/attendance/consolidated/options')
+}
+
+export function getAttendanceConsolidated(params: { periodId: string; levelId?: string }) {
+  return apiGet<AttendanceConsolidatedData>('reports/attendance/consolidated', params)
+}
+
+export function getAttendanceConsolidatedPdf(params: { periodId: string; levelId?: string }) {
+  return apiClient.get('reports/attendance/consolidated/pdf', {
+    searchParams: { periodId: params.periodId, ...(params.levelId && { levelId: params.levelId }) },
+    timeout: 120_000,
+  }).blob()
 }
 
 export function getAttendanceReport(params: { courseAssignmentId?: string; parallelId?: string; startDate: string; endDate: string }) {
