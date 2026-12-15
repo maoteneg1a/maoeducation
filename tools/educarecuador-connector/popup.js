@@ -9,6 +9,11 @@ const status = document.querySelector('#status')
 let payload = null
 let preview = null
 
+chrome.runtime.onMessage.addListener((message) => {
+  if (message?.type !== 'AULEKA_PROGRESS') return
+  status.textContent = `Guardando ${message.completed} de ${message.total}…`
+})
+
 async function activeTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
   if (!tab?.id || !tab.url?.startsWith('https://academico.educarecuador.gob.ec/')) {
