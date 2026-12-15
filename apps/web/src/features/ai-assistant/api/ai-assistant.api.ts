@@ -144,6 +144,7 @@ export const aiAssistantApi = {
   draftSituationBlock: (data: {
     situationId: string
     weeksCount: number
+    weeklyPeriods?: number
     skillIds?: string[]
     competencyIds?: string[]
     /** Igual que en draftCompetencyWeek — aplica a TODAS las semanas del bloque. */

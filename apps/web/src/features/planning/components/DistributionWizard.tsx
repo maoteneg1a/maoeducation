@@ -59,6 +59,7 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
 
   const [academicPeriodId, setAcademicPeriodId] = React.useState('')
   const [weeksCount, setWeeksCount] = React.useState('')
+  const [weeklyPeriods, setWeeklyPeriods] = React.useState('')
   const [coverageWarning, setCoverageWarning] = React.useState<string | undefined>()
   const [weeksCountWarning, setWeeksCountWarning] = React.useState<string | undefined>()
   const [weeks, setWeeks] = React.useState<(EditableWeek & { key: string })[] | null>(null)
@@ -202,6 +203,7 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
             {
               situationId: result.situation.id,
               weeksCount: weeks.length,
+              weeklyPeriods: weeklyPeriods ? Number(weeklyPeriods) : undefined,
               competencyIds: [...new Set(weeks.flatMap((w) => w.competencyIds))],
               activitiesMode: activitiesMode === 'workload' ? undefined : activitiesMode,
               fixedActivitiesTotal: activitiesMode === 'fixed' ? fixedActivitiesTotal : undefined,
@@ -228,7 +230,7 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
         </p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-3">
         <div className="space-y-1.5">
           <Label>Periodo académico</Label>
           <Select value={academicPeriodId} onValueChange={handlePeriodChange}>
@@ -245,6 +247,11 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
         <div className="space-y-1.5">
           <Label>Número de semanas</Label>
           <Input type="number" min={2} max={40} value={weeksCount} onChange={(e) => setWeeksCount(e.target.value)} />
+        </div>
+        <div className="space-y-1.5">
+          <Label>Períodos por semana</Label>
+          <Input type="number" min={1} max={20} value={weeklyPeriods} onChange={(e) => setWeeklyPeriods(e.target.value)} placeholder="Ej: 6" />
+          <p className="text-xs text-muted-foreground">Cuántas clases de esta materia tienes cada semana.</p>
         </div>
       </div>
 

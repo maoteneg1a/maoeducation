@@ -9,6 +9,7 @@ import { interpretCurriculumContext } from './interpret-curriculum-context.servi
 export interface DraftSituationBlockDto {
   situationId: string
   weeksCount: number
+  weeklyPeriods?: number
   skillIds?: string[]
   competencyIds?: string[]
   /** Igual que en draftCompetencyWeek — aplica a TODAS las semanas del bloque. */
@@ -167,6 +168,7 @@ export async function draftSituationBlock(
               selectedSaberIds: preselectedSaberIdsByNumber.get(slot.weekNumber),
               activitiesMode: dto.activitiesMode,
               fixedActivitiesTotal: dto.fixedActivitiesTotal,
+              weeklyPeriods: dto.weeklyPeriods,
               teacherContext,
             })
           : await draftWeek(institutionId, actorId, {

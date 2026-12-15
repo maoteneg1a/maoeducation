@@ -566,7 +566,7 @@ async function draftCompetencyWeekInner(
       ? phaseCountsFromTotal(totalSabersForWeek)
       : dto.activitiesMode === 'fixed' && dto.fixedActivitiesTotal
         ? phaseCountsFromTotal(dto.fixedActivitiesTotal)
-        : weeklyPhaseCounts(workload.weeklyPeriods)
+        : weeklyPhaseCounts(dto.weeklyPeriods ?? workload.weeklyPeriods)
 
   const deterministic = buildDeterministicCompetencyMethodology(
     duaStrategies,
@@ -623,7 +623,9 @@ async function draftCompetencyWeekInner(
       ? `Modo elegido por el docente: UNA actividad por cada saber movilizado esta semana (${totalSabersForWeek} saberes).`
       : dto.activitiesMode === 'fixed' && dto.fixedActivitiesTotal
         ? `Modo elegido por el docente: número fijo de ${dto.fixedActivitiesTotal} actividades para la semana.`
-        : workload.weeklyPeriods
+        : dto.weeklyPeriods
+          ? `Carga indicada por el docente para este bloque: ${dto.weeklyPeriods} períodos/semana.`
+          : workload.weeklyPeriods
           ? `Carga horaria: ${workload.weeklyPeriods} períodos/semana.`
           : 'Carga horaria no configurada para este grado+materia — densidad estándar.'
   const densityLine = `${activityCountReason} Número de actividades numeradas que DEBES generar por fase: Inicio ${phaseCounts.anticipation}, Desarrollo ${phaseCounts.construction}, Cierre ${phaseCounts.consolidation}. Respeta este número exacto — ni más ni menos. NUNCA menos de 2 actividades en ninguna fase, sin excepción.`

@@ -53,26 +53,42 @@ export async function interpretCurriculumContext(institutionId: string, userId: 
   if (input.length > 20_000) throw new ValidationError('La información curricular no puede superar 20.000 caracteres')
   if (!env.OPENAI_API_KEY) throw new ForbiddenError('No se pudo interpretar la información curricular porque el motor de IA no está configurado')
 
-  const response = await fetch('https://api.openai.com/v1/responses', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: env.OPENAI_PEDAGOGY_MODEL,
-      instructions: 'Eres un analizador curricular ecuatoriano. El docente puede pegar una tabla de Excel/Word, listas o texto libre mezclado. Extrae únicamente lo presente: competencias, indicadores, saberes y sus instrucciones. Conserva literalmente códigos y significado. Relaciona cada indicador y saber con su competencia cuando sea posible; usa cadena vacía si no puede determinarse. No inventes códigos ni contenido. Devuelve estructura JSON.',
-      input,
-      text: { format: { type: 'json_schema', name: 'curriculum_context', strict: true, schema } },
-    }),
-    signal: AbortSignal.timeout(30_000),
-  })
-  const body = await response.json() as {
+  let response: Response
+  try {
+    response = await fetch('https://api.openai.com/v1/responses', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: env.OPENAI_PEDAGOGY_MODEL,
+        instructions: 'Eres un analizador curricular ecuatoriano. El docente puede pegar una tabla de Excel/Word, listas o texto libre mezclado. Extrae únicamente lo presente: competencias, indicadores, saberes y sus instrucciones. Conserva literalmente códigos y significado. Relaciona cada indicador y saber con su competencia cuando sea posible; usa cadena vacía si no puede determinarse. No inventes códigos ni contenido. Devuelve estructura JSON.',
+        input,
+        text: { format: { type: 'json_schema', name: 'curriculum_context', strict: true, schema } },
+      }),
+      signal: AbortSignal.timeout(30_000),
+    })
+  } catch (error) {
+    const detail = error instanceof Error && error.name === 'TimeoutError' ? 'la solicitud tardó demasiado' : 'no hubo conexión con el motor de IA'
+    throw new ValidationError(`No pudimos reconocer la información curricular porque ${detail}. Tu texto se conserva; inténtalo nuevamente`)
+  }
+  let body: {
     output?: Array<{ content?: Array<{ type?: string; text?: string }> }>
     usage?: { input_tokens?: number; output_tokens?: number }
     error?: { message?: string }
   }
+  try {
+    body = await response.json() as typeof body
+  } catch {
+    throw new ValidationError('El motor de IA devolvió una respuesta ilegible. Tu texto se conserva; inténtalo nuevamente')
+  }
   if (!response.ok) throw new ValidationError(`No se pudo reconocer la información curricular: ${body.error?.message ?? 'error temporal del motor de IA'}`)
   const text = body.output?.flatMap((value) => value.content ?? []).find((value) => value.type === 'output_text')?.text
   if (!text) throw new ValidationError('La IA no devolvió una interpretación curricular. Revisa el texto e inténtalo nuevamente')
-  const parsed = JSON.parse(text) as CurriculumInterpretation
+  let parsed: CurriculumInterpretation
+  try {
+    parsed = JSON.parse(text) as CurriculumInterpretation
+  } catch {
+    throw new ValidationError('No pudimos ordenar la respuesta de la IA. Tu texto se conserva; inténtalo nuevamente')
+  }
   const inputTokens = body.usage?.input_tokens ?? 0
   const outputTokens = body.usage?.output_tokens ?? 0
   const estimatedCostUsd = inputTokens / 1_000_000 * env.OPENAI_PEDAGOGY_INPUT_PER_MILLION
@@ -80,7 +96,7 @@ export async function interpretCurriculumContext(institutionId: string, userId: 
   await prisma.auditLog.create({ data: {
     institutionId, userId, action: 'ai.interpret_curriculum_context', resourceType: 'planning_context',
     newValue: { provider: 'openai', model: env.OPENAI_PEDAGOGY_MODEL, inputTokens, outputTokens, estimatedCostUsd, characters: input.length },
-  } })
+  } }).catch((error) => console.warn('[interpretCurriculumContext] no se pudo registrar el consumo:', error))
 
   return parsed
 }

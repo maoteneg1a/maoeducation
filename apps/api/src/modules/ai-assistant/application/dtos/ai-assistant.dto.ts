@@ -72,6 +72,8 @@ export interface DraftCompetencyWeekDto {
   situationId: string
   /** Competencias ya elegidas por el docente en el selector. */
   competencyIds: string[]
+  /** Períodos reales de clase por semana indicados para este bloque (1-20). */
+  weeklyPeriods?: number
   /** Instrucciones escritas o pegadas por el docente. Complementan el catálogo oficial; nunca lo sustituyen silenciosamente. */
   teacherContext?: {
     topic?: string
