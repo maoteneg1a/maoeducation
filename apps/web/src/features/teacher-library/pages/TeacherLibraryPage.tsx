@@ -36,6 +36,7 @@ export function TeacherLibraryPage() {
   const planningOptions = [...new Map(contexts.filter((item) => item.subject === subjectChoice).map((item) => [item.situationId, item])).values()]
   const weekOptions = contexts.filter((item) => item.situationId === situationChoice)
   const classSubjects = [...new Set(classes.map((item) => String(item.metadata.subject ?? 'Sin materia')))]
+  const contextByWeekId = new Map(contexts.map((context) => [context.id, context]))
   const refresh = async () => { await qc.invalidateQueries({ queryKey: ['teacher-library'] }) }
 
   const createSessions = useMutation({
@@ -48,7 +49,19 @@ export function TeacherLibraryPage() {
     onSuccess: async (item) => { await refresh(); setSelectedId(item.id); setMaterialRequest(''); toast.success('Material creado') },
     onError: (error) => toast.error(getErrorMessage(error)),
   })
-  const remove = useMutation({ mutationFn: teacherLibraryApi.remove, onSuccess: async () => { setSelectedId(null); await refresh() }, onError: (error) => toast.error(getErrorMessage(error)) })
+  const remove = useMutation({
+    mutationFn: teacherLibraryApi.remove,
+    onSuccess: async (_, removedId) => {
+      if (selectedId === removedId) setSelectedId(null)
+      await refresh()
+      toast.success('Elemento eliminado')
+    },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  })
+
+  const confirmRemove = (id: string, label: string) => {
+    if (confirm(`¿Eliminar ${label}? También se eliminarán sus recursos generados.`)) remove.mutate(id)
+  }
 
   const chooseWeek = (id: string) => {
     setContextId(id)
@@ -76,11 +89,21 @@ export function TeacherLibraryPage() {
 
     <div className="space-y-6">
       {isLoading ? <p className="text-sm">Cargando…</p> : classes.length === 0 ? <Card className="flex min-h-48 flex-col items-center justify-center text-center text-muted-foreground"><BookOpen className="mb-3 h-9 w-9" /><p>Todavía no tienes clases generadas.</p></Card> : classSubjects.map((subject) => {
-        const grouped = classes.filter((item) => String(item.metadata.subject ?? 'Sin materia') === subject)
-        return <section key={subject} className="space-y-3"><div><h2 className="text-lg font-semibold">{subject}</h2><p className="text-xs text-muted-foreground">{grouped.length} clase{grouped.length === 1 ? '' : 's'} guardada{grouped.length === 1 ? '' : 's'}</p></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{grouped.map((item) => <Card key={item.id} role="button" tabIndex={0} onClick={() => setSelectedId(item.id)} className={`cursor-pointer p-4 transition hover:border-primary/50 hover:shadow-sm ${selected?.id === item.id ? 'border-primary ring-1 ring-primary/20' : ''}`}><div className="flex items-start justify-between gap-2"><Badge>Sesión {String(item.metadata.sessionNumber ?? '')}</Badge><span className="text-xs text-muted-foreground">{items.filter((child) => child.parentId === item.id).length} recursos</span></div><h3 className="mt-3 line-clamp-2 font-semibold">{item.title.replace(/^Sesión \d+ · /, '')}</h3><p className="mt-1 text-xs text-muted-foreground">{String(item.metadata.grade ?? '')} · {String(item.metadata.durationMinutes ?? '')} min</p><p className="mt-4 border-t pt-3 text-xs font-medium text-primary">Abrir clase →</p></Card>)}</div></section>
+        const subjectClasses = classes.filter((item) => String(item.metadata.subject ?? 'Sin materia') === subject)
+        const weekIds = [...new Set(subjectClasses.map((item) => item.planningWeekId ?? `unlinked:${item.id}`))].sort((a, b) => {
+          const weekA = contextByWeekId.get(a)?.weekNumber ?? Number.MAX_SAFE_INTEGER
+          const weekB = contextByWeekId.get(b)?.weekNumber ?? Number.MAX_SAFE_INTEGER
+          return weekA - weekB
+        })
+        return <section key={subject} className="space-y-4"><div><h2 className="text-lg font-semibold">{subject}</h2><p className="text-xs text-muted-foreground">{subjectClasses.length} clase{subjectClasses.length === 1 ? '' : 's'} guardada{subjectClasses.length === 1 ? '' : 's'}</p></div>{weekIds.map((weekId) => {
+          const weekClasses = subjectClasses.filter((item) => (item.planningWeekId ?? `unlinked:${item.id}`) === weekId)
+          const context = contextByWeekId.get(weekId)
+          const weekTitle = context ? `Semana ${context.weekNumber}${context.name ? ` · ${context.name}` : ''}` : 'Sin semana vinculada'
+          return <div key={weekId} className="space-y-2 rounded-xl border bg-muted/10 p-3 sm:p-4"><div><h3 className="font-semibold">{weekTitle}</h3>{context && <p className="text-xs text-muted-foreground">{context.situation}</p>}</div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{weekClasses.map((item) => <Card key={item.id} role="button" tabIndex={0} onClick={() => setSelectedId(item.id)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') setSelectedId(item.id) }} className={`cursor-pointer p-4 transition hover:border-primary/50 hover:shadow-sm ${selected?.id === item.id ? 'border-primary ring-1 ring-primary/20' : ''}`}><div className="flex items-start justify-between gap-2"><Badge>Sesión {String(item.metadata.sessionNumber ?? '')}</Badge><div className="flex items-center gap-1"><span className="text-xs text-muted-foreground">{items.filter((child) => child.parentId === item.id).length} recursos</span><Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" disabled={remove.isPending} aria-label={`Eliminar ${item.title}`} onClick={(event) => { event.stopPropagation(); confirmRemove(item.id, `la sesión ${String(item.metadata.sessionNumber ?? '')}`) }}><Trash2 className="h-4 w-4" /></Button></div></div><h4 className="mt-3 line-clamp-2 font-semibold">{item.title.replace(/^Sesión \d+ · /, '')}</h4><p className="mt-1 text-xs text-muted-foreground">{String(item.metadata.grade ?? '')} · {String(item.metadata.durationMinutes ?? '')} min</p><p className="mt-4 border-t pt-3 text-xs font-medium text-primary">Abrir clase →</p></Card>)}</div></div>
+        })}</section>
       })}
     </div>
 
-    {selected && <Card className="scroll-mt-4 p-5"><div className="space-y-5"><div className="flex flex-wrap items-start justify-between gap-3"><div><Badge>{selected.kind === 'class' ? 'Clase' : 'Material'}</Badge><h2 className="mt-2 text-xl font-semibold">{selected.title}</h2></div><div className="flex gap-2"><Button variant="outline" size="sm" onClick={() => teacherLibraryApi.downloadPdf(selected)}><Download className="h-4 w-4" /> PDF</Button><Button variant="ghost" size="icon" className="text-destructive" onClick={() => confirm('¿Eliminar este elemento?') && remove.mutate(selected.id)}><Trash2 className="h-4 w-4" /></Button></div></div><pre className="whitespace-pre-wrap rounded-lg border bg-muted/20 p-4 font-sans text-sm leading-6">{selected.content}</pre>{selected.kind === 'class' && <div className="space-y-3 border-t pt-4"><div><h3 className="font-semibold">Generar recursos para esta clase</h3><p className="text-xs text-muted-foreground">Crea una ficha, rúbrica, cuestionario, lectura, organizador o solucionario.</p></div><div className="flex flex-col gap-2 sm:flex-row"><Input value={materialRequest} onChange={(event) => setMaterialRequest(event.target.value)} placeholder="Ej. ficha con 10 ejercicios y solucionario" /><Button loading={createMaterial.isPending} disabled={!materialRequest.trim()} onClick={() => createMaterial.mutate({ id: selected.id, text: materialRequest })}><FilePlus2 className="h-4 w-4" /> Generar recurso</Button></div>{children.length > 0 && <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{children.map((item) => <button key={item.id} onClick={() => setSelectedId(item.id)} className="rounded-md border p-3 text-left text-sm hover:border-primary"><span className="font-medium">{item.title}</span></button>)}</div>}</div>}</div></Card>}
+    {selected && <Card className="scroll-mt-4 p-5"><div className="space-y-5"><div className="flex flex-wrap items-start justify-between gap-3"><div><Badge>{selected.kind === 'class' ? 'Clase' : 'Material'}</Badge><h2 className="mt-2 text-xl font-semibold">{selected.title}</h2></div><div className="flex gap-2"><Button variant="outline" size="sm" onClick={() => teacherLibraryApi.downloadPdf(selected)}><Download className="h-4 w-4" /> PDF</Button><Button variant="ghost" size="icon" className="text-destructive" disabled={remove.isPending} aria-label={`Eliminar ${selected.title}`} onClick={() => confirmRemove(selected.id, selected.kind === 'class' ? 'esta clase' : 'este material')}><Trash2 className="h-4 w-4" /></Button></div></div><pre className="whitespace-pre-wrap rounded-lg border bg-muted/20 p-4 font-sans text-sm leading-6">{selected.content}</pre>{selected.kind === 'class' && <div className="space-y-3 border-t pt-4"><div><h3 className="font-semibold">Generar recursos para esta clase</h3><p className="text-xs text-muted-foreground">Crea una ficha, rúbrica, cuestionario, lectura, organizador o solucionario.</p></div><div className="flex flex-col gap-2 sm:flex-row"><Input value={materialRequest} onChange={(event) => setMaterialRequest(event.target.value)} placeholder="Ej. ficha con 10 ejercicios y solucionario" /><Button loading={createMaterial.isPending} disabled={!materialRequest.trim()} onClick={() => createMaterial.mutate({ id: selected.id, text: materialRequest })}><FilePlus2 className="h-4 w-4" /> Generar recurso</Button></div>{children.length > 0 && <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{children.map((item) => <button key={item.id} onClick={() => setSelectedId(item.id)} className="rounded-md border p-3 text-left text-sm hover:border-primary"><span className="font-medium">{item.title}</span></button>)}</div>}</div>}</div></Card>}
   </div>
 }
