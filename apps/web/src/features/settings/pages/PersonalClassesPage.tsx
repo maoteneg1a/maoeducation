@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { Input } from '@/shared/components/ui/input'
 import { toast } from 'sonner'
-import { Plus, Trash2, AlertTriangle } from 'lucide-react'
+import { Plus, Trash2, AlertTriangle, ArrowRight, CheckCircle2, Users, ClipboardCheck, Library } from 'lucide-react'
 import { Button } from '@/shared/components/ui/button'
 import { Label } from '@/shared/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/shared/components/ui/card'
@@ -50,6 +50,7 @@ export function PersonalClassesPage() {
   const [multigradeEnabled, setMultigradeEnabled] = useState(false)
   const [allowSuperiorExtension, setAllowSuperiorExtension] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
+  const [justSaved, setJustSaved] = useState(false)
 
   useEffect(() => {
     if (!data) return
@@ -192,6 +193,7 @@ export function PersonalClassesPage() {
       }
       const institution = useAuthStore.getState().user?.institution
       if (institution) setInstitution({ ...institution, multigradeEnabled })
+      setJustSaved(true)
     } catch (error) {
       toast.error(getErrorMessage(error))
     }
@@ -362,9 +364,44 @@ export function PersonalClassesPage() {
 
       <div className="flex justify-end">
         <Button type="button" onClick={handleSave} disabled={save.isPending}>
-          {save.isPending ? 'Guardando…' : 'Guardar cambios'}
+          {save.isPending ? 'Guardando…' : data.rows.length === 0 ? 'Guardar y continuar' : 'Guardar cambios'}
         </Button>
       </div>
+
+      {(justSaved || data.rows.length > 0) && (
+        <Card className="border-emerald-200 bg-emerald-50/60">
+          <CardHeader>
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                <CheckCircle2 className="h-5 w-5" />
+              </span>
+              <div>
+                <CardTitle className="text-base">Tu aula y materias están listas</CardTitle>
+                <CardDescription>AULEKA ya creó internamente el curso, el paralelo y las asignaciones. Continúa con tus estudiantes.</CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <Button asChild className="w-full sm:w-auto">
+              <Link to="/enrollment"><Users className="h-4 w-4" /> Siguiente: importar estudiantes <ArrowRight className="h-4 w-4" /></Link>
+            </Button>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <Link to="/enrollment" className="rounded-lg border bg-white p-3 transition hover:border-primary/50">
+                <span className="flex items-center gap-2 text-sm font-semibold"><Users className="h-4 w-4 text-primary" /> 1. Estudiantes</span>
+                <span className="mt-1 block text-xs text-muted-foreground">Importa el Excel que ya tienes o agrégalos manualmente.</span>
+              </Link>
+              <Link to="/grades" className="rounded-lg border bg-white p-3 transition hover:border-primary/50">
+                <span className="flex items-center gap-2 text-sm font-semibold"><ClipboardCheck className="h-4 w-4 text-primary" /> 2. Calificaciones</span>
+                <span className="mt-1 block text-xs text-muted-foreground">Registra notas para calcular promedios y detectar alertas.</span>
+              </Link>
+              <Link to="/teacher-library" className="rounded-lg border bg-white p-3 transition hover:border-primary/50">
+                <span className="flex items-center gap-2 text-sm font-semibold"><Library className="h-4 w-4 text-primary" /> 3. Clases y materiales</span>
+                <span className="mt-1 block text-xs text-muted-foreground">Crea clases, fichas, rúbricas y solucionarios con tu contexto.</span>
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+      )}
     </div>
   )
 }
