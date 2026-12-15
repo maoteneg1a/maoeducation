@@ -76,8 +76,8 @@ export interface DraftCompetencyWeekDto {
   teacherContext?: {
     topic?: string
     classroomContext?: string
-    competencies?: string
-    sabers?: string
+    curriculum?: string
+    interpretedCurriculum?: string
     methodology?: string
     resources?: string
     assessment?: string

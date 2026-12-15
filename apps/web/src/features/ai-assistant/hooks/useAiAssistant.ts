@@ -57,6 +57,13 @@ export function useDraftSituationBlock() {
   })
 }
 
+export function useInterpretCurriculumContext() {
+  return useMutation({
+    mutationFn: aiAssistantApi.interpretCurriculumContext,
+    onError: (err) => toast.error(getErrorMessage(err)),
+  })
+}
+
 export function useDraftProject() {
   return useMutation({
     mutationFn: aiAssistantApi.draftProject,

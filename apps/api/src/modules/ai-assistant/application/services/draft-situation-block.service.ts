@@ -4,6 +4,7 @@ import { NotFoundError, ConflictError } from '../../../../shared/domain/errors/a
 import { draftWeek } from './planning-ai.service'
 import { draftCompetencyWeek } from './competency-pedagogical-generator.service'
 import type { DraftWeekResult, DraftCompetencyWeekResult } from '../dtos/ai-assistant.dto'
+import { interpretCurriculumContext } from './interpret-curriculum-context.service'
 
 export interface DraftSituationBlockDto {
   situationId: string
@@ -16,8 +17,8 @@ export interface DraftSituationBlockDto {
   teacherContext?: {
     topic?: string
     classroomContext?: string
-    competencies?: string
-    sabers?: string
+    curriculum?: string
+    interpretedCurriculum?: string
     methodology?: string
     resources?: string
     assessment?: string
@@ -115,6 +116,16 @@ export async function draftSituationBlock(
   const highestNumber = existingNumbers.size ? Math.max(...existingNumbers) : 0
 
   const isCompetencyModel = !!dto.competencyIds?.length
+  const teacherContext = dto.teacherContext?.interpretedCurriculum?.trim()
+    ? dto.teacherContext
+    : dto.teacherContext?.curriculum?.trim()
+    ? {
+        ...dto.teacherContext,
+        interpretedCurriculum: JSON.stringify(await interpretCurriculumContext(
+          institutionId, actorId, dto.teacherContext.curriculum,
+        )),
+      }
+    : dto.teacherContext
 
   // Reserva primero los N slots (reutilizando huecos vacíos, creando el resto) —
   // rápido y secuencial, sin llamadas a IA todavía — y solo después dispara la
@@ -156,7 +167,7 @@ export async function draftSituationBlock(
               selectedSaberIds: preselectedSaberIdsByNumber.get(slot.weekNumber),
               activitiesMode: dto.activitiesMode,
               fixedActivitiesTotal: dto.fixedActivitiesTotal,
-              teacherContext: dto.teacherContext,
+              teacherContext,
             })
           : await draftWeek(institutionId, actorId, {
               situationId: dto.situationId,

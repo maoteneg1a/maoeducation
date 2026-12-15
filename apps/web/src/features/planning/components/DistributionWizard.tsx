@@ -11,7 +11,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/shared/components/ui/select'
 import { usePeriods } from '@/features/academic/hooks/useAcademic'
-import { useAiEnabled, useDraftSituationBlock } from '@/features/ai-assistant/hooks/useAiAssistant'
+import { useAiEnabled, useDraftSituationBlock, useInterpretCurriculumContext } from '@/features/ai-assistant/hooks/useAiAssistant'
 import { useSuggestDistribution, useConfirmDistribution } from '../hooks/usePlanning'
 import { CompetencyAndSaberSelector } from './CompetencyAndSaberSelector'
 import { useCompetenciesForSubject } from '@/features/competency-curriculum/hooks/useCompetencyCurriculum'
@@ -55,6 +55,7 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
   const suggestDistribution = useSuggestDistribution()
   const confirmDistribution = useConfirmDistribution()
   const draftBlock = useDraftSituationBlock()
+  const interpretCurriculum = useInterpretCurriculumContext()
 
   const [academicPeriodId, setAcademicPeriodId] = React.useState('')
   const [weeksCount, setWeeksCount] = React.useState('')
@@ -71,8 +72,9 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
   const [activitiesMode, setActivitiesMode] = React.useState<'workload' | 'per_saber' | 'fixed'>('workload')
   const [fixedActivitiesTotal, setFixedActivitiesTotal] = React.useState(6)
   const [teacherContext, setTeacherContext] = React.useState({
-    topic: '', classroomContext: '', competencies: '', sabers: '', methodology: '', resources: '', assessment: '',
+    topic: '', classroomContext: '', curriculum: '', interpretedCurriculum: '', methodology: '', resources: '', assessment: '',
   })
+  const [curriculumRecognition, setCurriculumRecognition] = React.useState<string | null>(null)
   const { data: competencyBank = [] } = useCompetenciesForSubject(subjectId, subnivel)
   React.useEffect(() => {
     if (competencyBank.length === 0) return
@@ -126,6 +128,43 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
         },
       },
     )
+  }
+
+  const handleRecognizeCurriculum = () => {
+    const content = teacherContext.curriculum.trim()
+    const count = Number(weeksCount)
+    if (!content || !count || count < 2) return
+    interpretCurriculum.mutate(content, {
+      onSuccess: (result) => {
+        setTeacherContext((current) => ({ ...current, interpretedCurriculum: JSON.stringify(result) }))
+        const normalizeCode = (code: string) => code.trim().replace(/[.;:,]+$/, '').toUpperCase()
+        const recognizedCodes = new Set(result.competencies.map((item) => normalizeCode(item.code)))
+        const matched = competencyBank.filter((item) => recognizedCodes.has(normalizeCode(item.code)))
+        const matchedIds = new Set(matched.map((item) => item.id))
+        const next = Array.from({ length: count }, (_, index) => {
+          const assigned = matched.filter((_, competencyIndex) => competencyIndex % count === index)
+          const effective = assigned.length > 0 ? assigned : matched.length > 0 ? [matched[index % matched.length]] : []
+          const indicatorCodes = new Set(
+            result.indicators
+              .filter((indicator) => effective.some((competency) => normalizeCode(competency.code) === normalizeCode(indicator.competencyCode)))
+              .map((indicator) => normalizeCode(indicator.code)),
+          )
+          return {
+            key: nextWeekKey(), weekNumber: index + 1,
+            competencyIds: effective.map((item) => item.id),
+            saberIds: [],
+            indicatorIds: effective.flatMap((item) => (item.indicators ?? []).filter((indicator) => indicatorCodes.has(normalizeCode(indicator.code))).map((indicator) => indicator.id)),
+          }
+        })
+        setWeeks(next)
+        setExpandedKey(next[0]?.key ?? null)
+        setCurriculumRecognition(
+          matched.length > 0
+            ? `Reconocimos ${result.competencies.length} competencia(s), ${result.indicators.length} indicador(es) y ${result.sabers.length} saber(es). ${matchedIds.size} competencia(s) coinciden con el catálogo y ya están distribuidas; puedes ajustarlas manualmente.`
+            : `Reconocimos el contenido, pero sus competencias no coinciden por código con el catálogo oficial de esta materia. El texto sí se usará como contexto; selecciona manualmente las competencias oficiales abajo.`,
+        )
+      },
+    })
   }
 
   const updateWeek = (key: string, patch: Partial<EditableWeek>) => {
@@ -223,8 +262,24 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
             <Input id="planning-topic" value={teacherContext.topic} onChange={(e) => setTeacherContext((value) => ({ ...value, topic: e.target.value }))} placeholder="Ej: La tradición oral de mi comunidad" maxLength={300} />
           </div>
           <ContextField label="Contexto del grupo o necesidad de aprendizaje" value={teacherContext.classroomContext} onChange={(classroomContext) => setTeacherContext((current) => ({ ...current, classroomContext }))} placeholder="Características del grupo, realidad local, necesidades o adaptaciones…" />
-          <ContextField label="Competencias o énfasis de mi institución" value={teacherContext.competencies} onChange={(competencies) => setTeacherContext((current) => ({ ...current, competencies }))} placeholder="Pega aquí las competencias que te entregaron o el énfasis que deseas trabajar…" />
-          <ContextField label="Saberes o contenidos que deseo trabajar" value={teacherContext.sabers} onChange={(sabers) => setTeacherContext((current) => ({ ...current, sabers }))} placeholder="Pega tus saberes, contenidos, temas o subtemas…" />
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label>Información curricular e instrucciones</Label>
+            <Textarea
+              value={teacherContext.curriculum}
+              onChange={(event) => setTeacherContext((current) => ({ ...current, curriculum: event.target.value, interpretedCurriculum: '' }))}
+              placeholder="Pega todo junto: competencias, indicadores, saberes y tus indicaciones. Puede ser una tabla copiada desde Excel o Word, una lista o texto normal."
+              maxLength={20000}
+              className="min-h-48 bg-white font-mono text-sm"
+            />
+            <p className="text-xs text-muted-foreground">AULEKA reconocerá la estructura automáticamente. No necesitas ordenar ni separar la información.</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="button" variant="outline" onClick={handleRecognizeCurriculum} loading={interpretCurriculum.isPending} disabled={!teacherContext.curriculum.trim() || !weeksCount || Number(weeksCount) < 2}>
+                <Sparkles className="h-4 w-4" /> Reconocer y organizar por semanas
+              </Button>
+              <span className="text-xs text-muted-foreground">Después podrás mover, agregar o quitar cada elemento.</span>
+            </div>
+            {curriculumRecognition && <p className="rounded-md border border-blue-200 bg-white px-3 py-2 text-sm text-blue-900">{curriculumRecognition}</p>}
+          </div>
           <ContextField label="Metodología y orientaciones DUA" value={teacherContext.methodology} onChange={(methodology) => setTeacherContext((current) => ({ ...current, methodology }))} placeholder="Ej: aprendizaje cooperativo, trabajo por estaciones…" />
           <ContextField label="Recursos realmente disponibles" value={teacherContext.resources} onChange={(resources) => setTeacherContext((current) => ({ ...current, resources }))} placeholder="Ej: pizarra, cuadernos, material reciclado; sin internet…" />
           <ContextField label="Cómo deseas evaluar" value={teacherContext.assessment} onChange={(assessment) => setTeacherContext((current) => ({ ...current, assessment }))} placeholder="Producto esperado, técnica, instrumento o criterios particulares…" />

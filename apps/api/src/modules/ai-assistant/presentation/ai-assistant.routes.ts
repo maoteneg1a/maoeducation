@@ -14,6 +14,7 @@ import {
 import type { DraftCompetencyWeekDto, DraftProjectDto, DraftWeekDto } from '../application/dtos/ai-assistant.dto'
 import { PrismaInstitutionRepository } from '../../institution/infrastructure/repositories/prisma-institution.repository'
 import { ForbiddenError } from '../../../shared/domain/errors/app.errors'
+import { interpretCurriculumContext } from '../application/services/interpret-curriculum-context.service'
 
 export default async function aiAssistantRoutes(app: FastifyInstance) {
   const institutionRepo = new PrismaInstitutionRepository()
@@ -24,6 +25,12 @@ export default async function aiAssistantRoutes(app: FastifyInstance) {
       throw new ForbiddenError('Esta funcionalidad no está habilitada para tu institución')
     }
   })
+
+  app.post<{ Body: { content: string } }>(
+    '/ai-assistant/interpret-curriculum-context',
+    { preHandler: [requirePermission('planning', 'write', 'own')] },
+    async (req, reply) => reply.send(await interpretCurriculumContext(req.user.institutionId, req.user.sub, req.body?.content ?? '')),
+  )
 
   // Genera un borrador de semana (competencias/indicadores/saberes/momentos DUA) — no guarda nada.
   app.post<{ Body: DraftWeekDto }>(

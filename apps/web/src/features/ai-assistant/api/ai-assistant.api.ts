@@ -79,6 +79,13 @@ export interface DraftSituationBlockResult {
   weeks: DraftedBlockWeek[]
 }
 
+export interface CurriculumInterpretation {
+  competencies: Array<{ code: string; description: string }>
+  indicators: Array<{ code: string; description: string; competencyCode: string }>
+  sabers: Array<{ code: string; description: string; type: 'declarativo' | 'procedimental' | 'actitudinal' | 'no_especificado'; competencyCode: string }>
+  teacherInstructions: string[]
+}
+
 export interface DraftedProjectContribution {
   contributionId: string
   contribucion: string
@@ -109,6 +116,8 @@ export interface DraftProjectResult {
 export const aiAssistantApi = {
   getAiConfig: () => apiGet<AiConfig>('institution/ai-config'),
   getAiUsage: () => apiGet<AiBudgetUsage>('institution/ai-usage'),
+  interpretCurriculumContext: (content: string) =>
+    apiPost<CurriculumInterpretation>('ai-assistant/interpret-curriculum-context', { content }, { timeout: 45_000 }),
 
   draftWeek: (data: { situationId: string; skillIds: string[]; weekName?: string }) =>
     apiPost<DraftWeekResult>('ai-assistant/draft-week', data),
@@ -143,8 +152,8 @@ export const aiAssistantApi = {
     teacherContext?: {
       topic?: string
       classroomContext?: string
-      competencies?: string
-      sabers?: string
+      curriculum?: string
+      interpretedCurriculum?: string
       methodology?: string
       resources?: string
       assessment?: string
