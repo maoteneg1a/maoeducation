@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AlertTriangle, Sparkles, ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react'
+import { AlertTriangle, Sparkles, GripVertical, Plus, Trash2, Search, Pencil } from 'lucide-react'
 import { Button } from '@/shared/components/ui/button'
 import { Badge } from '@/shared/components/ui/badge'
 import { Card } from '@/shared/components/ui/card'
@@ -10,12 +10,13 @@ import { Label } from '@/shared/components/ui/label'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/shared/components/ui/select'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog'
 import { usePeriods } from '@/features/academic/hooks/useAcademic'
 import { useAiEnabled, useDraftSituationBlock, useInterpretCurriculumContext } from '@/features/ai-assistant/hooks/useAiAssistant'
 import { useSuggestDistribution, useConfirmDistribution } from '../hooks/usePlanning'
 import { CompetencyAndSaberSelector } from './CompetencyAndSaberSelector'
 import { useCompetenciesForSubject } from '@/features/competency-curriculum/hooks/useCompetencyCurriculum'
-import { competencyCurriculumApi } from '@/features/competency-curriculum/api/competency-curriculum.api'
+import { competencyCurriculumApi, type Competency } from '@/features/competency-curriculum/api/competency-curriculum.api'
 import type { SuggestedWeekDistribution } from '../api/planning.api'
 
 interface DistributionWizardProps {
@@ -64,7 +65,6 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
   const [coverageWarning, setCoverageWarning] = React.useState<string | undefined>()
   const [weeksCountWarning, setWeeksCountWarning] = React.useState<string | undefined>()
   const [weeks, setWeeks] = React.useState<(EditableWeek & { key: string })[] | null>(null)
-  const [expandedKey, setExpandedKey] = React.useState<string | null>(null)
   // Mapa id->code de competencias — se completa con el banco (para las que el
   // docente agregue a mano) y con lo que ya trae la sugerencia (disponible
   // antes de que el banco cargue, para el resumen colapsado de cada semana).
@@ -110,17 +110,23 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
     }
   }
 
-  const applySuggestion = (suggested: SuggestedWeekDistribution[]) => {
+  const applySuggestion = async (suggested: SuggestedWeekDistribution[]) => {
+    const competencyIds = [...new Set(suggested.flatMap((week) => week.competencies.map((item) => item.competencyId)))]
+    const officialSabers = new Map(await Promise.all(competencyIds.map(async (competencyId) => [
+      competencyId,
+      await competencyCurriculumApi.listSaberesForCompetency(competencyId, gradeCode),
+    ] as const)))
     const next = suggested.map((w) => ({
       key: nextWeekKey(),
       weekNumber: w.weekNumber,
       competencyIds: w.competencies.map((c) => c.competencyId),
-      saberIds: w.competencies.flatMap((c) => c.saberIds),
+      saberIds: [...new Set(w.competencies.flatMap((c) => (
+        c.saberIds.length > 0 ? c.saberIds : (officialSabers.get(c.competencyId) ?? []).map((saber) => saber.id)
+      )))],
       indicatorIds: [],
     }))
     setWeeks(next)
     setCurriculumDistributed(next.length > 0)
-    setExpandedKey(next[0]?.key ?? null)
     setCompetencyCodes((prev) => {
       const codes = { ...prev }
       for (const w of suggested) for (const c of w.competencies) codes[c.competencyId] = c.competencyCode
@@ -135,7 +141,7 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
       { courseAssignmentId, academicPeriodId, weeksCount: count },
       {
         onSuccess: (result) => {
-          applySuggestion(result.weeks)
+          void applySuggestion(result.weeks)
           setCoverageWarning(result.coverageWarning)
           setWeeksCountWarning(result.weeksCountWarning)
         },
@@ -159,10 +165,10 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
           sabers: await competencyCurriculumApi.listSaberesForCompetency(competency.id, gradeCode),
         })))
         const recognizedSaberCodes = new Set(result.sabers.map((item) => normalizeCode(item.code)))
-        const matchedSabersByCompetency = new Map(saberBanks.map(({ competency, sabers }) => [
-          competency.id,
-          sabers.filter((saber) => recognizedSaberCodes.has(normalizeCode(saber.code))),
-        ]))
+        const matchedSabersByCompetency = new Map(saberBanks.map(({ competency, sabers }) => {
+          const recognized = sabers.filter((saber) => recognizedSaberCodes.has(normalizeCode(saber.code)))
+          return [competency.id, recognized.length > 0 ? recognized : sabers] as const
+        }))
         const next: Array<EditableWeek & { key: string }> = Array.from({ length: count }, (_, index) => {
           const assigned = matched.filter((_, competencyIndex) => competencyIndex % count === index)
           const effective = assigned.length > 0 ? assigned : matched.length > 0 ? [matched[index % matched.length]] : []
@@ -190,8 +196,13 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
             })
           }
         }
+        for (const week of next) {
+          if (week.saberIds.length > 0) continue
+          week.saberIds = [...new Set(week.competencyIds.flatMap((id) => (
+            matchedSabersByCompetency.get(id) ?? []
+          ).map((saber) => saber.id)))]
+        }
         setWeeks(next)
-        setExpandedKey(next[0]?.key ?? null)
         setCurriculumDistributed(matched.length > 0)
         setCurriculumRecognition(
           matched.length > 0
@@ -210,7 +221,6 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
     const nextNumber = weeks && weeks.length > 0 ? Math.max(...weeks.map((w) => w.weekNumber)) + 1 : 1
     const key = nextWeekKey()
     setWeeks((prev) => [...(prev ?? []), { key, weekNumber: nextNumber, competencyIds: [], saberIds: [], indicatorIds: [] }])
-    setExpandedKey(key)
   }
 
   const removeWeek = (key: string) => {
@@ -252,7 +262,7 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
 
   if (!aiEnabled) return null
 
-  const canConfirm = !!weeks && weeks.length > 0 && weeks.every((w) => w.competencyIds.length > 0)
+  const canConfirm = !!weeks && weeks.length > 0 && weeks.every((w) => w.competencyIds.length > 0 && w.saberIds.length > 0)
 
   return (
     <Card className="space-y-4 p-4 sm:p-6">
@@ -368,23 +378,16 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
             {selectedPeriod?.name} — {weeks.length} semana{weeks.length === 1 ? '' : 's'}
           </p>
 
-          <div className="space-y-2">
-            {weeks.map((week) => (
-              <WeekRow
-                key={week.key}
-                week={week}
-                competencyCodes={competencyCodes}
-                expanded={expandedKey === week.key}
-                onToggle={() => setExpandedKey(expandedKey === week.key ? null : week.key)}
-                onChange={(patch) => updateWeek(week.key, patch)}
-                onRemove={() => removeWeek(week.key)}
-                subjectId={subjectId}
-                subnivel={subnivel}
-                gradeCode={gradeCode}
-                canRemove={weeks.length > 1}
-              />
-            ))}
-          </div>
+          <CurriculumDistributionBoard
+            weeks={weeks}
+            competencies={competencyBank}
+            competencyCodes={competencyCodes}
+            onWeekChange={updateWeek}
+            onRemoveWeek={removeWeek}
+            subjectId={subjectId}
+            subnivel={subnivel}
+            gradeCode={gradeCode}
+          />
 
           <Button type="button" variant="ghost" size="sm" className="text-blue-600 hover:text-blue-700 px-0" onClick={addWeek}>
             <Plus className="h-4 w-4 mr-1" /> Agregar semana
@@ -436,70 +439,97 @@ function ContextField({ label, value, onChange, placeholder }: { label: string; 
   )
 }
 
-function WeekRow({
-  week,
-  competencyCodes,
-  expanded,
-  onToggle,
-  onChange,
-  onRemove,
-  subjectId,
-  subnivel,
-  gradeCode,
-  canRemove,
+function CurriculumDistributionBoard({
+  weeks, competencies, competencyCodes, onWeekChange, onRemoveWeek, subjectId, subnivel, gradeCode,
 }: {
-  week: EditableWeek & { key: string }
+  weeks: Array<EditableWeek & { key: string }>
+  competencies: Competency[]
   competencyCodes: Record<string, string>
-  expanded: boolean
-  onToggle: () => void
-  onChange: (patch: Partial<EditableWeek>) => void
-  onRemove: () => void
-  subjectId: string | undefined
-  subnivel: string | undefined
-  gradeCode: string | undefined
-  canRemove: boolean
+  onWeekChange: (key: string, patch: Partial<EditableWeek>) => void
+  onRemoveWeek: (key: string) => void
+  subjectId?: string
+  subnivel?: string
+  gradeCode?: string
 }) {
+  const [search, setSearch] = React.useState('')
+  const [editingKey, setEditingKey] = React.useState<string | null>(null)
+  const [dragOverKey, setDragOverKey] = React.useState<string | null>(null)
+  const editing = weeks.find((week) => week.key === editingKey)
+  const query = search.trim().toLowerCase()
+  const visibleCompetencies = competencies.filter((item) => !query || `${item.code} ${item.text}`.toLowerCase().includes(query))
+
+  const dropCompetency = async (targetKey: string, competencyId: string, sourceKey?: string) => {
+    const target = weeks.find((week) => week.key === targetKey)
+    if (!target || sourceKey === targetKey) return
+    const competency = competencies.find((item) => item.id === competencyId)
+    const officialSabers = await competencyCurriculumApi.listSaberesForCompetency(competencyId, gradeCode)
+    const movedSabers = officialSabers.map((saber) => saber.id)
+    const movedIndicators = competency?.indicators?.map((item) => item.id) ?? []
+    if (sourceKey) {
+      const source = weeks.find((week) => week.key === sourceKey)
+      if (source) {
+        const movedSaberSet = new Set(movedSabers)
+        const movedIndicatorSet = new Set(movedIndicators)
+        onWeekChange(source.key, {
+          competencyIds: source.competencyIds.filter((id) => id !== competencyId),
+          saberIds: source.saberIds.filter((id) => !movedSaberSet.has(id)),
+          indicatorIds: source.indicatorIds.filter((id) => !movedIndicatorSet.has(id)),
+        })
+      }
+    }
+    onWeekChange(target.key, {
+      competencyIds: [...new Set([...target.competencyIds, competencyId])],
+      saberIds: [...new Set([...target.saberIds, ...movedSabers])],
+      indicatorIds: [...new Set([...target.indicatorIds, ...movedIndicators])],
+    })
+  }
+
   return (
-    <div className="rounded-md border">
-      <div className="sticky top-0 z-10 flex items-center gap-2 bg-background px-3 py-2.5 rounded-t-md border-b data-[expanded=false]:border-b-0" data-expanded={expanded}>
-        <button type="button" onClick={onToggle} className="flex flex-1 flex-wrap items-center gap-2 text-left">
-          {expanded ? <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
-          <span className="text-base font-semibold">Semana {week.weekNumber}</span>
-          {week.competencyIds.length === 0 ? (
-            <span className="text-sm text-amber-700">sin competencia — elige al menos una</span>
-          ) : (
-            <>
-              {week.competencyIds.map((id) => (
-                <Badge key={id} variant="secondary" className="font-mono text-xs">
-                  {competencyCodes[id] ?? '…'}
-                </Badge>
-              ))}
-              <span className="text-xs text-muted-foreground">{week.saberIds.length} saber(es)</span>
-            </>
-          )}
-        </button>
-        {canRemove && (
-          <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0 text-muted-foreground" onClick={onRemove}>
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
-        )}
-      </div>
-      {expanded && (
-        <div className="space-y-3 p-3">
-          <CompetencyAndSaberSelector
-            subjectId={subjectId}
-            subnivel={subnivel}
-            gradeCode={gradeCode}
-            competencyIds={week.competencyIds}
-            saberIds={week.saberIds}
-            indicatorIds={week.indicatorIds}
-            onCompetencyIdsChange={(ids) => onChange({ competencyIds: ids })}
-            onSaberIdsChange={(ids) => onChange({ saberIds: ids })}
-            onIndicatorIdsChange={(ids) => onChange({ indicatorIds: ids })}
-            isEditable
-          />
+    <div className="grid gap-4 lg:grid-cols-[minmax(240px,0.8fr)_minmax(0,2fr)]">
+      <aside className="rounded-lg border bg-muted/20 p-3 lg:sticky lg:top-4 lg:self-start">
+        <div className="mb-2">
+          <p className="text-sm font-semibold">Banco de competencias</p>
+          <p className="text-xs text-muted-foreground">Arrastra una competencia hacia la semana donde deseas trabajarla.</p>
         </div>
-      )}
+        <div className="relative mb-2">
+          <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar competencia…" className="h-9 bg-white pl-8" />
+        </div>
+        <div className="max-h-[62vh] space-y-2 overflow-y-auto">
+          {visibleCompetencies.map((competency) => (
+            <div key={competency.id} draggable onDragStart={(event) => event.dataTransfer.setData('application/json', JSON.stringify({ competencyId: competency.id }))} className="cursor-grab rounded-md border bg-white p-2 text-xs shadow-sm active:cursor-grabbing">
+              <div className="flex items-start gap-2"><GripVertical className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /><span><strong className="font-mono">{competency.code}</strong><span className="mt-0.5 block text-muted-foreground line-clamp-3">{competency.text}</span></span></div>
+            </div>
+          ))}
+        </div>
+      </aside>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        {weeks.map((week) => (
+          <article key={week.key} onDragOver={(event) => { event.preventDefault(); setDragOverKey(week.key) }} onDragLeave={() => setDragOverKey(null)} onDrop={(event) => { event.preventDefault(); setDragOverKey(null); try { const data = JSON.parse(event.dataTransfer.getData('application/json')) as { competencyId: string; sourceKey?: string }; void dropCompetency(week.key, data.competencyId, data.sourceKey) } catch { /* datos de arrastre ajenos */ } }} className={`rounded-lg border-2 p-3 transition ${dragOverKey === week.key ? 'border-primary bg-primary/5' : 'border-border bg-white'}`}>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div><p className="font-semibold">Semana {week.weekNumber}</p><p className={`text-xs ${week.saberIds.length ? 'text-emerald-700' : 'text-amber-700'}`}>{week.saberIds.length ? `${week.saberIds.length} saber(es) seleccionados` : 'Necesita saberes'}</p></div>
+              {weeks.length > 1 && <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground" onClick={() => onRemoveWeek(week.key)}><Trash2 className="h-3.5 w-3.5" /></Button>}
+            </div>
+            <div className="min-h-16 space-y-2 rounded-md border border-dashed p-2">
+              {week.competencyIds.length === 0 && <p className="py-3 text-center text-xs text-muted-foreground">Arrastra aquí una competencia</p>}
+              {week.competencyIds.map((id) => (
+                <div key={id} draggable onDragStart={(event) => { event.stopPropagation(); event.dataTransfer.setData('application/json', JSON.stringify({ competencyId: id, sourceKey: week.key })) }} className="flex cursor-grab items-center gap-2 rounded border bg-muted/40 px-2 py-1.5 text-xs">
+                  <GripVertical className="h-3.5 w-3.5 text-muted-foreground" /><Badge variant="secondary" className="font-mono">{competencyCodes[id] ?? '…'}</Badge><span className="truncate">{competencies.find((item) => item.id === id)?.text}</span>
+                </div>
+              ))}
+            </div>
+            <Button type="button" variant="ghost" size="sm" className="mt-2 w-full" onClick={() => setEditingKey(week.key)}><Pencil className="h-3.5 w-3.5" /> Editar competencias y saberes</Button>
+          </article>
+        ))}
+      </div>
+
+      <Dialog open={!!editing} onOpenChange={(open) => !open && setEditingKey(null)}>
+        <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+          <DialogHeader><DialogTitle>Semana {editing?.weekNumber}</DialogTitle><DialogDescription>Ajusta las competencias, indicadores y saberes de esta semana.</DialogDescription></DialogHeader>
+          {editing && <CompetencyAndSaberSelector subjectId={subjectId} subnivel={subnivel} gradeCode={gradeCode} competencyIds={editing.competencyIds} saberIds={editing.saberIds} indicatorIds={editing.indicatorIds} onCompetencyIdsChange={(ids) => onWeekChange(editing.key, { competencyIds: ids })} onSaberIdsChange={(ids) => onWeekChange(editing.key, { saberIds: ids })} onIndicatorIdsChange={(ids) => onWeekChange(editing.key, { indicatorIds: ids })} isEditable />}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
