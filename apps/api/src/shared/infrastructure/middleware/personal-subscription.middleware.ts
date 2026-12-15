@@ -3,6 +3,7 @@ import { prisma } from '../database/prisma'
 import { tokenService } from '../services/token.service'
 import { computeSubscriptionStatus } from '../../../modules/subscription/domain/subscription-state'
 import { SubscriptionInactiveError } from '../../domain/errors/app.errors'
+import { guardsRequest } from '../../../modules/subscription/domain/write-guard-policy'
 
 const EXEMPT_PREFIXES = [
   '/api/v1/auth',
@@ -25,7 +26,8 @@ function isExempt(pathname: string): boolean {
 }
 
 /**
- * Bloquea toda la API tenant de una cuenta personal vencida. La verificación
+ * Bloquea las escrituras de una cuenta personal vencida. Consultar y exportar
+ * siguen disponibles para que el docente nunca pierda acceso a sus datos.
  * es server-side para que escribir una URL o llamar la API directamente no
  * eluda el bloqueo visual de la aplicación.
  */
@@ -34,7 +36,7 @@ export async function personalSubscriptionMiddleware(
   _reply: FastifyReply,
 ): Promise<void> {
   const pathname = req.url.split('?')[0]
-  if (!pathname.startsWith('/api/v1/') || isExempt(pathname)) return
+  if (!pathname.startsWith('/api/v1/') || isExempt(pathname) || !guardsRequest(req.method, pathname)) return
 
   const authHeader = req.headers.authorization
   if (!authHeader?.startsWith('Bearer ')) return

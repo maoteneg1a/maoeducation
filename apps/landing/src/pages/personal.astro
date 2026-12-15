@@ -4,13 +4,13 @@ import Footer from '../components/Footer.astro'
 
 const appUrl = import.meta.env.PUBLIC_APP_URL || 'https://app.auleka.com'
 const registerUrl = `${appUrl}/personal/register`
-const shareText = encodeURIComponent('Profe, encontré esta herramienta gratis para llevar calificaciones y asistencia sin depender del sistema del colegio 👇 https://www.auleka.com/personal')
+const shareText = encodeURIComponent('Profe, encontré AULEKA: 15 días para organizar notas, asistencia y subir promedios a EDUCA ECUADOR sin pelear con Excel 👇 https://www.auleka.com/personal')
 const whatsappUrl = `https://wa.me/?text=${shareText}`
 ---
 
 <Layout
-  title="Auleka para Profesores — Gratis para siempre"
-  description="Calificaciones, asistencia y reportes con tu logo. Gratis para siempre para profesores. Sin depender del sistema de tu institución."
+  title="AULEKA para profesores — 15 días gratis"
+  description="Calificaciones, asistencia, reportes y conector EDUCA ECUADOR. Prueba completa por 15 días, sin tarjeta."
 >
   <!-- Header -->
   <header class="sticky top-0 z-40 border-b border-slate-100 bg-white/90 backdrop-blur">
@@ -29,7 +29,7 @@ const whatsappUrl = `https://wa.me/?text=${shareText}`
           Ingresar
         </a>
         <a href={registerUrl} class="rounded-lg bg-brand-blue px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-blue-dark">
-          Crear aula — es gratis
+          Probar 15 días gratis
         </a>
       </div>
     </div>
@@ -44,13 +44,13 @@ const whatsappUrl = `https://wa.me/?text=${shareText}`
 
       <div class="mx-auto max-w-6xl px-5 py-16 md:py-24 grid md:grid-cols-2 gap-12 items-center">
         <div>
-          <!-- Pill gratis para siempre -->
+          <!-- Oferta de lanzamiento -->
           <div class="inline-flex items-center gap-2 rounded-full bg-green-50 border border-green-200 px-3 py-1.5 text-sm font-bold text-brand-green-dark mb-5">
             <span class="relative flex h-2 w-2">
               <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-brand-green opacity-75"></span>
               <span class="relative inline-flex rounded-full h-2 w-2 bg-brand-green"></span>
             </span>
-            Gratis para siempre · Sin tarjeta · Sin trampa
+            15 días gratis · Sin tarjeta
           </div>
 
           <h1 class="font-display text-4xl md:text-5xl font-extrabold leading-[1.1] tracking-tight text-slate-900">
@@ -72,7 +72,7 @@ const whatsappUrl = `https://wa.me/?text=${shareText}`
 
           <div class="mt-8 flex flex-col sm:flex-row gap-3">
             <a href={registerUrl} class="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-blue px-6 py-3.5 text-base font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-brand-blue-dark">
-              Crear mi aula gratis →
+              Probar AULEKA 15 días →
             </a>
             <a href={whatsappUrl} target="_blank" rel="noopener"
               class="inline-flex items-center justify-center gap-2 rounded-xl border-2 border-[#25D366] px-6 py-3.5 text-base font-bold text-[#128C7E] transition hover:bg-green-50">
@@ -121,21 +121,21 @@ const whatsappUrl = `https://wa.me/?text=${shareText}`
             </div>
           </div>
           <div class="absolute -bottom-4 -right-4 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-lg">
-            <p class="text-xs font-bold text-green-600">$0 / mes · Para siempre</p>
-            <p class="text-xs text-slate-500">Sin límite de estudiantes</p>
+            <p class="text-xs font-bold text-green-600">USD 19,99 / año</p>
+            <p class="text-xs text-slate-500">Primeros 100 profesores</p>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Banner gratis para siempre -->
+    <!-- Oferta transparente -->
     <section class="bg-brand-gradient py-10">
       <div class="mx-auto max-w-4xl px-5 text-center">
         <p class="font-display text-2xl md:text-3xl font-extrabold text-white">
-          Gratis para siempre. Sin límite de estudiantes. Sin cobros ocultos.
+          Prueba todo durante 15 días. Después decide si te ahorra tiempo.
         </p>
         <p class="mt-2 text-white/80 text-base">
-          Auleka para profesores individuales no tiene costo — nunca. El producto para instituciones es el que se cobra.
+          Sin tarjeta y sin cobro automático. Precio fundador: USD 19,99 al año para los primeros 100 profesores; luego USD 29,99 al año.
         </p>
       </div>
     </section>
@@ -182,7 +182,7 @@ const whatsappUrl = `https://wa.me/?text=${shareText}`
               step: '01',
               icon: '👤',
               title: 'Crea tu cuenta',
-              desc: 'Solo nombre, email y contraseña. Sin código de institución, sin pagos, sin trampa. 30 segundos.',
+              desc: 'Solo nombre, email y contraseña. Sin código de institución ni tarjeta. 30 segundos.',
               color: 'blue',
             },
             {
@@ -214,7 +214,7 @@ const whatsappUrl = `https://wa.me/?text=${shareText}`
         </div>
         <div class="mt-12 text-center">
           <a href={registerUrl} class="inline-flex rounded-xl bg-brand-blue px-8 py-3.5 text-base font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-brand-blue-dark">
-            Empezar ahora — gratis para siempre →
+            Empezar mi prueba de 15 días →
           </a>
         </div>
       </div>
@@ -312,7 +312,7 @@ const whatsappUrl = `https://wa.me/?text=${shareText}`
           ¿Cuántos profes de tu colegio siguen usando cuadernos y Excel?
         </h2>
         <p class="mt-4 text-white/80 text-base leading-relaxed max-w-xl mx-auto">
-          Comparte Auleka con tus colegas. Es gratis para todos, para siempre. No les vas a cobrar nada — les estás regalando tiempo.
+          Comparte AULEKA con tus colegas. Pueden probar todo durante 15 días sin tarjeta y conservar un precio fundador si están entre los primeros 100.
         </p>
         <div class="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
           <a href={whatsappUrl} target="_blank" rel="noopener"
@@ -339,8 +339,16 @@ const whatsappUrl = `https://wa.me/?text=${shareText}`
         <div class="space-y-4">
           {[
             {
-              q: '¿De verdad es gratis para siempre?',
-              a: 'Sí. Auleka para profesores individuales no tiene costo, sin límite de tiempo ni de estudiantes. El producto que se cobra es el institucional, que tiene funciones para rectores, DECE, matrículas e inspectoría.'
+              q: '¿Cuánto cuesta después de los 15 días?',
+              a: 'El precio fundador es USD 19,99 por un año para los primeros 100 profesores. Después será USD 29,99 por año. No cobramos automáticamente: tú decides si pagar.'
+            },
+            {
+              q: '¿Qué pasa si no pago?',
+              a: 'Tu cuenta pasa a modo consulta. Puedes entrar, revisar y exportar tus datos, pero no registrar cambios hasta renovar.'
+            },
+            {
+              q: '¿Cómo se activa el pago?',
+              a: 'Pagas con PayPhone o transferencia, subes el comprobante y su número de transacción en AULEKA. Verificamos el movimiento antes de activar el año.'
             },
             {
               q: '¿Necesito que mi institución use Auleka?',
@@ -375,7 +383,7 @@ const whatsappUrl = `https://wa.me/?text=${shareText}`
     <section class="bg-slate-50 py-20">
       <div class="mx-auto max-w-3xl px-5 text-center">
         <span class="inline-block rounded-full bg-green-100 px-4 py-1.5 text-sm font-bold text-brand-green-dark mb-4">
-          Gratis para siempre · Sin tarjeta de crédito
+          15 días gratis · Sin tarjeta de crédito
         </span>
         <h2 class="font-display text-3xl md:text-4xl font-bold tracking-tight text-slate-900">
           Tu aula digital te espera.
@@ -385,7 +393,7 @@ const whatsappUrl = `https://wa.me/?text=${shareText}`
         </p>
         <div class="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
           <a href={registerUrl} class="inline-flex items-center justify-center rounded-xl bg-brand-blue px-8 py-4 text-base font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-brand-blue-dark">
-            Crear mi aula gratis →
+            Probar AULEKA 15 días →
           </a>
           <a href={whatsappUrl} target="_blank" rel="noopener"
             class="inline-flex items-center justify-center gap-2 rounded-xl border-2 border-slate-200 px-8 py-4 text-base font-bold text-slate-700 transition hover:border-slate-300 hover:bg-white">

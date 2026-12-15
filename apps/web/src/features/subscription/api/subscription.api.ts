@@ -22,6 +22,8 @@ export interface SubscriptionPayment {
   currency: string
   transferredAt: string | null
   reference: string | null
+  paymentMethod: 'payphone' | 'bank_transfer'
+  providerTransactionId: string | null
   notes: string | null
   fileName: string
   mimeType: string
@@ -38,6 +40,15 @@ export interface SubscriptionDetail {
   status: SubscriptionStatus | null
   notes: string | null
   payments: SubscriptionPayment[]
+  offer: {
+    code: 'founder' | 'regular'
+    price: number
+    currency: 'USD'
+    paymentUrl: string
+    founderLimit: number
+    founderSold: number
+    founderRemaining: number
+  } | null
 }
 
 export interface SubmitPaymentPayload {
@@ -46,6 +57,8 @@ export interface SubmitPaymentPayload {
   currency?: string
   transferredAt?: string
   reference?: string
+  paymentMethod: 'payphone' | 'bank_transfer'
+  providerTransactionId: string
   notes?: string
 }
 
@@ -58,7 +71,7 @@ export const subscriptionApi = {
     const form = new FormData()
     // El archivo va al final: @fastify/multipart expone data.fields solo con las
     // partes de texto que llegaron ANTES del archivo en el stream.
-    for (const key of ['amount', 'currency', 'transferredAt', 'reference', 'notes'] as const) {
+    for (const key of ['amount', 'currency', 'transferredAt', 'reference', 'paymentMethod', 'providerTransactionId', 'notes'] as const) {
       const value = payload[key]
       if (value) form.append(key, value)
     }
