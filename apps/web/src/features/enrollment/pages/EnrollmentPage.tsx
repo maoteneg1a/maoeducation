@@ -35,6 +35,7 @@ import { PageLoader } from '@/shared/components/feedback/loading-spinner'
 import { usePermissions } from '@/shared/hooks/usePermissions'
 import { useAuthStore } from '@/store/auth.store'
 import { PersonalParallelsDialog } from '@/features/personal/components/PersonalParallelsDialog'
+import { analyzeSpreadsheet, splitFullName } from '@/shared/lib/smart-spreadsheet-import'
 import {
   listEnrollments,
   createEnrollment,
@@ -413,6 +414,7 @@ export function EnrollmentPage() {
   const [importYearId, setImportYearId] = useState('')
   const [importParallelId, setImportParallelId] = useState('')
   const [importResult, setImportResult] = useState<StudentImportResult | null>(null)
+  const [importInsight, setImportInsight] = useState<string | null>(null)
 
   // Single enrollment form state
   const [singleYearId, setSingleYearId] = useState('')
@@ -495,6 +497,7 @@ export function EnrollmentPage() {
   function openImportDialog() {
     setImportRows([])
     setImportResult(null)
+    setImportInsight(null)
     setImportEnroll(true)
     setImportYearId(yearId)
     setImportParallelId(parallelId)
@@ -515,29 +518,31 @@ export function EnrollmentPage() {
     if (!file) return
     try {
       const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true })
-      const sheet = workbook.Sheets[workbook.SheetNames[0]]
-      const raw = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' })
-      const normalized = raw.map((row) => {
-        const entries = Object.fromEntries(
-          Object.entries(row).map(([key, value]) => [key.trim().toLowerCase().replace(/\s+/g, '_'), value]),
-        )
-        const dateValue = entries.fecha_nacimiento ?? entries.fechanacimiento ?? entries.birthdate
+      const mapping = await analyzeSpreadsheet(workbook)
+      const sheet = workbook.Sheets[mapping.sheetName]
+      const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '', raw: true })
+      const headers = matrix[mapping.headerRow] ?? []
+      const get = (row: unknown[], index: number | null) => index === null ? '' : row[index]
+      const normalized = matrix.slice(mapping.headerRow + 1).map((row) => {
+        const combined = mapping.columns.fullName === null ? null : splitFullName(get(row, mapping.columns.fullName), headers[mapping.columns.fullName])
+        const dateValue = get(row, mapping.columns.birthDate)
         const birthDate = dateValue instanceof Date
           ? dateValue.toISOString().slice(0, 10)
           : String(dateValue ?? '').trim()
-        const rawDni = entries.cedula ?? entries.cédula ?? entries.dni ?? ''
+        const rawDni = get(row, mapping.columns.dni)
         const dni = normalizeStudentDocument(rawDni)
         return {
           dni,
-          firstName: String(entries.nombres ?? entries.nombre ?? entries.firstname ?? '').trim(),
-          lastName: String(entries.apellidos ?? entries.apellido ?? entries.lastname ?? '').trim(),
+          firstName: combined?.firstName ?? String(get(row, mapping.columns.firstName)).trim(),
+          lastName: combined?.lastName ?? String(get(row, mapping.columns.lastName)).trim(),
           ...(birthDate ? { birthDate } : {}),
         }
-      })
+      }).filter((row) => row.firstName && row.lastName)
       if (normalized.length === 0) throw new Error('El archivo no contiene estudiantes')
       if (normalized.length > 500) throw new Error('El archivo supera el máximo de 500 estudiantes')
       setImportRows(normalized)
       setImportResult(null)
+      setImportInsight(`${mapping.source === 'ai' ? 'IA' : 'Reconocimiento automático'} · hoja “${mapping.sheetName}” · ${Math.round(mapping.confidence * 100)}% de confianza${mapping.warnings.length ? ` · ${mapping.warnings.join(' · ')}` : ''}`)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo leer el archivo')
     } finally {
@@ -1029,6 +1034,7 @@ export function EnrollmentPage() {
             )}
             {importRows.length > 0 && (
               <div className="space-y-2">
+                {importInsight && <p className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800">{importInsight}. El archivo permaneció en tu dispositivo; solo analizamos una estructura anonimizada.</p>}
                 <p className="text-sm font-medium">Vista previa: {importRows.length} estudiante(s)</p>
                 <div className="max-h-64 overflow-auto rounded-md border">
                   <table className="w-full min-w-[640px] text-sm">

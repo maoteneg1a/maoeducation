@@ -29,6 +29,10 @@ const schema = z.object({
   // Asistente IA de planificaciones (Claude) — opcional: sin esta key el asistente
   // se deshabilita automáticamente, el resto del módulo de planificación sigue intacto.
   ANTHROPIC_API_KEY:    z.string().optional(),
+  // Modelo económico para comprender estructuras de Excel. Nunca recibe el
+  // archivo ni nombres/cédulas: solo encabezados y patrones anonimizados.
+  OPENAI_API_KEY:       z.string().optional(),
+  OPENAI_IMPORT_MODEL:  z.string().default('gpt-5.6-luna'),
 })
 
 const parsed = schema.safeParse(process.env)
