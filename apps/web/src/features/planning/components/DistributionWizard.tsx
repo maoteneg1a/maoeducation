@@ -41,7 +41,7 @@ const CLASSROOM_CONTEXT_EXAMPLE = `Planifica como docente de sexto de Educación
 
 Utiliza la estrategia activa de aula invertida. Cada semana tiene 3 periodos de clase de 40 minutos. La planificación debe organizarse en tres momentos: 2 actividades de anticipación, 5 actividades de construcción y 2 actividades de consolidación.
 
-En cada momento especifica únicamente el principio DUA utilizado: implicación, representación o acción y expresión; no expliques el principio. Redacta las actividades con el verbo sustantivado.
+En cada actividad escribe únicamente el código DUA correspondiente del catálogo oficial, por ejemplo: II.5.1. No escribas el nombre del principio, no lo expliques y no uses colores. Redacta las actividades con el verbo sustantivado.
 
 Trabajamos con currículo por competencias. Usa la competencia específica, los indicadores y los saberes proporcionados para Estudios Sociales y centra la planificación especialmente en los saberes procedimentales. Incluye los recursos, la técnica y el instrumento de evaluación.`
 
