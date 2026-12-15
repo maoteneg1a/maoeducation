@@ -89,9 +89,13 @@ export class PrismaPlanningRepository {
       include: {
         courseAssignment: { include: { subject: true, parallel: { include: { level: true } } } },
         template: true,
-        // Solo el status de cada situación — la UI (PlanningListPage) deriva de
-        // aquí el indicador de completitud del plan, nunca de CurriculumPlan.status.
-        situations: { select: { status: true } },
+        // La pantalla principal funciona como biblioteca de documentos: cada
+        // planificación necesita título, periodo y número de semanas para
+        // abrir directamente su visualizador editable.
+        situations: {
+          include: { academicPeriod: true, _count: { select: { weeks: true } } },
+          orderBy: { createdAt: 'desc' },
+        },
         _count: { select: { situations: true } },
       },
       orderBy: { createdAt: 'desc' },

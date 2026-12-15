@@ -1,9 +1,10 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
-import { NotebookPen, Plus, Users } from 'lucide-react'
+import { FileText, NotebookPen, Plus, Search, ShieldCheck, Users } from 'lucide-react'
 import { Button } from '@/shared/components/ui/button'
 import { Badge } from '@/shared/components/ui/badge'
 import { Card } from '@/shared/components/ui/card'
+import { Input } from '@/shared/components/ui/input'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/shared/components/ui/select'
@@ -14,32 +15,6 @@ import { usePlanningModel } from '@/features/settings/hooks/useSettings'
 import { usePersonalClasses } from '@/features/personal/hooks/usePersonalClasses'
 import { useAiEnabled } from '@/features/ai-assistant/hooks/useAiAssistant'
 import { usePlans, useCreatePlan } from '../hooks/usePlanning'
-import type { CurriculumPlan } from '../api/planning.api'
-
-/**
- * Indicador de completitud del plan — SIEMPRE derivado del estado real de sus
- * LearningSituation hijas (nunca de CurriculumPlan.status, que quedaba
- * desconectado y mostraba "Aprobado" con situaciones en "Borrador" — el bug
- * reportado). "Completo" solo si hay al menos una situación y TODAS están
- * "listo"; "En progreso" si hay mezcla de listas/borrador; "Sin empezar" si no
- * hay ninguna o todas están en borrador.
- */
-type PlanProgress = 'sin-empezar' | 'en-progreso' | 'completo'
-
-const PROGRESS_LABEL: Record<PlanProgress, { label: string; variant: 'success' | 'warning' | 'secondary' }> = {
-  'sin-empezar': { label: 'Sin empezar', variant: 'secondary' },
-  'en-progreso': { label: 'En progreso', variant: 'warning' },
-  completo: { label: 'Completo', variant: 'success' },
-}
-
-function getPlanProgress(plan: CurriculumPlan): { progress: PlanProgress; ready: number; total: number } {
-  const total = plan._count?.situations ?? 0
-  const ready = plan.situations?.filter((s) => s.status === 'listo').length ?? 0
-  if (total === 0) return { progress: 'sin-empezar', ready, total }
-  if (ready === total) return { progress: 'completo', ready, total }
-  if (ready === 0) return { progress: 'sin-empezar', ready, total }
-  return { progress: 'en-progreso', ready, total }
-}
 
 export function PlanningListPage() {
   const navigate = useNavigate()
@@ -71,32 +46,50 @@ export function PlanningListPage() {
 
   const [selectedAssignmentId, setSelectedAssignmentId] = React.useState(() => localStorage.getItem('auleka.teacher.last-assignment') || '')
 
-  const assignmentsWithoutPlan = assignments.filter(
-    (a) => !plans.some((p) => p.courseAssignmentId === a.id),
-  )
-
   const handleCreate = () => {
     if (!selectedAssignmentId) return
+    const existing = plans.find((plan) => plan.courseAssignmentId === selectedAssignmentId)
+    if (existing) {
+      navigate(`/planning/${existing.id}`)
+      return
+    }
     createPlan.mutate(
       { courseAssignmentId: selectedAssignmentId },
       { onSuccess: (plan) => navigate(`/planning/${plan.id}`) },
     )
   }
 
+  const [creating, setCreating] = React.useState(false)
+  const [search, setSearch] = React.useState('')
+  const [subjectFilter, setSubjectFilter] = React.useState('all')
+  const [gradeFilter, setGradeFilter] = React.useState('all')
+  const documents = visiblePlans.flatMap((plan) => (plan.situations ?? []).map((situation) => ({
+    situation,
+    plan,
+    subject: plan.courseAssignment?.subject.name ?? 'Materia',
+    grade: `${plan.courseAssignment?.parallel.level.name ?? ''} ${plan.courseAssignment?.parallel.name ?? ''}`.trim(),
+  })))
+  const subjects = [...new Set(documents.map((item) => item.subject))]
+  const grades = [...new Set(documents.map((item) => item.grade))]
+  const query = search.trim().toLowerCase()
+  const filteredDocuments = documents.filter((item) => (
+    (!query || `${item.situation.title} ${item.subject} ${item.grade} ${item.situation.academicPeriod?.name ?? ''}`.toLowerCase().includes(query))
+    && (subjectFilter === 'all' || item.subject === subjectFilter)
+    && (gradeFilter === 'all' || item.grade === gradeFilter)
+  ))
+
   return (
     <div className="space-y-4 sm:space-y-6">
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-primary">Tu biblioteca</p>
           <h1 className="text-2xl font-bold tracking-tight">Planificaciones</h1>
-          <p className="text-muted-foreground text-sm mt-1">
-            {planningModel === 'competencias'
-              ? 'Planificación por Competencias (CNC) por asignación de curso, con sus situaciones de aprendizaje'
-              : 'PCA (Planificación Curricular Anual) por asignación de curso, con sus unidades PUD'}
-          </p>
+          <p className="text-muted-foreground text-sm mt-1">Tus documentos organizados por materia, curso y periodo.</p>
         </div>
+        <Button onClick={() => setCreating((value) => !value)}><Plus className="h-4 w-4" /> Nueva planificación</Button>
       </div>
 
-      {assignmentsWithoutPlan.length > 0 && (
+      {creating && (
         <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-end">
           <div className="flex-1 sm:max-w-xs">
             <label className="mb-1 block text-xs font-medium">Crear {planLabel} para</label>
@@ -105,7 +98,7 @@ export function PlanningListPage() {
                 <SelectValue placeholder="Selecciona una asignación" />
               </SelectTrigger>
               <SelectContent>
-                {assignmentsWithoutPlan.map((a) => (
+                {assignments.map((a) => (
                   <SelectItem key={a.id} value={a.id}>
                     {a.subject?.name ?? a.subjectName} — {a.parallel?.level.name} {a.parallel?.name ?? a.parallelName}
                   </SelectItem>
@@ -115,18 +108,30 @@ export function PlanningListPage() {
           </div>
           <Button onClick={handleCreate} disabled={!selectedAssignmentId} loading={createPlan.isPending}>
             <Plus className="h-4 w-4" />
-            Crear {planLabel}
+            Continuar
           </Button>
         </Card>
       )}
 
+      <div className="flex items-center gap-4 rounded-xl border border-blue-200 bg-blue-50 p-4 text-blue-950">
+        <div className="rounded-lg bg-white p-2.5 text-blue-600"><FileText className="h-5 w-5" /></div>
+        <div className="flex-1"><p className="font-medium">Tus planificaciones se convierten en contexto útil</p><p className="text-sm text-blue-800">AULEKA puede usarlas después para preparar clases, materiales y evaluaciones.</p></div>
+        <span className="hidden items-center gap-1 text-xs font-medium sm:flex"><ShieldCheck className="h-4 w-4" /> Privado y seguro</span>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px_220px]">
+        <div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar en mi biblioteca" className="pl-9" /></div>
+        <Select value={subjectFilter} onValueChange={setSubjectFilter}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todas las materias</SelectItem>{subjects.map((subject) => <SelectItem key={subject} value={subject}>{subject}</SelectItem>)}</SelectContent></Select>
+        <Select value={gradeFilter} onValueChange={setGradeFilter}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todos los cursos</SelectItem>{grades.map((grade) => <SelectItem key={grade} value={grade}>{grade}</SelectItem>)}</SelectContent></Select>
+      </div>
+
       {isLoading ? (
         <PageLoader />
-      ) : visiblePlans.length === 0 && !multigradeGroupId ? (
+      ) : documents.length === 0 && !multigradeGroupId ? (
         <EmptyState
           icon={NotebookPen}
           title="Sin planificaciones"
-          description={`Crea el ${planLabel} de una de tus asignaciones para empezar.`}
+          description="Crea tu primera planificación para guardarla en la biblioteca."
         />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -150,29 +155,18 @@ export function PlanningListPage() {
               </p>
             </Card>
           )}
-          {visiblePlans.map((plan) => {
-            const { progress, ready, total } = getPlanProgress(plan)
-            return (
+          {filteredDocuments.map(({ situation, subject, grade }) => (
               <Card
-                key={plan.id}
+                key={situation.id}
                 className="cursor-pointer p-4 transition hover:border-primary/50 hover:shadow-sm"
-                onClick={() => navigate(`/planning/${plan.id}`)}
+                onClick={() => navigate(`/planning/situations/${situation.id}`)}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="font-medium">{plan.courseAssignment?.subject.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {plan.courseAssignment?.parallel.level.name} {plan.courseAssignment?.parallel.name}
-                    </p>
-                  </div>
-                  <Badge variant={PROGRESS_LABEL[progress].variant}>{PROGRESS_LABEL[progress].label}</Badge>
-                </div>
-                <p className="mt-3 text-xs text-muted-foreground">
-                  {total === 0 ? 'Sin situaciones de aprendizaje' : `${ready} de ${total} situación(es) lista(s)`}
-                </p>
+                <div className="flex items-start justify-between gap-2"><span className="rounded-md bg-blue-100 px-2 py-1 text-[10px] font-bold text-blue-700">PLAN</span><span className="text-xs text-muted-foreground">{situation._count?.weeks ?? 0} semanas</span></div>
+                <h2 className="mt-4 line-clamp-2 font-semibold">{situation.title}</h2>
+                <p className="mt-1 text-sm text-muted-foreground">{subject} · {grade}</p>
+                <div className="mt-4 flex items-center justify-between border-t pt-3 text-xs text-muted-foreground"><span>{situation.academicPeriod?.name ?? 'Sin periodo'}</span><span>Abrir planificación →</span></div>
               </Card>
-            )
-          })}
+          ))}
         </div>
       )}
     </div>

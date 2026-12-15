@@ -158,9 +158,10 @@ interface WeekCardProps {
   expanded: boolean
   onToggle: () => void
   collapsible?: boolean
+  documentView?: boolean
 }
 
-export function WeekCard({ week, situationId, subjectId, subnivel, isEditable, expanded, onToggle, collapsible = true }: WeekCardProps) {
+export function WeekCard({ week, situationId, subjectId, subnivel, isEditable, expanded, onToggle, collapsible = true, documentView = false }: WeekCardProps) {
   const qc = useQueryClient()
   const updateWeek = useUpdateWeek(week.id, situationId)
   const deleteWeek = useDeleteWeek(situationId)
@@ -336,12 +337,12 @@ export function WeekCard({ week, situationId, subjectId, subnivel, isEditable, e
 
       {expanded && (
         <div className="space-y-5 border-t px-4 py-4">
-          <div className="space-y-1.5">
+          {!documentView && <div className="space-y-1.5">
             <Label>Nombre (opcional)</Label>
             <Input value={name} onChange={(e) => setName(e.target.value)} disabled={!isEditable} placeholder="Ej: Textos orales informativos" />
-          </div>
+          </div>}
 
-          {isCompetencyModel ? (
+          {!documentView && (isCompetencyModel ? (
             <div className="space-y-3 rounded-md border bg-muted/20 p-3">
               <div>
                 <p className="text-sm font-semibold">Qué lleva esta semana</p>
@@ -369,16 +370,16 @@ export function WeekCard({ week, situationId, subjectId, subnivel, isEditable, e
               onSaberIdsChange={setSaberIds}
               isEditable={isEditable}
             />
-          )}
+          ))}
 
-          <CurricularInsertionSuggestions
+          {!documentView && <CurricularInsertionSuggestions
             subjectId={subjectId}
             subnivel={subnivel}
             itemIds={isCompetencyModel ? competencyIds : skillIds}
             kind={isCompetencyModel ? 'competency' : 'skill'}
-          />
+          />}
 
-          {isEditable && aiEnabled && stage === 'select' && (
+          {!documentView && isEditable && aiEnabled && stage === 'select' && (
             <div className="flex flex-col items-center gap-2 rounded-md border border-primary/20 bg-primary/5 px-4 py-5 text-center">
               <p className="text-sm text-muted-foreground">
                 {selectedCount === 0
@@ -395,7 +396,7 @@ export function WeekCard({ week, situationId, subjectId, subnivel, isEditable, e
             </div>
           )}
 
-          {stage === 'review' && pendingResult && (
+          {!documentView && stage === 'review' && pendingResult && (
             <div className="space-y-3 rounded-md border border-primary/30 bg-primary/5 p-3">
               <div className="flex items-center justify-between">
                 <p className="text-sm font-medium text-primary">Propuesta generada — revisa antes de editar</p>
@@ -475,7 +476,7 @@ export function WeekCard({ week, situationId, subjectId, subnivel, isEditable, e
             </div>
           )}
 
-          {isEditable && aiEnabled && stage === 'editing' && (
+          {!documentView && isEditable && aiEnabled && stage === 'editing' && (
             <div className="flex items-center justify-between rounded-md border border-primary/20 bg-primary/5 px-3 py-2">
               <div>
                 <p className="text-xs text-muted-foreground">

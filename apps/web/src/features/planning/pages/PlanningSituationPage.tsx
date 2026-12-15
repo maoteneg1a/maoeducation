@@ -83,7 +83,7 @@ export function PlanningSituationPage() {
   if (isLoading) return <PageLoader />
   if (!situation) return <EmptyState icon={NotebookPen} title="Situación de aprendizaje no encontrada" />
 
-  const isEditable = situation.status === 'borrador'
+  const isEditable = isCompetencyModel || situation.status === 'borrador'
   const subjectId = situation.plan?.courseAssignment?.subject.id
   const subnivel = situation.plan?.courseAssignment?.parallel.level.subnivel ?? undefined
   const nextWeekNumber = weeks.length > 0 ? Math.max(...weeks.map((w) => w.weekNumber)) + 1 : 1
@@ -104,7 +104,7 @@ export function PlanningSituationPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant={STATUS_LABEL[situation.status].variant}>{STATUS_LABEL[situation.status].label}</Badge>
+          {!isCompetencyModel && <Badge variant={STATUS_LABEL[situation.status].variant}>{STATUS_LABEL[situation.status].label}</Badge>}
           <Button variant="outline" size="sm" onClick={() => setPdfPreviewOpen(true)}>
             <Download className="h-4 w-4" />
             PDF
@@ -197,7 +197,7 @@ export function PlanningSituationPage() {
           </>
         )}
 
-        {isEditable && (
+        {isEditable && (!isCompetencyModel || detailsOpen) && (
           <div className="flex justify-end gap-2 border-t pt-4">
             {(!isCompetencyModel || detailsOpen) && (
               <Button
@@ -216,16 +216,16 @@ export function PlanningSituationPage() {
                 }
                 loading={updateSituation.isPending}
               >
-                Guardar borrador
+                {isCompetencyModel ? 'Guardar cambios' : 'Guardar borrador'}
               </Button>
             )}
-            <Button onClick={() => markSituationReady.mutate()} loading={markSituationReady.isPending} disabled={weeks.length === 0}>
+            {!isCompetencyModel && <Button onClick={() => markSituationReady.mutate()} loading={markSituationReady.isPending} disabled={weeks.length === 0}>
               <CheckCircle2 className="h-4 w-4" />
               Marcar como lista
-            </Button>
+            </Button>}
           </div>
         )}
-        {situation.status === 'listo' && (
+        {!isCompetencyModel && situation.status === 'listo' && (
           <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-4">
             {situation.interdisciplinarySubjectIds.length >= 2 && (
               <Button
@@ -285,6 +285,10 @@ export function PlanningSituationPage() {
           <EmptyState icon={NotebookPen} title="Sin semanas" description="Agrega la primera semana de esta situación de aprendizaje." />
         ) : isCompetencyModel ? (
           <div className="space-y-3">
+            <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3">
+              <p className="font-medium text-blue-950">Vista editable del documento</p>
+              <p className="text-sm text-blue-800">Selecciona una semana, modifica directamente sus indicadores, actividades, recursos o evaluación y guarda los cambios.</p>
+            </div>
             <div className="flex gap-2 overflow-x-auto pb-1">
               {weeks.map((week) => (
                 <Button
@@ -309,6 +313,7 @@ export function PlanningSituationPage() {
                 isEditable={isEditable}
                 expanded
                 collapsible={false}
+                documentView
                 onToggle={() => undefined}
               />
             ))}
