@@ -234,6 +234,7 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
         courseAssignmentId,
         academicPeriodId,
         weeksCount: weeks.length,
+        weeklyPeriods: weeklyPeriods ? Number(weeklyPeriods) : undefined,
         weeks: weeks.map((w) => ({
           weekNumber: w.weekNumber,
           competencyIds: w.competencyIds,

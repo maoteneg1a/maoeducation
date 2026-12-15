@@ -6,25 +6,33 @@ import { prisma } from '../../../shared/infrastructure/database/prisma'
 import { BadRequestError, NotFoundError } from '../../../shared/domain/errors/app.errors'
 import { buildResourceDocumentPdf } from '../../ai-assistant/application/services/resource-document-pdf.service'
 import { generatePedagogicalArtifact } from '../application/openai-pedagogy.service'
+import { resolveWorkload } from '../../../shared/domain/workload-resolution'
 
 interface ClassBody { planningWeekId?: string; grade: string; subject: string; topic: string; durationMinutes: number; availableMaterials: string; ownContext?: string; customSaberes?: string; request?: string }
+interface SessionsBody extends ClassBody { sessionsCount: number }
 interface MaterialBody { request: string; type?: string }
 
 export default async function teacherLibraryRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authMiddleware)
 
   app.get('/teacher-library/contexts', { preHandler: [requirePermission('planning', 'read', 'own')] }, async (req) => {
-    const weeks = await prisma.planningWeek.findMany({
+    const [weeks, workloadEntries] = await Promise.all([prisma.planningWeek.findMany({
       where: { institutionId: req.user.institutionId, situation: { plan: { courseAssignment: { teacherId: req.user.sub } } } },
       orderBy: [{ updatedAt: 'desc' }], take: 100,
       include: { situation: { include: { plan: { include: { courseAssignment: { include: { subject: true, parallel: { include: { level: true } } } } } } } } },
+    }), prisma.curricularWorkload.findMany()])
+    return weeks.map((week) => {
+      const assignment = week.situation.plan.courseAssignment
+      const resolved = resolveWorkload(workloadEntries, assignment.parallel.level.code, assignment.subject.workloadCode, assignment.parallel.educationOffer, assignment.weeklyPeriodsOverride)
+      return {
+        id: week.id, weekNumber: week.weekNumber, name: week.name,
+        situationId: week.situation.id,
+        situation: week.situation.title,
+        subject: assignment.subject.name,
+        grade: `${assignment.parallel.level.name} ${assignment.parallel.name}`,
+        weeklyPeriods: Number((week.situation.plan.data as { weeklyPeriods?: number } | null)?.weeklyPeriods) || resolved.weeklyPeriods || 1,
+      }
     })
-    return weeks.map((week) => ({
-      id: week.id, weekNumber: week.weekNumber, name: week.name,
-      situation: week.situation.title,
-      subject: week.situation.plan.courseAssignment.subject.name,
-      grade: `${week.situation.plan.courseAssignment.parallel.level.name} ${week.situation.plan.courseAssignment.parallel.name}`,
-    }))
   })
 
   app.get('/teacher-library', { preHandler: [requirePermission('planning', 'read', 'own')] }, async (req) => {
@@ -63,6 +71,36 @@ export default async function teacherLibraryRoutes(app: FastifyInstance) {
       metadata: { grade: b.grade, subject: b.subject, topic: b.topic, durationMinutes: b.durationMinutes, structured: generated } as unknown as Prisma.InputJsonValue,
     } })
     return reply.status(201).send(item)
+  })
+
+  app.post<{ Body: SessionsBody }>('/teacher-library/classes/generate-sessions', { preHandler: [requirePermission('planning', 'write', 'own')] }, async (req, reply) => {
+    const b = req.body
+    if (!b.planningWeekId) throw new BadRequestError('Selecciona una semana de la planificación')
+    if (!Number.isInteger(b.sessionsCount) || b.sessionsCount < 1 || b.sessionsCount > 20) throw new BadRequestError('El número de sesiones debe estar entre 1 y 20')
+    validateClassBody(b)
+    const idempotencyKey = headerKey(req.headers['idempotency-key'])
+    if (!idempotencyKey) throw new BadRequestError('Falta la clave de idempotencia')
+    const previous = await prisma.teacherLibraryItem.findUnique({ where: { idempotencyKey } })
+    if (previous) return reply.send([previous])
+    const week = await prisma.planningWeek.findFirst({
+      where: { id: b.planningWeekId, institutionId: req.user.institutionId, situation: { plan: { courseAssignment: { teacherId: req.user.sub } } } },
+      select: { weekNumber: true, name: true, competenciasEspecificas: true, indicadoresEvaluacion: true, momentos: true, competencyIds: true, competencySaberIds: true },
+    })
+    if (!week) throw new NotFoundError('Planificación no encontrada')
+    const generated = await generatePedagogicalArtifact<{ sessions: ClassResult[] }>({
+      institutionId: req.user.institutionId, userId: req.user.sub, feature: 'class',
+      input: { ...b, planningWeek: week },
+      schema: { type: 'object', additionalProperties: false, required: ['sessions'], properties: { sessions: { type: 'array', minItems: b.sessionsCount, maxItems: b.sessionsCount, items: classSchema } } },
+      instructions: `${CLASS_INSTRUCTIONS}\nGenera EXACTAMENTE ${b.sessionsCount} sesiones consecutivas y diferentes para cubrir esta semana. Cada sesión debe avanzar respecto de la anterior, ser aplicable por separado y respetar ${b.durationMinutes} minutos. No repitas actividades entre sesiones.`,
+    })
+    if (generated.sessions.length !== b.sessionsCount) throw new BadRequestError(`La IA no devolvió las ${b.sessionsCount} sesiones completas; inténtalo nuevamente`)
+    const created = await prisma.$transaction(generated.sessions.map((session, index) => prisma.teacherLibraryItem.create({ data: {
+      institutionId: req.user.institutionId, userId: req.user.sub, planningWeekId: b.planningWeekId,
+      idempotencyKey: index === 0 ? idempotencyKey : `${idempotencyKey}:${index + 1}`,
+      kind: 'class', title: `Sesión ${index + 1} · ${session.title}`, content: formatClass(session),
+      metadata: { grade: b.grade, subject: b.subject, topic: b.topic, durationMinutes: b.durationMinutes, sessionNumber: index + 1, sessionsCount: b.sessionsCount, structured: session } as unknown as Prisma.InputJsonValue,
+    } })))
+    return reply.status(201).send(created)
   })
 
   app.post<{ Params: { id: string }; Body: MaterialBody }>('/teacher-library/:id/materials/generate', { preHandler: [requirePermission('planning', 'write', 'own')] }, async (req, reply) => {

@@ -699,6 +699,13 @@ export class PrismaPlanningRepository {
         data: { institutionId, courseAssignmentId, templateId, createdBy: actorId },
       })
     }
+    if (dto.weeklyPeriods) {
+      const currentData = (plan.data ?? {}) as Record<string, unknown>
+      plan = await prisma.curriculumPlan.update({
+        where: { id: plan.id },
+        data: { data: { ...currentData, weeklyPeriods: dto.weeklyPeriods } as Prisma.InputJsonValue },
+      })
+    }
 
     const competencyIds = [...new Set(dto.weeks.flatMap((w) => w.competencyIds))]
 

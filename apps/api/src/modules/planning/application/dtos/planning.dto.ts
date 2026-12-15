@@ -203,5 +203,6 @@ export interface ConfirmDistributionWeekDto {
 
 export interface ConfirmDistributionDto {
   weeksCount: number
+  weeklyPeriods?: number
   weeks: ConfirmDistributionWeekDto[]
 }

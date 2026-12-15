@@ -316,7 +316,7 @@ export const planningApi = {
   confirmDistribution: (
     courseAssignmentId: string,
     academicPeriodId: string,
-    data: { weeksCount: number; weeks: ConfirmDistributionWeekInput[] },
+    data: { weeksCount: number; weeklyPeriods?: number; weeks: ConfirmDistributionWeekInput[] },
   ) =>
     apiPost<ConfirmDistributionResult>(
       `planning/course-assignments/${courseAssignmentId}/periods/${academicPeriodId}/confirm-distribution`,

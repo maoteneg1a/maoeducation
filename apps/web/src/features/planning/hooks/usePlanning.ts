@@ -228,10 +228,12 @@ export function useConfirmDistribution() {
       courseAssignmentId: string
       academicPeriodId: string
       weeksCount: number
+      weeklyPeriods?: number
       weeks: Parameters<typeof planningApi.confirmDistribution>[2]['weeks']
     }) =>
       planningApi.confirmDistribution(vars.courseAssignmentId, vars.academicPeriodId, {
         weeksCount: vars.weeksCount,
+        weeklyPeriods: vars.weeklyPeriods,
         weeks: vars.weeks,
       }),
     onSuccess: (result) => {
