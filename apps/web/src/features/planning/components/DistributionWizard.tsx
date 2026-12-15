@@ -77,6 +77,15 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
   })
   const [curriculumRecognition, setCurriculumRecognition] = React.useState<string | null>(null)
   const [curriculumDistributed, setCurriculumDistributed] = React.useState(false)
+  const [generationProgress, setGenerationProgress] = React.useState<string | null>(null)
+  React.useEffect(() => {
+    const listener = (event: Event) => {
+      const detail = (event as CustomEvent<{ completed: number; from: number; to: number; total: number }>).detail
+      setGenerationProgress(detail.completed >= detail.total ? null : `Generando semanas ${detail.from}–${detail.to} de ${detail.total}…`)
+    }
+    window.addEventListener('planning-generation-progress', listener)
+    return () => window.removeEventListener('planning-generation-progress', listener)
+  }, [])
   const { data: competencyBank = [] } = useCompetenciesForSubject(subjectId, subnivel)
   React.useEffect(() => {
     if (competencyBank.length === 0) return
@@ -390,7 +399,7 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
             </div>
             <Button type="button" onClick={handleConfirm} disabled={!canConfirm} loading={confirmDistribution.isPending || draftBlock.isPending}>
               <Sparkles className="h-4 w-4" />
-              Confirmar y generar planificación
+              {generationProgress ?? 'Confirmar y generar planificación'}
             </Button>
           </div>
         </div>

@@ -140,8 +140,8 @@ export const aiAssistantApi = {
     fixedActivitiesTotal?: number
   }) => apiPost<DraftCompetencyWeekResult>('ai-assistant/draft-competency-week', data, { timeout: 120000 }),
 
-  /** Estilo TIGA: genera y guarda de una vez las N semanas de un bloque completo (una llamada de IA por semana, en el servidor). */
-  draftSituationBlock: (data: {
+  /** Genera en lotes de 3: cada lote se guarda antes de continuar y tiene su propio timeout. */
+  draftSituationBlock: async (data: {
     situationId: string
     weeksCount: number
     weeklyPeriods?: number
@@ -159,7 +159,31 @@ export const aiAssistantApi = {
       resources?: string
       assessment?: string
     }
-  }) => apiClient.post('ai-assistant/draft-situation-block', { json: data, timeout: 180000 }).json<DraftSituationBlockResult>(),
+  }) => {
+    const total = data.weeksCount
+    const completed = new Map<string, DraftedBlockWeek>()
+    const batchSize = 3
+    const maxBatches = Math.ceil(total / batchSize) + 2
+    for (let batch = 0; batch < maxBatches && completed.size < total; batch++) {
+      const count = Math.min(batchSize, total - completed.size)
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('planning-generation-progress', {
+          detail: { completed: completed.size, from: completed.size + 1, to: Math.min(completed.size + count, total), total },
+        }))
+      }
+      const result = await apiClient.post('ai-assistant/draft-situation-block', {
+        json: { ...data, weeksCount: count }, timeout: 180000,
+      }).json<DraftSituationBlockResult>()
+      for (const week of result.weeks) completed.set(week.weekId, week)
+    }
+    if (completed.size < total) {
+      throw new Error(`Se guardaron ${completed.size} de ${total} semanas. Las semanas terminadas están seguras; vuelve a intentar para completar las pendientes.`)
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('planning-generation-progress', { detail: { completed: total, from: total, to: total, total } }))
+    }
+    return { weeks: [...completed.values()].sort((a, b) => a.weekNumber - b.weekNumber) }
+  },
 
   /** Genera y guarda TODO el proyecto interdisciplinario a partir de un prompt/idea breve. */
   draftProject: (data: { projectId: string; prompt?: string }) =>

@@ -47,6 +47,15 @@ export function GenerateBlockPanel({
   const [competencyIds, setCompetencyIds] = React.useState<string[]>([])
   const [saberIds, setSaberIds] = React.useState<string[]>([]) // no se usa al generar, solo para satisfacer el selector
   const [weeksCount, setWeeksCount] = React.useState('6')
+  const [generationProgress, setGenerationProgress] = React.useState<string | null>(null)
+  React.useEffect(() => {
+    const listener = (event: Event) => {
+      const detail = (event as CustomEvent<{ completed: number; from: number; to: number; total: number }>).detail
+      setGenerationProgress(detail.completed >= detail.total ? null : `Generando semanas ${detail.from}–${detail.to} de ${detail.total}…`)
+    }
+    window.addEventListener('planning-generation-progress', listener)
+    return () => window.removeEventListener('planning-generation-progress', listener)
+  }, [])
 
   // La competencia ya viene definida desde la creación de la situación: no se
   // vuelve a pedir y el panel queda reducido a "cuántas semanas".
@@ -130,7 +139,7 @@ export function GenerateBlockPanel({
         </Button>
         <Button type="button" onClick={handleGenerate} disabled={selectedCount === 0} loading={draftBlock.isPending}>
           <Sparkles className="h-4 w-4" />
-          Generar {weeksCount || 0} semana(s)
+          {generationProgress ?? `Generar ${weeksCount || 0} semana(s)`}
         </Button>
       </div>
     </Card>
