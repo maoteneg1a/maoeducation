@@ -5,6 +5,8 @@ import { draftWeek } from './planning-ai.service'
 import { draftCompetencyWeek } from './competency-pedagogical-generator.service'
 import type { DraftWeekResult, DraftCompetencyWeekResult } from '../dtos/ai-assistant.dto'
 import { interpretCurriculumContext } from './interpret-curriculum-context.service'
+import { assertBudgetAvailable } from './ai-budget.service'
+import { PrismaInstitutionRepository } from '../../../institution/infrastructure/repositories/prisma-institution.repository'
 
 export interface DraftSituationBlockDto {
   situationId: string
@@ -85,6 +87,12 @@ export async function draftSituationBlock(
 
   const situation = await prisma.learningSituation.findFirst({ where: { id: dto.situationId, institutionId }, include: { plan: true } })
   if (!situation) throw new NotFoundError('Situación de aprendizaje no encontrada')
+
+  // Comprobar el cupo ANTES de reservar semanas y antes de iniciar los
+  // workers. Si el límite se agotó, el usuario recibe la causa real una sola
+  // vez en lugar de once fallos ocultos y placeholders vacíos.
+  const aiConfig = await new PrismaInstitutionRepository().getAiConfig(institutionId)
+  await assertBudgetAvailable(institutionId, aiConfig)
 
   const existingWeeks = await prisma.planningWeek.findMany({
     where: { situationId: dto.situationId },
