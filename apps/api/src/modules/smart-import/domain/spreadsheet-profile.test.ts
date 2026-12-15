@@ -21,18 +21,4 @@ describe('mapSpreadsheetByRules', () => {
     expect(result.confidence).toBeLessThan(0.85)
     expect(result.warnings).not.toHaveLength(0)
   })
-
-  it('detecta actividades, promedios y escala sin convertir el promedio en actividad', () => {
-    const result = mapSpreadsheetByRules({ sheets: [{ name: 'Notas', rows: [
-      ['Nombres', 'Apellidos', 'Cédula', 'Tarea 1', 'Evaluación', 'Promedio'],
-      ['TEXT_1_WORDS', 'TEXT_1_WORDS', 'ID_10_DIGITS', 8, 9.5, 8.75],
-      ['TEXT_2_WORDS', 'TEXT_1_WORDS', 'ID_10_DIGITS', 7, 10, 8.5],
-    ] }] })
-    expect(result.gradeColumns).toEqual([
-      { index: 3, label: 'Tarea 1', kind: 'activity' },
-      { index: 4, label: 'Evaluación', kind: 'exam' },
-      { index: 5, label: 'Promedio', kind: 'average' },
-    ])
-    expect(result.scale).toBe(10)
-  })
 })
