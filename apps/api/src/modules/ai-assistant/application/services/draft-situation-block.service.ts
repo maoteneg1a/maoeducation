@@ -11,6 +11,8 @@ import { PrismaInstitutionRepository } from '../../../institution/infrastructure
 export interface DraftSituationBlockDto {
   situationId: string
   weeksCount: number
+  /** Total esperado del bloque completo, aunque esta petición procese solo un lote. */
+  expectedTotalWeeks?: number
   weeklyPeriods?: number
   skillIds?: string[]
   competencyIds?: string[]
@@ -42,6 +44,25 @@ export interface DraftSituationBlockResult {
 /** Sin contenido generado todavía — ya sea un placeholder nuevo o el residuo de un intento anterior que falló a medias. */
 function isEmptyWeek(week: { competenciasEspecificas: string | null; indicadoresEvaluacion: string | null }): boolean {
   return !week.competenciasEspecificas && !week.indicadoresEvaluacion
+}
+
+function persistedBlockResult(
+  weeks: Array<{ id: string; weekNumber: number; indicadoresEvaluacion: string | null; momentos: unknown; competencySaberIds: string[]; competenciasEspecificas: string | null; saberIds: string[] }>,
+  isCompetencyModel: boolean,
+): DraftSituationBlockResult {
+  return { weeks: weeks.filter((week) => !isEmptyWeek(week)).map((week) => ({
+    weekId: week.id,
+    weekNumber: week.weekNumber,
+    result: isCompetencyModel
+      ? {
+          indicadoresEvaluacion: week.indicadoresEvaluacion ?? '', newSabers: [], reusedSaberIds: week.competencySaberIds,
+          momentos: week.momentos as DraftCompetencyWeekResult['momentos'], generationMode: 'AI_ENHANCED' as const, validationErrors: [],
+        }
+      : {
+          competenciasEspecificas: week.competenciasEspecificas ?? '', indicadoresEvaluacion: week.indicadoresEvaluacion ?? '',
+          newSabers: [], reusedSaberIds: week.saberIds, momentos: week.momentos as DraftWeekResult['momentos'],
+        },
+  })) }
 }
 
 // Cuántas semanas se generan a la vez — TIGA nunca dispara N llamadas de golpe;
@@ -76,7 +97,25 @@ async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T,
  * semanas vacías, este reutiliza esos huecos por número en vez de crear
  * semanas nuevas encima — reintentar la misma petición nunca duplica.
  */
-export async function draftSituationBlock(
+const activeBlockGenerations = new Map<string, Promise<DraftSituationBlockResult>>()
+
+export function draftSituationBlock(
+  institutionId: string,
+  actorId: string,
+  dto: DraftSituationBlockDto,
+): Promise<DraftSituationBlockResult> {
+  const key = `${institutionId}:${dto.situationId}`
+  const active = activeBlockGenerations.get(key)
+  if (active) return active
+  const execution = executeDraftSituationBlock(institutionId, actorId, dto)
+  activeBlockGenerations.set(key, execution)
+  void execution.finally(() => {
+    if (activeBlockGenerations.get(key) === execution) activeBlockGenerations.delete(key)
+  }).catch(() => {})
+  return execution
+}
+
+async function executeDraftSituationBlock(
   institutionId: string,
   actorId: string,
   dto: DraftSituationBlockDto,
@@ -88,12 +127,6 @@ export async function draftSituationBlock(
   const situation = await prisma.learningSituation.findFirst({ where: { id: dto.situationId, institutionId }, include: { plan: true } })
   if (!situation) throw new NotFoundError('Situación de aprendizaje no encontrada')
 
-  // Comprobar el cupo ANTES de reservar semanas y antes de iniciar los
-  // workers. Si el límite se agotó, el usuario recibe la causa real una sola
-  // vez en lugar de once fallos ocultos y placeholders vacíos.
-  const aiConfig = await new PrismaInstitutionRepository().getAiConfig(institutionId)
-  await assertBudgetAvailable(institutionId, aiConfig)
-
   const existingWeeks = await prisma.planningWeek.findMany({
     where: { situationId: dto.situationId },
     select: {
@@ -103,9 +136,20 @@ export async function draftSituationBlock(
       indicadoresEvaluacion: true,
       competencySaberIds: true,
       competencyIds: true,
+      momentos: true,
+      saberIds: true,
     },
     orderBy: { weekNumber: 'asc' },
   })
+  const expectedTotal = Math.max(dto.weeksCount, Math.min(40, dto.expectedTotalWeeks ?? dto.weeksCount))
+  const isCompetencyModel = !!dto.competencyIds?.length
+  const completedExisting = existingWeeks.filter((week) => week.weekNumber <= expectedTotal && !isEmptyWeek(week))
+  if (completedExisting.length >= expectedTotal) return persistedBlockResult(completedExisting, isCompetencyModel)
+
+  // Comprobar el cupo solo cuando realmente quedan semanas por generar. La
+  // recuperación de resultados ya pagados funciona aun con el cupo agotado.
+  const aiConfig = await new PrismaInstitutionRepository().getAiConfig(institutionId)
+  await assertBudgetAvailable(institutionId, aiConfig)
   // Si la semana ya trae competencySaberIds (fijados por confirm-distribution
   // ANTES de llamar aquí), esa selección manda sobre el reparto automático de
   // draftCompetencyWeek — mismo mecanismo que "regenerar solo actividades"
@@ -125,7 +169,6 @@ export async function draftSituationBlock(
   const reusableEmpty = existingWeeks.filter(isEmptyWeek)
   const highestNumber = existingNumbers.size ? Math.max(...existingNumbers) : 0
 
-  const isCompetencyModel = !!dto.competencyIds?.length
   const previousWeeks = await prisma.planningWeek.findMany({
     where: {
       institutionId,
@@ -170,6 +213,9 @@ export async function draftSituationBlock(
       slots.push({ weekId: reused.id, weekNumber: reused.weekNumber })
       continue
     }
+    // Un reintento posterior a un timeout nunca debe extender el bloque más
+    // allá del total original. Si ya existen todas, se devolverán abajo.
+    if (existingWeeks.length + slots.filter((slot) => !existingNumbers.has(slot.weekNumber)).length >= expectedTotal) break
     const created = await prisma.planningWeek.create({
       data: {
         institutionId,
@@ -186,8 +232,7 @@ export async function draftSituationBlock(
   // Una semana que falla (excepción no controlada del motor de IA, error de red, etc.)
   // NUNCA debe tumbar el bloque completo — queda vacía (lista para reintentar, ver
   // `reusableEmpty` arriba) mientras las demás semanas del mismo lote siguen su curso.
-  const weeks = (
-    await mapWithConcurrency(slots, GENERATION_CONCURRENCY, async (slot, index): Promise<DraftedBlockWeek | null> => {
+  await mapWithConcurrency(slots, GENERATION_CONCURRENCY, async (slot, index): Promise<DraftedBlockWeek | null> => {
       try {
         const result = isCompetencyModel
           ? await draftCompetencyWeek(institutionId, actorId, {
@@ -237,7 +282,14 @@ export async function draftSituationBlock(
         return null
       }
     })
-  ).filter((w): w is DraftedBlockWeek => w !== null)
 
-  return { weeks }
+  // Responder con TODO lo ya terminado del bloque, no solo con este lote. Si
+  // el navegador perdió una respuesta anterior, reconstruye el progreso desde
+  // la base sin volver a llamar a la IA.
+  const persisted = await prisma.planningWeek.findMany({
+    where: { situationId: dto.situationId, weekNumber: { lte: expectedTotal } },
+    orderBy: { weekNumber: 'asc' },
+    select: { id: true, weekNumber: true, indicadoresEvaluacion: true, momentos: true, competencySaberIds: true, competenciasEspecificas: true, saberIds: true },
+  })
+  return persistedBlockResult(persisted, isCompetencyModel)
 }

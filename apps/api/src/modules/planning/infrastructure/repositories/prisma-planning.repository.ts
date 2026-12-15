@@ -758,8 +758,22 @@ export class PrismaPlanningRepository {
       })
     }
 
+    const currentWeeks = await prisma.planningWeek.findMany({
+      where: { situationId: situation.id },
+      select: { weekNumber: true, competencyIds: true, competencySaberIds: true, competencyIndicatorIds: true },
+    })
+    const currentByNumber = new Map(currentWeeks.map((week) => [week.weekNumber, week]))
+    const sameIds = (left: string[], right: string[]) => (
+      left.length === right.length && [...left].sort().every((id, index) => id === [...right].sort()[index])
+    )
     const weeks = await Promise.all(
-      dto.weeks.map((w: ConfirmDistributionWeekDto) =>
+      dto.weeks.map((w: ConfirmDistributionWeekDto) => {
+        const current = currentByNumber.get(w.weekNumber)
+        const selectionChanged = !current
+          || !sameIds(current.competencyIds, w.competencyIds)
+          || !sameIds(current.competencySaberIds, w.saberIds)
+          || !sameIds(current.competencyIndicatorIds, w.indicatorIds ?? [])
+        return (
         prisma.planningWeek.upsert({
           where: { situationId_weekNumber: { situationId: situation!.id, weekNumber: w.weekNumber } },
           create: {
@@ -774,15 +788,17 @@ export class PrismaPlanningRepository {
             competencyIds: w.competencyIds,
             competencySaberIds: w.saberIds,
             competencyIndicatorIds: w.indicatorIds ?? [],
-            // Confirmar nuevamente significa generar una planificación nueva
-            // con esta distribución. No conservar el fallback o contenido de
-            // un intento anterior como si ya estuviera terminado.
-            competenciasEspecificas: null,
-            indicadoresEvaluacion: null,
-            momentos: {} as Prisma.InputJsonValue,
+            // Un reintento idéntico conserva lo ya pagado. Solo una selección
+            // curricular realmente distinta invalida la pedagogía generada.
+            ...(selectionChanged ? {
+              competenciasEspecificas: null,
+              indicadoresEvaluacion: null,
+              momentos: {} as Prisma.InputJsonValue,
+            } : {}),
           },
-        }),
-      ),
+        })
+        )
+      }),
     )
 
     return { situation, weeks }

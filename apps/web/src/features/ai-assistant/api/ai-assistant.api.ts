@@ -144,6 +144,7 @@ export const aiAssistantApi = {
   draftSituationBlock: async (data: {
     situationId: string
     weeksCount: number
+    expectedTotalWeeks?: number
     weeklyPeriods?: number
     skillIds?: string[]
     competencyIds?: string[]
@@ -173,7 +174,7 @@ export const aiAssistantApi = {
         }))
       }
       const result = await apiClient.post('ai-assistant/draft-situation-block', {
-        json: { ...data, weeksCount: count }, timeout: 180000,
+        json: { ...data, weeksCount: count, expectedTotalWeeks: total }, timeout: 180000,
       }).json<DraftSituationBlockResult>()
       for (const week of result.weeks) completed.set(week.weekId, week)
     }
