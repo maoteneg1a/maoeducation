@@ -165,7 +165,7 @@ export class PrismaPlanningRepository {
   }
 
   async getSituation(id: string, institutionId: string) {
-    const situation = await prisma.learningSituation.findFirst({
+    let situation = await prisma.learningSituation.findFirst({
       where: { id, institutionId },
       include: {
         academicPeriod: true,
@@ -174,6 +174,41 @@ export class PrismaPlanningRepository {
       },
     })
     if (!situation) throw new NotFoundError('Situación de aprendizaje no encontrada')
+    if (!situation.description?.trim() && situation.competencyIds.length > 0) {
+      const [competencies, sabers] = await Promise.all([
+        prisma.competency.findMany({ where: { id: { in: situation.competencyIds } }, select: { code: true, text: true } }),
+        prisma.competencySaber.findMany({
+          where: { id: { in: [...new Set(situation.weeks.flatMap((week) => week.competencySaberIds))] } },
+          select: { description: true },
+        }),
+      ])
+      const anchor = competencies[0]
+      if (anchor) {
+        const narrative = await generateSituationNarrativeSafe(
+          institutionId,
+          situation.createdBy,
+          situation.id,
+          anchor.code,
+          anchor.text,
+          {
+            subjectName: situation.plan.courseAssignment.subject.name,
+            gradeName: situation.plan.courseAssignment.parallel.level.name,
+            periodName: situation.academicPeriod.name,
+            competencyTexts: competencies.map((item) => item.text),
+            saberDescriptions: sabers.map((item) => item.description),
+          },
+        )
+        situation = await prisma.learningSituation.update({
+          where: { id: situation.id },
+          data: { title: narrative.title, description: narrative.description },
+          include: {
+            academicPeriod: true,
+            plan: { include: { courseAssignment: { include: { subject: true, parallel: { include: { level: true } } } } } },
+            weeks: { orderBy: { weekNumber: 'asc' } },
+          },
+        })
+      }
+    }
     return situation
   }
 
@@ -350,7 +385,6 @@ export class PrismaPlanningRepository {
   async updateWeek(id: string, institutionId: string, dto: UpdateWeekDto) {
     const week = await prisma.planningWeek.findFirst({ where: { id, institutionId }, include: { situation: true } })
     if (!week) throw new NotFoundError('Semana no encontrada')
-    this.assertSituationEditable(week.situation.status)
 
     return prisma.planningWeek.update({
       where: { id },

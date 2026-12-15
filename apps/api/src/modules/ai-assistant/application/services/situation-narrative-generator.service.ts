@@ -4,6 +4,7 @@ import { getAnthropicClient, isAnthropicConfigured } from '../../infrastructure/
 import { PrismaInstitutionRepository } from '../../../institution/infrastructure/repositories/prisma-institution.repository'
 import { buildSituationTitle } from '../../../planning/domain/situation-title'
 import { assertBudgetAvailable } from './ai-budget.service'
+import { env } from '../../../../config/env'
 
 /**
  * Título+descripción de una situación de aprendizaje redactados por IA, en
@@ -41,6 +42,28 @@ export interface SituationNarrativeContext {
   periodName: string
   competencyTexts: string[]
   saberDescriptions: string[]
+}
+
+async function generateOpenAiNarrative(context: SituationNarrativeContext): Promise<{ title: string; description: string }> {
+  if (!env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY no configurada')
+  const response = await fetch('https://api.openai.com/v1/responses', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: env.OPENAI_PEDAGOGY_MODEL,
+      instructions: 'Eres especialista en planificación microcurricular ecuatoriana. Genera un título breve y una descripción de 3 a 5 oraciones que expliquen qué explorarán, harán, resolverán y demostrarán los estudiantes. Usa únicamente las competencias y saberes entregados. No repitas el título ni enumeres códigos.',
+      input: JSON.stringify(context),
+      text: { format: { type: 'json_schema', name: 'planning_narrative', strict: true, schema: NARRATIVE_SCHEMA } },
+    }),
+    signal: AbortSignal.timeout(60_000),
+  })
+  const body = await response.json() as { output?: Array<{ content?: Array<{ type?: string; text?: string }> }>; error?: { message?: string } }
+  if (!response.ok) throw new Error(body.error?.message ?? 'No se pudo generar la descripción')
+  const text = body.output?.flatMap((item) => item.content ?? []).find((item) => item.type === 'output_text')?.text
+  if (!text) throw new Error('OpenAI no devolvió título y descripción')
+  const result = JSON.parse(text) as { title: string; description: string }
+  if (wordCount(result.title) < 2 || wordCount(result.description) < 18) throw new Error('La descripción generada es insuficiente')
+  return result
 }
 
 function wordCount(text: string): number {
@@ -187,13 +210,20 @@ export async function generateSituationNarrativeSafe(
   anchorText: string,
   context: SituationNarrativeContext,
 ): Promise<{ title: string; description: string | null }> {
-  const fallback = { title: buildSituationTitle(anchorCode, anchorText), description: null }
-  if (!isAnthropicConfigured()) return fallback
+  const fallback = {
+    title: buildSituationTitle(anchorCode, anchorText),
+    description: `Los estudiantes de ${context.gradeName} explorarán ${context.saberDescriptions.slice(0, 3).join(', ') || anchorText.toLowerCase()}. Desarrollarán actividades de observación, análisis y aplicación relacionadas con ${context.subjectName}, para demostrar lo aprendido mediante productos y desempeños concretos durante ${context.periodName}.`,
+  }
 
   try {
     const aiConfig = await institutionRepo.getAiConfig(institutionId)
     if (!aiConfig.enabled) return fallback
     await assertBudgetAvailable(institutionId, aiConfig)
+    if (env.OPENAI_API_KEY) {
+      const generated = await generateOpenAiNarrative(context)
+      return { title: generated.title.slice(0, 200), description: generated.description }
+    }
+    if (!isAnthropicConfigured()) return fallback
     const generated = await generateSituationNarrative(institutionId, actorId, aiConfig.model, resourceId, context)
     if (!generated) return fallback
     return { title: generated.title.slice(0, 200), description: generated.description }

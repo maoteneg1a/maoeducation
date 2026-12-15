@@ -62,7 +62,7 @@ export function PlanningSituationPage() {
   const [endDate, setEndDate] = React.useState('')
   const [interdisciplinarySubjectIds, setInterdisciplinarySubjectIds] = React.useState<string[]>([])
   const [expandedWeek, setExpandedWeek] = React.useState<string | null>(null)
-  const [detailsOpen, setDetailsOpen] = React.useState(false)
+  const [detailsOpen, setDetailsOpen] = React.useState(true)
 
   React.useEffect(() => {
     if (situation) {
@@ -128,7 +128,8 @@ export function PlanningSituationPage() {
         </div>
       </div>
 
-      <Card className="space-y-4 p-4 sm:p-6">
+      <div className={isCompetencyModel ? 'space-y-6 rounded-xl border bg-card p-4 shadow-sm sm:p-6' : 'contents'}>
+      <Card className={isCompetencyModel ? 'space-y-4 border-0 p-0 shadow-none' : 'space-y-4 p-4 sm:p-6'}>
         {/*
           En el modelo por competencias el título y las fechas los deriva el
           backend al crear (de la competencia y del periodo), así que aquí no hay
@@ -166,7 +167,7 @@ export function PlanningSituationPage() {
               <Input value={title} onChange={(e) => setTitle(e.target.value)} disabled={!isEditable} />
             </div>
             <div className="space-y-1.5">
-              <Label>Descripción de la situación de aprendizaje</Label>
+              <Label>{isCompetencyModel ? 'Descripción de la planificación' : 'Descripción de la situación de aprendizaje'}</Label>
               <textarea
                 rows={3}
                 value={description}
@@ -334,6 +335,7 @@ export function PlanningSituationPage() {
             ))}
           </div>
         )}
+      </div>
       </div>
 
       <PdfPreviewModal
