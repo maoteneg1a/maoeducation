@@ -34,8 +34,11 @@ const schema = z.object({
   OPENAI_API_KEY:       z.string().optional(),
   OPENAI_IMPORT_MODEL:  z.string().default('gpt-5.6-luna'),
   OPENAI_PEDAGOGY_MODEL: z.string().default('gpt-6.1-terra'),
-  OPENAI_PEDAGOGY_INPUT_PER_MILLION: z.coerce.number().default(2),
-  OPENAI_PEDAGOGY_OUTPUT_PER_MILLION: z.coerce.number().default(10),
+  // Luna redacta borradores estructurados a una fracción del costo; Terra se
+  // conserva como respaldo cuando el resultado no supera la validación.
+  OPENAI_PEDAGOGY_DRAFT_MODEL: z.string().default('gpt-6-luna'),
+  OPENAI_PEDAGOGY_INPUT_PER_MILLION: z.coerce.number().default(1),
+  OPENAI_PEDAGOGY_OUTPUT_PER_MILLION: z.coerce.number().default(5),
   // Exclusivo de desarrollo: permite probar el registro completo sin correo.
   DEMO_EMAIL_DOMAIN:     z.string().optional(),
 })

@@ -203,7 +203,7 @@ const OPENAI_WEEK_SCHEMA = {
   },
 } as const
 
-async function generateOpenAiCompetencyWeek(args: {
+async function generateOpenAiCompetencyWeekWithModel(args: {
   institutionId: string
   actorId: string
   situationId: string
@@ -214,7 +214,7 @@ async function generateOpenAiCompetencyWeek(args: {
   reusedSaberIds: string[]
   indicadoresEvaluacion: string
   criterio: string
-}): Promise<DraftCompetencyWeekResult> {
+}, model: string): Promise<DraftCompetencyWeekResult> {
   if (!env.OPENAI_API_KEY) throw new ForbiddenError('El motor de planificación con IA no está configurado')
   const instructions = `Eres especialista en planificación microcurricular por competencias para escuelas fiscales del Ecuador. Genera una semana completa, concreta y aplicable al grado indicado.
 
@@ -227,7 +227,7 @@ Usa únicamente recursos realmente disponibles según el contexto. La evaluació
     method: 'POST',
     headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: env.OPENAI_PEDAGOGY_MODEL,
+      model,
       instructions,
       input: args.contextPrompt,
       text: { format: { type: 'json_schema', name: 'competency_week', strict: true, schema: OPENAI_WEEK_SCHEMA } },
@@ -242,7 +242,26 @@ Usa únicamente recursos realmente disponibles según el contexto. La evaluació
   if (!response.ok) throw new Error(body.error?.message ?? 'No se pudo generar la planificación')
   const text = body.output?.flatMap((item) => item.content ?? []).find((item) => item.type === 'output_text')?.text
   if (!text) throw new Error('La IA no devolvió la planificación estructurada')
-  const raw = JSON.parse(text) as Pick<RawGenerationPayload, 'methodology' | 'resources' | 'assessment'>
+  const inputTokens = body.usage?.input_tokens ?? 0
+  const outputTokens = body.usage?.output_tokens ?? 0
+  const recordUsage = (errors: string[]) => prisma.auditLog.create({ data: {
+    institutionId: args.institutionId,
+    userId: args.actorId,
+    action: 'ai.draft_competency_week',
+    resourceType: 'learning_situation',
+    resourceId: args.situationId,
+    newValue: {
+      provider: 'openai', model, weekNumber: args.weekNumber, inputTokens, outputTokens,
+      estimatedCostUsd: estimateOpenAiPedagogyCost(model, inputTokens, outputTokens), errors,
+    },
+  } })
+  let raw: Pick<RawGenerationPayload, 'methodology' | 'resources' | 'assessment'>
+  try {
+    raw = JSON.parse(text) as typeof raw
+  } catch {
+    await recordUsage(['INVALID_JSON'])
+    throw new Error('La IA devolvió una estructura inválida')
+  }
   const phases = [
     ['ANTICIPATION', args.phaseCounts.anticipation],
     ['CONSTRUCTION', args.phaseCounts.construction],
@@ -252,28 +271,15 @@ Usa únicamente recursos realmente disponibles según el contexto. La evaluació
   for (const [phase, expected] of phases) {
     const activities = raw.methodology?.[phase]?.activities ?? []
     if (activities.length !== expected || activities.some((item) => item.text.trim().length < 40 || generic.test(item.text) || !args.allowedDuaCodes.has(item.duaCode))) {
+      await recordUsage([`INVALID_${phase}`])
       throw new Error(`La IA devolvió contenido insuficiente en ${phase}; no se guardó contenido genérico`)
     }
   }
   if (!raw.resources?.length || !raw.assessment?.evidence?.trim() || !raw.assessment?.instrument?.trim()) {
+    await recordUsage(['INCOMPLETE_WEEK'])
     throw new Error('La IA devolvió una planificación incompleta; no se guardó')
   }
-  const inputTokens = body.usage?.input_tokens ?? 0
-  const outputTokens = body.usage?.output_tokens ?? 0
-  await prisma.auditLog.create({ data: {
-    institutionId: args.institutionId,
-    userId: args.actorId,
-    action: 'ai.draft_competency_week',
-    resourceType: 'learning_situation',
-    resourceId: args.situationId,
-    newValue: {
-      provider: 'openai', model: env.OPENAI_PEDAGOGY_MODEL, weekNumber: args.weekNumber,
-      inputTokens, outputTokens,
-      estimatedCostUsd: inputTokens / 1_000_000 * env.OPENAI_PEDAGOGY_INPUT_PER_MILLION
-        + outputTokens / 1_000_000 * env.OPENAI_PEDAGOGY_OUTPUT_PER_MILLION,
-      errors: [],
-    },
-  } })
+  await recordUsage([])
   return {
     indicadoresEvaluacion: args.indicadoresEvaluacion,
     newSabers: [],
@@ -293,6 +299,26 @@ Usa únicamente recursos realmente disponibles según el contexto. La evaluació
     },
     generationMode: 'AI_ENHANCED',
     validationErrors: [],
+  }
+}
+
+function estimateOpenAiPedagogyCost(model: string, inputTokens: number, outputTokens: number): number {
+  const [inputRate, outputRate] = model.includes('gpt-6-luna')
+    ? [0.1, 0.5]
+    : [env.OPENAI_PEDAGOGY_INPUT_PER_MILLION, env.OPENAI_PEDAGOGY_OUTPUT_PER_MILLION]
+  return inputTokens / 1_000_000 * inputRate + outputTokens / 1_000_000 * outputRate
+}
+
+async function generateOpenAiCompetencyWeek(
+  args: Parameters<typeof generateOpenAiCompetencyWeekWithModel>[0],
+): Promise<DraftCompetencyWeekResult> {
+  const draftModel = env.OPENAI_PEDAGOGY_DRAFT_MODEL
+  try {
+    return await generateOpenAiCompetencyWeekWithModel(args, draftModel)
+  } catch (error) {
+    if (draftModel === env.OPENAI_PEDAGOGY_MODEL) throw error
+    console.warn(`[planning-ai] ${draftModel} no superó la validación de la semana ${args.weekNumber}; corrige ${env.OPENAI_PEDAGOGY_MODEL}`)
+    return generateOpenAiCompetencyWeekWithModel(args, env.OPENAI_PEDAGOGY_MODEL)
   }
 }
 
