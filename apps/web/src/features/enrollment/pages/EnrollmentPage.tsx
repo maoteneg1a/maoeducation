@@ -6,7 +6,7 @@ import { type ColumnDef } from '@tanstack/react-table'
 import { toast } from 'sonner'
 import { UserPlus, Users, Edit2, FileText, Upload, Download } from 'lucide-react'
 import * as XLSX from 'xlsx'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Button } from '@/shared/components/ui/button'
 import { Input } from '@/shared/components/ui/input'
 import { Label } from '@/shared/components/ui/label'
@@ -389,6 +389,8 @@ interface GuardianImportRow {
 export function EnrollmentPage() {
   const isPersonalAccount = useAuthStore((s) => s.user?.institution?.accountType === 'personal')
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const openedExcelFromUrl = useRef(false)
   const qcRoot = useQueryClient()
   // Filter state
   const [yearId, setYearId] = useState('')
@@ -503,6 +505,15 @@ export function EnrollmentPage() {
     setImportParallelId(parallelId)
     setImportOpen(true)
   }
+
+  useEffect(() => {
+    if (searchParams.get('import') !== 'excel' || openedExcelFromUrl.current) return
+    openedExcelFromUrl.current = true
+    openImportDialog()
+    const next = new URLSearchParams(searchParams)
+    next.delete('import')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams])
 
   function downloadImportTemplate() {
     const sheet = XLSX.utils.json_to_sheet([
@@ -974,12 +985,13 @@ export function EnrollmentPage() {
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
         <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Importar estudiantes desde Excel</DialogTitle>
+            <DialogTitle>Sube tu Excel y deja lista tu aula</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
             <div className="rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground">
-              Columnas requeridas: <strong>cedula, nombres, apellidos</strong>. La fecha de nacimiento es opcional.
-              Se admiten cédulas de 10 dígitos y códigos de extranjero alfanuméricos de 6 a 20 caracteres. El documento será el usuario y la contraseña inicial. Los estudiantes existentes se reutilizan, no se duplican.
+              Sube el archivo que ya utilizas: AULEKA intentará reconocer automáticamente nombres, apellidos, cédula
+              y fecha de nacimiento aunque los encabezados o su posición sean diferentes. Antes de guardar podrás
+              revisar lo detectado. Los estudiantes existentes se reutilizan y no se duplican.
             </div>
             <div className="flex flex-col gap-2 sm:flex-row">
               <input

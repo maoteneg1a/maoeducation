@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { Input } from '@/shared/components/ui/input'
 import { toast } from 'sonner'
-import { Plus, Trash2, AlertTriangle, ArrowRight, CheckCircle2, Users, ClipboardCheck, Library } from 'lucide-react'
+import { Plus, Trash2, AlertTriangle, ArrowRight, CheckCircle2, Users, ClipboardCheck, Library, FileSpreadsheet, Sparkles } from 'lucide-react'
 import { Button } from '@/shared/components/ui/button'
 import { Label } from '@/shared/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/shared/components/ui/card'
@@ -208,6 +208,36 @@ export function PersonalClassesPage() {
         </p>
       </div>
 
+      <Card className="overflow-hidden border-blue-200 bg-gradient-to-r from-blue-50 to-indigo-50">
+        <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
+              <FileSpreadsheet className="h-6 w-6" />
+            </span>
+            <div>
+              <p className="flex items-center gap-1.5 font-semibold text-blue-950">
+                Sube el Excel que ya utilizas <Sparkles className="h-4 w-4 text-blue-600" />
+              </p>
+              <p className="mt-1 max-w-xl text-sm text-blue-900/75">
+                No necesitas adaptar primero tu archivo. AULEKA reconoce sus columnas, te muestra una vista previa y
+                matricula los estudiantes en el grado que elijas, sin duplicarlos.
+              </p>
+            </div>
+          </div>
+          {data.rows.length > 0 ? (
+            <Button asChild className="shrink-0 bg-blue-600 hover:bg-blue-700">
+              <Link to="/enrollment?import=excel">
+                <FileSpreadsheet className="h-4 w-4" /> Subir mi Excel <ArrowRight className="h-4 w-4" />
+              </Link>
+            </Button>
+          ) : (
+            <Button type="button" className="shrink-0" onClick={handleSave} disabled={save.isPending}>
+              Guardar clases y subir Excel <ArrowRight className="h-4 w-4" />
+            </Button>
+          )}
+        </CardContent>
+      </Card>
+
       <Card className={showAdvanced ? '' : 'hidden'}>
         <CardHeader>
           <CardTitle>Modelo de planificación</CardTitle>
@@ -383,7 +413,7 @@ export function PersonalClassesPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             <Button asChild className="w-full sm:w-auto">
-              <Link to="/enrollment"><Users className="h-4 w-4" /> Siguiente: importar estudiantes <ArrowRight className="h-4 w-4" /></Link>
+              <Link to="/enrollment?import=excel"><FileSpreadsheet className="h-4 w-4" /> Subir Excel y matricular <ArrowRight className="h-4 w-4" /></Link>
             </Button>
             <div className="grid gap-2 sm:grid-cols-3">
               <Link to="/enrollment" className="rounded-lg border bg-white p-3 transition hover:border-primary/50">
