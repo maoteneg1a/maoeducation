@@ -74,6 +74,12 @@ export function PlanningSituationPage() {
     }
   }, [situation?.id])
 
+  React.useEffect(() => {
+    if (weeks.length > 0 && !weeks.some((week) => week.id === expandedWeek)) {
+      setExpandedWeek(weeks[0].id)
+    }
+  }, [weeks, expandedWeek])
+
   if (isLoading) return <PageLoader />
   if (!situation) return <EmptyState icon={NotebookPen} title="Situación de aprendizaje no encontrada" />
 
@@ -245,8 +251,8 @@ export function PlanningSituationPage() {
 
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Semanas</h2>
-          {isEditable && (
+          <h2 className="text-lg font-semibold">{isCompetencyModel ? 'Planificación generada' : 'Semanas'}</h2>
+          {isEditable && !isCompetencyModel && (
             <div className="flex items-center gap-2">
               <Button
                 size="sm"
@@ -266,7 +272,7 @@ export function PlanningSituationPage() {
           )}
         </div>
 
-        {isEditable && (
+        {isEditable && !isCompetencyModel && (
           <GenerateBlockPanel
             situationId={id!}
             subjectId={subjectId}
@@ -277,6 +283,36 @@ export function PlanningSituationPage() {
 
         {weeks.length === 0 ? (
           <EmptyState icon={NotebookPen} title="Sin semanas" description="Agrega la primera semana de esta situación de aprendizaje." />
+        ) : isCompetencyModel ? (
+          <div className="space-y-3">
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {weeks.map((week) => (
+                <Button
+                  key={week.id}
+                  type="button"
+                  size="sm"
+                  variant={expandedWeek === week.id ? 'default' : 'outline'}
+                  className="shrink-0"
+                  onClick={() => setExpandedWeek(week.id)}
+                >
+                  Semana {week.weekNumber}
+                </Button>
+              ))}
+            </div>
+            {weeks.filter((week) => week.id === expandedWeek).map((week) => (
+              <WeekCard
+                key={week.id}
+                week={week}
+                situationId={id!}
+                subjectId={subjectId}
+                subnivel={subnivel}
+                isEditable={isEditable}
+                expanded
+                collapsible={false}
+                onToggle={() => undefined}
+              />
+            ))}
+          </div>
         ) : (
           <div className="space-y-2">
             {weeks.map((week) => (
