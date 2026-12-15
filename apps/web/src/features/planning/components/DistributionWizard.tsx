@@ -15,6 +15,7 @@ import { useAiEnabled, useDraftSituationBlock, useInterpretCurriculumContext } f
 import { useSuggestDistribution, useConfirmDistribution } from '../hooks/usePlanning'
 import { CompetencyAndSaberSelector } from './CompetencyAndSaberSelector'
 import { useCompetenciesForSubject } from '@/features/competency-curriculum/hooks/useCompetencyCurriculum'
+import { competencyCurriculumApi } from '@/features/competency-curriculum/api/competency-curriculum.api'
 import type { SuggestedWeekDistribution } from '../api/planning.api'
 
 interface DistributionWizardProps {
@@ -147,13 +148,22 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
     const count = Number(weeksCount)
     if (!content || !count || count < 2) return
     interpretCurriculum.mutate(content, {
-      onSuccess: (result) => {
+      onSuccess: async (result) => {
         setTeacherContext((current) => ({ ...current, interpretedCurriculum: JSON.stringify(result) }))
         const normalizeCode = (code: string) => code.trim().replace(/[.;:,]+$/, '').toUpperCase()
         const recognizedCodes = new Set(result.competencies.map((item) => normalizeCode(item.code)))
         const matched = competencyBank.filter((item) => recognizedCodes.has(normalizeCode(item.code)))
         const matchedIds = new Set(matched.map((item) => item.id))
-        const next = Array.from({ length: count }, (_, index) => {
+        const saberBanks = await Promise.all(matched.map(async (competency) => ({
+          competency,
+          sabers: await competencyCurriculumApi.listSaberesForCompetency(competency.id, gradeCode),
+        })))
+        const recognizedSaberCodes = new Set(result.sabers.map((item) => normalizeCode(item.code)))
+        const matchedSabersByCompetency = new Map(saberBanks.map(({ competency, sabers }) => [
+          competency.id,
+          sabers.filter((saber) => recognizedSaberCodes.has(normalizeCode(saber.code))),
+        ]))
+        const next: Array<EditableWeek & { key: string }> = Array.from({ length: count }, (_, index) => {
           const assigned = matched.filter((_, competencyIndex) => competencyIndex % count === index)
           const effective = assigned.length > 0 ? assigned : matched.length > 0 ? [matched[index % matched.length]] : []
           const indicatorCodes = new Set(
@@ -168,12 +178,24 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
             indicatorIds: effective.flatMap((item) => (item.indicators ?? []).filter((indicator) => indicatorCodes.has(normalizeCode(indicator.code))).map((indicator) => indicator.id)),
           }
         })
+        for (const competency of matched) {
+          const weekIndexes = next.flatMap((week, index) => week.competencyIds.includes(competency.id) ? [index] : [])
+          const matchedSabers = matchedSabersByCompetency.get(competency.id) ?? []
+          for (const type of ['declarativo', 'procedimental', 'actitudinal'] as const) {
+            const saberIds = matchedSabers.filter((saber) => saber.type === type).map((saber) => saber.id)
+            weekIndexes.forEach((weekIndex, position) => {
+              const distributed = saberIds.filter((_, saberIndex) => saberIndex % weekIndexes.length === position)
+              const effective = distributed.length > 0 ? distributed : saberIds.length > 0 ? [saberIds[position % saberIds.length]] : []
+              next[weekIndex].saberIds.push(...effective)
+            })
+          }
+        }
         setWeeks(next)
         setExpandedKey(next[0]?.key ?? null)
         setCurriculumDistributed(matched.length > 0)
         setCurriculumRecognition(
           matched.length > 0
-            ? `Reconocimos ${result.competencies.length} competencia(s), ${result.indicators.length} indicador(es) y ${result.sabers.length} saber(es). ${matchedIds.size} competencia(s) coinciden con el catálogo y ya están distribuidas; puedes ajustarlas manualmente.`
+            ? `Reconocimos ${result.competencies.length} competencia(s), ${result.indicators.length} indicador(es) y ${result.sabers.length} saber(es). Coinciden con el catálogo ${matchedIds.size} competencia(s) y ${[...matchedSabersByCompetency.values()].reduce((sum, items) => sum + items.length, 0)} saber(es); ya están distribuidos y puedes ajustarlos manualmente.`
             : `Reconocimos el contenido, pero sus competencias no coinciden por código con el catálogo oficial de esta materia. El texto sí se usará como contexto; selecciona manualmente las competencias oficiales abajo.`,
         )
       },
@@ -295,12 +317,14 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
               className="min-h-48 bg-white font-mono text-sm"
             />
             <p className="text-xs text-muted-foreground">AULEKA reconocerá la estructura automáticamente. No necesitas ordenar ni separar la información.</p>
-            <div className="flex flex-wrap items-center gap-3">
-              <Button type="button" variant="outline" onClick={handleRecognizeCurriculum} loading={interpretCurriculum.isPending} disabled={!teacherContext.curriculum.trim() || !weeksCount || Number(weeksCount) < 2}>
-                <Sparkles className="h-4 w-4" /> Reconocer y organizar por semanas
-              </Button>
-              <span className="text-xs text-muted-foreground">Después podrás mover, agregar o quitar cada elemento.</span>
-            </div>
+            {!curriculumDistributed && (
+              <div className="flex flex-wrap items-center gap-3">
+                <Button type="button" variant="outline" onClick={handleRecognizeCurriculum} loading={interpretCurriculum.isPending} disabled={!teacherContext.curriculum.trim() || !weeksCount || Number(weeksCount) < 2}>
+                  <Sparkles className="h-4 w-4" /> Reconocer y organizar por semanas
+                </Button>
+                <span className="text-xs text-muted-foreground">Después podrás mover, agregar o quitar cada elemento.</span>
+              </div>
+            )}
             {curriculumRecognition && <p className="rounded-md border border-blue-200 bg-white px-3 py-2 text-sm text-blue-900">{curriculumRecognition}</p>}
           </div>
           {curriculumDistributed && (
@@ -317,18 +341,13 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
         </div>
       </div>
 
-      <div className="flex justify-end">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={handleSuggest}
-          disabled={!academicPeriodId || !weeksCount || Number(weeksCount) < 2}
-          loading={suggestDistribution.isPending}
-        >
-          <Sparkles className="h-4 w-4" />
-          Generar sugerencia automática
-        </Button>
-      </div>
+      {!curriculumDistributed && !teacherContext.curriculum.trim() && (
+        <div className="flex justify-end">
+          <Button type="button" variant="outline" onClick={handleSuggest} disabled={!academicPeriodId || !weeksCount || Number(weeksCount) < 2} loading={suggestDistribution.isPending}>
+            <Sparkles className="h-4 w-4" /> Usar catálogo oficial y distribuir
+          </Button>
+        </div>
+      )}
 
       {weeksCountWarning && (
         <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
