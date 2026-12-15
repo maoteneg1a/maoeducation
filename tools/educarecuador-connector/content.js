@@ -1,7 +1,8 @@
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const visible = (element) => !!element && element.getClientRects().length > 0
 const buttons = () => [...document.querySelectorAll('button, input[type="button"], input[type="submit"]')]
-const buttonNamed = (name) => buttons().find((button) => visible(button) && button.textContent.trim().toLowerCase().includes(name))
+const controlText = (control) => String(control?.textContent || control?.value || '').trim().toLowerCase()
+const buttonNamed = (name) => buttons().find((button) => visible(button) && controlText(button).includes(name))
 const disabled = (element) => element.disabled || element.getAttribute('aria-disabled') === 'true'
 const normalize = (value) => String(value ?? '')
   .normalize('NFD')
@@ -55,6 +56,50 @@ function currentRows() {
   return [...document.querySelectorAll('tr')].filter(visible)
 }
 
+function rowForDni(dni) {
+  return currentRows().find((row) => [...row.cells]
+    .flatMap((cell) => cell.textContent.split(/[^\p{L}\p{N}-]+/u))
+    .includes(String(dni)))
+}
+
+function gradeInput(row) {
+  return row?.querySelector('input[type="number"], input:not([type]), input[type="text"]') ?? null
+}
+
+function saveButton(row) {
+  return [...(row?.querySelectorAll('button, input[type="button"], input[type="submit"]') ?? [])]
+    .find((button) => visible(button) && controlText(button).includes('guardar')) ?? null
+}
+
+function reportProgress(completed, total, dni) {
+  try {
+    chrome.runtime.sendMessage({ type: 'AULEKA_PROGRESS', completed, total, dni }, () => void chrome.runtime.lastError)
+  } catch { /* El popup puede haberse cerrado durante la carga. */ }
+}
+
+async function saveGrade(item, total, completed) {
+  const row = rowForDni(item.dni)
+  const input = gradeInput(row)
+  const save = saveButton(row)
+  if (!input || !save || disabled(input) || input.readOnly || disabled(save)) {
+    throw new Error('El campo o el botón Guardar no está disponible')
+  }
+
+  input.focus()
+  input.value = String(item.grade)
+  input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: String(item.grade) }))
+  input.dispatchEvent(new Event('change', { bubbles: true }))
+  input.blur()
+  await wait(250)
+
+  const refreshedRow = rowForDni(item.dni)
+  const refreshedSave = saveButton(refreshedRow)
+  if (!refreshedSave || disabled(refreshedSave)) throw new Error('El botón Guardar dejó de estar disponible')
+  refreshedSave.click()
+  reportProgress(completed, total, item.dni)
+  await wait(1000)
+}
+
 async function collect(payload, apply) {
   const academicContext = validateAcademicContext(payload)
   const wanted = new Map(payload.grades.map((item) => [String(item.dni), item]))
@@ -69,20 +114,16 @@ async function collect(payload, apply) {
       const matchedDni = tokens.find((token) => wanted.has(token))
       const item = matchedDni ? wanted.get(matchedDni) : null
       if (!item || found.has(item.dni)) continue
-      const input = row.querySelector('input[type="number"], input:not([type]), input[type="text"]')
+      const input = gradeInput(row)
+      const save = saveButton(row)
       const current = input?.value?.trim() ?? ''
-      const isBlocked = !input || disabled(input) || input.readOnly
       const same = Number(current) === Number(item.grade)
+      const isBlocked = !input || disabled(input) || input.readOnly || (!same && (!save || disabled(save)))
       found.set(item.dni, { dni: item.dni, name: item.name, grade: item.grade, current, blocked: isBlocked, same, page })
 
       if (apply && !isBlocked && !same) {
         try {
-          input.focus()
-          input.value = String(item.grade)
-          input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: String(item.grade) }))
-          input.dispatchEvent(new Event('change', { bubbles: true }))
-          input.blur()
-          await wait(500)
+          await saveGrade(item, wanted.size, saved.length + failed.length + 1)
           saved.push(item.dni)
         } catch (error) {
           failed.push({ dni: item.dni, reason: error.message })
