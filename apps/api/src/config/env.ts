@@ -33,6 +33,9 @@ const schema = z.object({
   // archivo ni nombres/cédulas: solo encabezados y patrones anonimizados.
   OPENAI_API_KEY:       z.string().optional(),
   OPENAI_IMPORT_MODEL:  z.string().default('gpt-5.6-luna'),
+  OPENAI_PEDAGOGY_MODEL: z.string().default('gpt-6.1-terra'),
+  OPENAI_PEDAGOGY_INPUT_PER_MILLION: z.coerce.number().default(2),
+  OPENAI_PEDAGOGY_OUTPUT_PER_MILLION: z.coerce.number().default(10),
 })
 
 const parsed = schema.safeParse(process.env)

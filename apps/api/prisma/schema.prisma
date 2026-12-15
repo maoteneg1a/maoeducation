@@ -1008,6 +1008,27 @@ model PlanningWeek {
   @@map("planning_weeks")
 }
 
+// Biblioteca personal del docente: una clase nace de una planificación y sus
+// materiales nacen de esa clase. Se mantiene separada del documento oficial.
+model TeacherLibraryItem {
+  id             String   @id @default(uuid())
+  institutionId  String   @map("institution_id")
+  userId         String   @map("user_id")
+  parentId       String?  @map("parent_id")
+  planningWeekId String?  @map("planning_week_id")
+  idempotencyKey String?  @unique @map("idempotency_key") @db.VarChar(100)
+  kind           String   @db.VarChar(30) // class | material
+  title          String   @db.VarChar(200)
+  content        String   @db.Text
+  metadata       Json     @default("{}")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@index([institutionId, userId, kind, createdAt])
+  @@index([parentId])
+  @@map("teacher_library_items")
+}
+
 // ============================================================
 // MULTIGRADO (unidocente/pluridocente) — calcado de las reglas de negocio
 // TIGA Multigrado v1.0: selección explícita grado+materia (nunca "todos los

@@ -359,6 +359,11 @@ export const router = createBrowserRouter([
       },
       // ---- Planning (PCA / Planificación Microcurricular) ----
       {
+        path: 'teacher-library',
+        element: <ModuleGuard module="planning"><PermissionGuard permission="planning:read" /></ModuleGuard>,
+        children: [{ index: true, lazy: () => import('@/features/teacher-library/pages/TeacherLibraryPage').then((m) => ({ Component: m.TeacherLibraryPage })) }],
+      },
+      {
         path: 'planning',
         element: <ModuleGuard module="planning"><PermissionGuard permission="planning:read" /></ModuleGuard>,
         children: [
