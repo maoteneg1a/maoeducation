@@ -1,9 +1,10 @@
 import * as React from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ExternalLink, Puzzle, Send, ShieldCheck } from 'lucide-react'
+import { ExternalLink, Eye, Puzzle, Send, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/shared/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/components/ui/card'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/shared/components/ui/dialog'
 import { EmptyState } from '@/shared/components/feedback/empty-state'
 import { PageLoader } from '@/shared/components/feedback/loading-spinner'
 import { Label } from '@/shared/components/ui/label'
@@ -119,7 +120,34 @@ export function EducarEcuadorPage() {
         {report.isLoading && <PageLoader />}
         {report.isError && <p className="text-sm text-destructive">{getErrorMessage(report.error)}</p>}
         {report.data && <div className="grid gap-3 sm:grid-cols-3">
-          <div className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-800"><strong className="block text-lg">{ready.length}</strong>listos para cargar</div>
+          <Dialog>
+            <DialogTrigger asChild>
+              <button type="button" className="group rounded-md bg-emerald-50 p-3 text-left text-sm text-emerald-800 transition-colors hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2">
+                <span className="flex items-start justify-between gap-2"><span><strong className="block text-lg">{ready.length}</strong>listos para cargar</span><Eye className="mt-1 h-4 w-4 opacity-70 transition-opacity group-hover:opacity-100" /></span>
+                <span className="mt-1 block text-xs font-medium">Ver notas</span>
+              </button>
+            </DialogTrigger>
+            <DialogContent className="max-w-2xl">
+              <DialogHeader>
+                <DialogTitle>Notas listas para cargar</DialogTitle>
+                <DialogDescription>Estos son los {ready.length} promedios que se enviarán al conector de Educa Ecuador.</DialogDescription>
+              </DialogHeader>
+              <div className="overflow-x-auto rounded-md border">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted text-left">
+                    <tr><th className="px-4 py-3 font-medium">Estudiante</th><th className="px-4 py-3 font-medium">Cédula</th><th className="px-4 py-3 text-right font-medium">Nota</th></tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {ready.map((row) => <tr key={row.student.id}>
+                      <td className="px-4 py-3">{`${row.student.profile.lastName} ${row.student.profile.firstName}`.trim()}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{row.student.profile.dni}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums">{row.summary.total!.toFixed(2)}</td>
+                    </tr>)}
+                  </tbody>
+                </table>
+              </div>
+            </DialogContent>
+          </Dialog>
           <div className="rounded-md bg-amber-50 p-3 text-sm text-amber-800"><strong className="block text-lg">{missingDni}</strong>sin cédula</div>
           <div className="rounded-md bg-slate-100 p-3 text-sm text-slate-700"><strong className="block text-lg">{missingGrade}</strong>sin promedio</div>
         </div>}
