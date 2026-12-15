@@ -37,6 +37,14 @@ interface EditableWeek {
   indicatorIds: string[]
 }
 
+const CLASSROOM_CONTEXT_EXAMPLE = `Planifica como docente de sexto de Educación General Básica de la Escuela Panamá, de la ciudad de Cuenca, Ecuador. La institución es fiscal. Algunos estudiantes aprenden rápidamente y otros necesitan más tiempo. Contamos con un televisor.
+
+Utiliza la estrategia activa de aula invertida. Cada semana tiene 3 periodos de clase de 40 minutos. La planificación debe organizarse en tres momentos: 2 actividades de anticipación, 5 actividades de construcción y 2 actividades de consolidación.
+
+En cada momento especifica únicamente el principio DUA utilizado: implicación, representación o acción y expresión; no expliques el principio. Redacta las actividades con el verbo sustantivado.
+
+Trabajamos con currículo por competencias. Usa la competencia específica, los indicadores y los saberes proporcionados para Estudios Sociales y centra la planificación especialmente en los saberes procedimentales. Incluye los recursos, la técnica y el instrumento de evaluación.`
+
 let weekKeySeq = 0
 function nextWeekKey() {
   return `w-${++weekKeySeq}`
@@ -309,7 +317,31 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
             <Label htmlFor="planning-topic">Tema, unidad o título</Label>
             <Input id="planning-topic" value={teacherContext.topic} onChange={(e) => setTeacherContext((value) => ({ ...value, topic: e.target.value }))} placeholder="Ej: La tradición oral de mi comunidad" maxLength={300} />
           </div>
-          <ContextField label="Contexto del grupo o necesidad de aprendizaje" value={teacherContext.classroomContext} onChange={(classroomContext) => setTeacherContext((current) => ({ ...current, classroomContext }))} placeholder="Características del grupo, realidad local, necesidades o adaptaciones…" />
+          <div className="space-y-1.5 sm:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label htmlFor="planning-classroom-context">Contexto del grupo e instrucciones para planificar</Label>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (teacherContext.classroomContext.trim() && !window.confirm('¿Reemplazar el contexto actual con el ejemplo?')) return
+                  setTeacherContext((current) => ({ ...current, classroomContext: CLASSROOM_CONTEXT_EXAMPLE }))
+                }}
+              >
+                <Sparkles className="h-3.5 w-3.5" /> Cargar contexto de ejemplo
+              </Button>
+            </div>
+            <Textarea
+              id="planning-classroom-context"
+              value={teacherContext.classroomContext}
+              onChange={(event) => setTeacherContext((current) => ({ ...current, classroomContext: event.target.value }))}
+              placeholder="Describe el grupo, la institución y cómo deseas que se construya la planificación. Puedes escribir instrucciones extensas en lenguaje natural."
+              maxLength={8000}
+              className="min-h-64 resize-y bg-white leading-relaxed"
+            />
+            <p className="text-xs text-muted-foreground">El ejemplo es editable: cambia escuela, ciudad, grado, metodología, número de actividades o cualquier otra indicación.</p>
+          </div>
           <div className="space-y-1.5 sm:col-span-2">
             <Label>Información curricular e instrucciones</Label>
             <Textarea
