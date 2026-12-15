@@ -26,6 +26,14 @@ const REVIEW_TABS = [
   { key: 'assessment' as const, label: 'Evaluación' },
 ]
 
+function visibleDuaPrinciple(duaCode: string): string | null {
+  const principle = duaCode.match(/^(III|II|I)(?:\.|$)/)?.[1]
+  if (principle === 'I') return 'REPRESENTACIÓN'
+  if (principle === 'II') return 'ACCIÓN Y EXPRESIÓN'
+  if (principle === 'III') return 'IMPLICACIÓN'
+  return null
+}
+
 // Terminología del docente: "Inicio / Desarrollo / Cierre" — nunca "Anticipación
 // / Construcción (del Conocimiento) / Consolidación". Las claves internas del
 // modelo por DESTREZAS (anticipacion/construccionConocimiento/consolidacion)
@@ -711,7 +719,7 @@ function CompetencyReviewTabContent({
             <ol className="ml-4 list-decimal space-y-1">
               {(m.fases[key]?.activities ?? []).map((a, i) => (
                 <li key={i}>
-                  {a.text} {a.duaCode && <span className="text-xs font-mono text-muted-foreground">({a.duaCode})</span>}
+                  {a.text} {visibleDuaPrinciple(a.duaCode) && <span className="text-xs text-muted-foreground">({visibleDuaPrinciple(a.duaCode)})</span>}
                 </li>
               ))}
             </ol>

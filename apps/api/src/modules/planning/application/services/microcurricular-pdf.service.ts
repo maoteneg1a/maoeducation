@@ -9,7 +9,7 @@ import {
   type FlowColumn,
   type FlowBlock,
 } from '../../../../shared/infrastructure/services/pdf-table-helpers'
-import type { CompetencyWeekMomentos } from '../../../../shared/domain/pedagogical-methodology'
+import { getVisibleDuaPrinciple, type CompetencyWeekMomentos } from '../../../../shared/domain/pedagogical-methodology'
 import type { MicrocurricularTemplateConfig, SaberType } from '../../../institution/application/dtos/institution.dto'
 
 export interface MicrocurricularSignatory {
@@ -266,17 +266,6 @@ export const PHASE_LABELS_COMPETENCY: Record<'inicio' | 'desarrollo' | 'cierre',
   cierre: 'CIERRE',
 }
 
-function drawCompetencyWeekHeader(doc: Doc, x0: number, fullWidth: number, week: MicrocurricularWeek) {
-  ensureSpace(doc, 65)
-  const title = `SEMANA ${week.weekNumber}${week.name ? ` — ${week.name}` : ''}`
-  doc.font('Helvetica-Bold').fontSize(12).fillColor(COMPETENCY_TABLE_HEADER_FILL).text(title, x0, doc.y, { width: fullWidth })
-  doc.fillColor('#111111').font('Helvetica').fontSize(9)
-  doc.text(`Competencia(s): ${week.competencyCodes?.join(', ') || '—'}`, x0, doc.y, { width: fullWidth })
-  doc.text(`Indicador(es): ${week.indicatorCodesForWeek?.join(', ') || '—'}`, x0, doc.y, { width: fullWidth })
-  doc.text(`Saberes movilizados: ${week.saberCodesForWeek?.join(', ') || '—'}`, x0, doc.y, { width: fullWidth })
-  doc.moveDown(0.3)
-}
-
 export function buildPhaseBlocks(
   doc: Doc,
   label: string,
@@ -291,7 +280,8 @@ export function buildPhaseBlocks(
     },
   })
   for (const [i, activity] of activities.entries()) {
-    const text = `${i + 1}. ${activity.text}${activity.duaCode ? ` (${activity.duaCode})` : ''}`
+    const duaLabel = getVisibleDuaPrinciple(activity.duaCode)
+    const text = `${i + 1}. ${activity.text}${duaLabel ? ` (${duaLabel})` : ''}`
     const textHeight = doc.font('Helvetica').fontSize(8.5).heightOfString(text, { width: width - 8 })
     blocks.push({
       height: textHeight + 6,
@@ -546,46 +536,24 @@ export function buildMicrocurricularPdf(
         // calcada de TIGA — weekLayout (que solo tiene sentido para destrezas) se
         // ignora aquí a propósito (ver comentario en DEFAULT_MICROCURRICULAR_TEMPLATE).
         if (data.weeks.some((w) => w.isCompetencyModel)) {
-          // Bloque agregado del período — calcado de TIGA: antes de listar las
-          // semanas, un resumen único con las competencias específicas, indicadores
-          // y la tabla de saberes (3 columnas D/P/A) de TODO el trimestre, no
-          // repetido por semana (cada semana ya imprime sus propios códigos en
-          // "Saberes movilizados" dentro de drawCompetencyWeekHeader).
-          const competencyTextsDelPeriodo = [
-            ...new Set(data.weeks.flatMap((w) => (w.competenciasEspecificas ?? '').split('\n').filter(Boolean))),
-          ]
-          const indicadoresDelPeriodo = [
-            ...new Set(data.weeks.flatMap((w) => (w.indicadoresEvaluacion ?? '').split('\n').filter(Boolean))),
-          ]
-          const saberesDelPeriodo = new Map<string, MicrocurricularWeek['saberes'][number]>()
           for (const week of data.weeks) {
-            for (const saber of week.saberes) saberesDelPeriodo.set(saber.code, saber)
-          }
-          const bySaberType = (t: SaberType) => [...saberesDelPeriodo.values()].filter((s) => s.type === t)
-          const joinSaberes = (list: MicrocurricularWeek['saberes']) => list.map((s) => `${s.code}: ${s.description}`).join('\n')
-
-          if (competencyTextsDelPeriodo.length) {
-            drawSectionBand(doc, x0, fullWidth, 'Competencias específicas del período', headerColor, headerTextColor)
-            drawRow(doc, x0, [{ text: competencyTextsDelPeriodo.join('\n'), width: fullWidth }])
-          }
-          if (saberesDelPeriodo.size > 0) {
+            const weekLabel = `SEMANA ${week.weekNumber}${week.name ? ` — ${week.name}` : ''}`
+            drawSectionBand(doc, x0, fullWidth, weekLabel, headerColor, headerTextColor)
+            drawSectionBand(doc, x0, fullWidth, 'COMPETENCIAS ESPECÍFICAS', headerColor2, headerColor2TextColor)
+            drawRow(doc, x0, [{ text: week.competenciasEspecificas ?? '', width: fullWidth, bold: true }])
+            const bySaberType = (t: SaberType) => week.saberes.filter((s) => s.type === t)
+            const joinSaberes = (list: MicrocurricularWeek['saberes']) => list.map((s) => `${s.code}: ${s.description}`).join('\n')
             drawSaberesTable(
               doc,
               x0,
               fullWidth,
-              indicadoresDelPeriodo.join('\n'),
+              week.indicadoresEvaluacion ?? '',
               saberesOrder.map((t) => ({ label: SABER_LABEL[t], text: joinSaberes(bySaberType(t)) })),
               headerColor,
               headerTextColor,
               headerColor2,
               headerColor2TextColor,
             )
-            doc.moveDown(0.4)
-          }
-
-          drawSectionBand(doc, x0, fullWidth, 'SEMANAS', headerColor, headerTextColor)
-          for (const week of data.weeks) {
-            drawCompetencyWeekHeader(doc, x0, fullWidth, week)
             drawCompetencyWeekTable(doc, x0, fullWidth, week)
             doc.moveDown(0.5)
           }

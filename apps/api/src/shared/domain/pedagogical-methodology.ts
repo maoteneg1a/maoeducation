@@ -109,6 +109,15 @@ export interface CompetencyActivityItem {
   duaCode: string
 }
 
+/** Etiqueta pedagógica visible. Los códigos se conservan solo para validación interna. */
+export function getVisibleDuaPrinciple(duaCode: string | null | undefined): string | null {
+  const principle = duaCode?.match(/^(III|II|I)(?:\.|$)/)?.[1]
+  if (principle === 'I') return 'REPRESENTACIÓN'
+  if (principle === 'II') return 'ACCIÓN Y EXPRESIÓN'
+  if (principle === 'III') return 'IMPLICACIÓN'
+  return null
+}
+
 export interface CompetencyPhaseBlock {
   activities: CompetencyActivityItem[]
 }

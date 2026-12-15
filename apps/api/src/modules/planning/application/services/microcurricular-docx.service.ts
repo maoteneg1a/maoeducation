@@ -24,7 +24,7 @@ import {
 } from 'docx'
 import { resolveLogo } from '../../../../shared/infrastructure/services/pdf-helpers'
 import { applyPngWashout } from '../../../../shared/infrastructure/services/png-alpha'
-import type { CompetencyWeekMomentos } from '../../../../shared/domain/pedagogical-methodology'
+import { getVisibleDuaPrinciple, type CompetencyWeekMomentos } from '../../../../shared/domain/pedagogical-methodology'
 import type { MicrocurricularTemplateConfig, SaberType } from '../../../institution/application/dtos/institution.dto'
 import type { MicrocurricularPdfData, MicrocurricularWeek } from './microcurricular-pdf.service'
 
@@ -67,7 +67,6 @@ const TABLE_BORDERS = {
 // `size` explícito — todo se veía desproporcionadamente grande vs. el PDF.
 // `size` en `IRunStylePropertiesOptions` está en medios-punto: 17 = 8.5pt.
 const SIZE_BODY = 17 // 8.5pt — default (heredado por Normal, ver `styles` en Document)
-const SIZE_DATA_LINE = 18 // 9pt — Competencia(s)/Indicador(es)/Saberes movilizados
 const SIZE_PHASE_LABEL = 18 // 9pt — INICIO/DESARROLLO/CIERRE (buildPhaseBlocks del PDF)
 const SIZE_DUA = 15 // 7.5pt — etiqueta y badge DUA
 
@@ -266,15 +265,32 @@ function buildWatermarkHeader(logoUrl: string | null | undefined, opacity: numbe
   return new Header({ children: [new Paragraph({ children: [image] })] })
 }
 
-function competencyWeekSection(week: MicrocurricularWeek, headerFill: string, headerText: string): (Table | Paragraph)[] {
+function competencyWeekSection(
+  week: MicrocurricularWeek,
+  headerFill: string,
+  headerText: string,
+  headerFill2: string,
+  headerText2: string,
+): (Table | Paragraph)[] {
   const m = week.competencyMomentos as CompetencyWeekMomentos | undefined
   if (!m) return []
   const parts: (Table | Paragraph)[] = []
   const title = `SEMANA ${week.weekNumber}${week.name ? ` — ${week.name}` : ''}`
-  parts.push(new Paragraph({ children: [new TextRun({ text: title, bold: true, color: hex(headerFill), size: 24 })] }))
-  parts.push(new Paragraph({ children: [new TextRun({ text: `Competencia(s): ${week.competencyCodes?.join(', ') || '—'}`, size: SIZE_DATA_LINE })] }))
-  parts.push(new Paragraph({ children: [new TextRun({ text: `Indicador(es): ${week.indicatorCodesForWeek?.join(', ') || '—'}`, size: SIZE_DATA_LINE })] }))
-  parts.push(new Paragraph({ children: [new TextRun({ text: `Saberes movilizados: ${week.saberCodesForWeek?.join(', ') || '—'}`, size: SIZE_DATA_LINE })] }))
+  parts.push(bandRow(title, headerFill, headerText))
+  parts.push(bandRow('COMPETENCIAS ESPECÍFICAS', headerFill2, headerText2))
+  parts.push(table([row([{ text: week.competenciasEspecificas ?? '', width: PAGE_WIDTH_TWIPS, bold: true }])], [PAGE_WIDTH_TWIPS]))
+  const bySaberType = (t: SaberType) => week.saberes.filter((s) => s.type === t)
+  const joinSaberes = (list: MicrocurricularWeek['saberes']) => list.map((s) => `${s.code}: ${s.description}`).join('\n')
+  parts.push(
+    saberesTable(
+      week.indicadoresEvaluacion ?? '',
+      (['declarativo', 'procedimental', 'actitudinal'] as SaberType[]).map((t) => ({ label: SABER_LABEL[t], text: joinSaberes(bySaberType(t)) })),
+      headerFill,
+      headerText,
+      headerFill2,
+      headerText2,
+    ),
+  )
 
   const estrategiasW = Math.round(PAGE_WIDTH_TWIPS * 0.55)
   const recursosW = Math.round(PAGE_WIDTH_TWIPS * 0.18)
@@ -286,7 +302,8 @@ function competencyWeekSection(week: MicrocurricularWeek, headerFill: string, he
     estrategiasParas.push(new Paragraph({ children: [new TextRun({ text: phaseLabelByKey[key], bold: true, size: SIZE_PHASE_LABEL })] }))
     const activities = m.fases[key]?.activities ?? []
     for (const [i, activity] of activities.entries()) {
-      estrategiasParas.push(new Paragraph({ text: `${i + 1}. ${activity.text}${activity.duaCode ? ` (${activity.duaCode})` : ''}` }))
+      const duaLabel = getVisibleDuaPrinciple(activity.duaCode)
+      estrategiasParas.push(new Paragraph({ text: `${i + 1}. ${activity.text}${duaLabel ? ` (${duaLabel})` : ''}` }))
     }
   }
 
@@ -509,31 +526,9 @@ export async function buildMicrocurricularDocx(data: MicrocurricularPdfData, tem
     semanas: () => {
       const out: (Paragraph | Table)[] = []
       if (data.weeks.some((w) => w.isCompetencyModel)) {
-        const competencyTextsDelPeriodo = [...new Set(data.weeks.flatMap((w) => (w.competenciasEspecificas ?? '').split('\n').filter(Boolean)))]
-        const indicadoresDelPeriodo = [...new Set(data.weeks.flatMap((w) => (w.indicadoresEvaluacion ?? '').split('\n').filter(Boolean)))]
-        const saberesDelPeriodo = new Map<string, MicrocurricularWeek['saberes'][number]>()
-        for (const week of data.weeks) for (const saber of week.saberes) saberesDelPeriodo.set(saber.code, saber)
-        const bySaberType = (t: SaberType) => [...saberesDelPeriodo.values()].filter((s) => s.type === t)
-        const joinSaberes = (list: MicrocurricularWeek['saberes']) => list.map((s) => `${s.code}: ${s.description}`).join('\n')
-
-        if (competencyTextsDelPeriodo.length) {
-          out.push(bandRow('Competencias específicas del período', headerColor, headerTextColor))
-          out.push(table([row([{ text: competencyTextsDelPeriodo.join('\n'), width: PAGE_WIDTH_TWIPS }])], [PAGE_WIDTH_TWIPS]))
+        for (const week of data.weeks) {
+          out.push(...competencyWeekSection(week, headerColor, headerTextColor, headerColor2, headerColor2TextColor))
         }
-        if (saberesDelPeriodo.size > 0) {
-          out.push(
-            saberesTable(
-              indicadoresDelPeriodo.join('\n'),
-              saberesOrder.map((t) => ({ label: SABER_LABEL[t], text: joinSaberes(bySaberType(t)) })),
-              headerColor,
-              headerTextColor,
-              headerColor2,
-              headerColor2TextColor,
-            ),
-          )
-        }
-        out.push(bandRow('SEMANAS', headerColor, headerTextColor))
-        for (const week of data.weeks) out.push(...competencyWeekSection(week, headerColor, headerTextColor))
         return out
       }
 
