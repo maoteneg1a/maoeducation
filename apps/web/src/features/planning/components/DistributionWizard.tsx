@@ -5,6 +5,7 @@ import { Button } from '@/shared/components/ui/button'
 import { Badge } from '@/shared/components/ui/badge'
 import { Card } from '@/shared/components/ui/card'
 import { Input } from '@/shared/components/ui/input'
+import { Textarea } from '@/shared/components/ui/textarea'
 import { Label } from '@/shared/components/ui/label'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -69,6 +70,9 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
   // las semanas del bloque — mismo criterio que WeekCard.tsx para una sola semana.
   const [activitiesMode, setActivitiesMode] = React.useState<'workload' | 'per_saber' | 'fixed'>('workload')
   const [fixedActivitiesTotal, setFixedActivitiesTotal] = React.useState(6)
+  const [teacherContext, setTeacherContext] = React.useState({
+    topic: '', classroomContext: '', competencies: '', sabers: '', methodology: '', resources: '', assessment: '',
+  })
   const { data: competencyBank = [] } = useCompetenciesForSubject(subjectId, subnivel)
   React.useEffect(() => {
     if (competencyBank.length === 0) return
@@ -162,6 +166,7 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
               competencyIds: [...new Set(weeks.flatMap((w) => w.competencyIds))],
               activitiesMode: activitiesMode === 'workload' ? undefined : activitiesMode,
               fixedActivitiesTotal: activitiesMode === 'fixed' ? fixedActivitiesTotal : undefined,
+              teacherContext,
             },
             { onSuccess: () => navigate(`/planning/situations/${result.situation.id}`) },
           )
@@ -201,6 +206,28 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
         <div className="space-y-1.5">
           <Label>Número de semanas</Label>
           <Input type="number" min={2} max={40} value={weeksCount} onChange={(e) => setWeeksCount(e.target.value)} />
+        </div>
+      </div>
+
+      <div className="space-y-4 rounded-lg border border-blue-200 bg-blue-50/40 p-4">
+        <div>
+          <p className="text-sm font-medium text-blue-950">Tu contexto para esta planificación</p>
+          <p className="text-xs text-blue-900/70">
+            Puedes escribir o pegar información de tu institución. Es opcional: AULEKA la combinará con las
+            competencias y saberes oficiales que selecciones, sin modificarlos silenciosamente.
+          </p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="planning-topic">Tema, unidad o título</Label>
+            <Input id="planning-topic" value={teacherContext.topic} onChange={(e) => setTeacherContext((value) => ({ ...value, topic: e.target.value }))} placeholder="Ej: La tradición oral de mi comunidad" maxLength={300} />
+          </div>
+          <ContextField label="Contexto del grupo o necesidad de aprendizaje" value={teacherContext.classroomContext} onChange={(classroomContext) => setTeacherContext((current) => ({ ...current, classroomContext }))} placeholder="Características del grupo, realidad local, necesidades o adaptaciones…" />
+          <ContextField label="Competencias o énfasis de mi institución" value={teacherContext.competencies} onChange={(competencies) => setTeacherContext((current) => ({ ...current, competencies }))} placeholder="Pega aquí las competencias que te entregaron o el énfasis que deseas trabajar…" />
+          <ContextField label="Saberes o contenidos que deseo trabajar" value={teacherContext.sabers} onChange={(sabers) => setTeacherContext((current) => ({ ...current, sabers }))} placeholder="Pega tus saberes, contenidos, temas o subtemas…" />
+          <ContextField label="Metodología y orientaciones DUA" value={teacherContext.methodology} onChange={(methodology) => setTeacherContext((current) => ({ ...current, methodology }))} placeholder="Ej: aprendizaje cooperativo, trabajo por estaciones…" />
+          <ContextField label="Recursos realmente disponibles" value={teacherContext.resources} onChange={(resources) => setTeacherContext((current) => ({ ...current, resources }))} placeholder="Ej: pizarra, cuadernos, material reciclado; sin internet…" />
+          <ContextField label="Cómo deseas evaluar" value={teacherContext.assessment} onChange={(assessment) => setTeacherContext((current) => ({ ...current, assessment }))} placeholder="Producto esperado, técnica, instrumento o criterios particulares…" />
         </div>
       </div>
 
@@ -292,6 +319,15 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
         </div>
       )}
     </Card>
+  )
+}
+
+function ContextField({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (value: string) => void; placeholder: string }) {
+  return (
+    <div className="space-y-1.5">
+      <Label>{label}</Label>
+      <Textarea value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} maxLength={4000} className="min-h-24 bg-white" />
+    </div>
   )
 }
 

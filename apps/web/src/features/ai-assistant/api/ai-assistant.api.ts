@@ -140,6 +140,15 @@ export const aiAssistantApi = {
     /** Igual que en draftCompetencyWeek — aplica a TODAS las semanas del bloque. */
     activitiesMode?: 'per_saber' | 'fixed'
     fixedActivitiesTotal?: number
+    teacherContext?: {
+      topic?: string
+      classroomContext?: string
+      competencies?: string
+      sabers?: string
+      methodology?: string
+      resources?: string
+      assessment?: string
+    }
   }) => apiClient.post('ai-assistant/draft-situation-block', { json: data, timeout: 180000 }).json<DraftSituationBlockResult>(),
 
   /** Genera y guarda TODO el proyecto interdisciplinario a partir de un prompt/idea breve. */

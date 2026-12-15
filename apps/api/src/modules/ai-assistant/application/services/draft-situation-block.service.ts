@@ -13,6 +13,15 @@ export interface DraftSituationBlockDto {
   /** Igual que en draftCompetencyWeek — aplica a TODAS las semanas del bloque. */
   activitiesMode?: 'per_saber' | 'fixed'
   fixedActivitiesTotal?: number
+  teacherContext?: {
+    topic?: string
+    classroomContext?: string
+    competencies?: string
+    sabers?: string
+    methodology?: string
+    resources?: string
+    assessment?: string
+  }
 }
 
 export interface DraftedBlockWeek {
@@ -147,6 +156,7 @@ export async function draftSituationBlock(
               selectedSaberIds: preselectedSaberIdsByNumber.get(slot.weekNumber),
               activitiesMode: dto.activitiesMode,
               fixedActivitiesTotal: dto.fixedActivitiesTotal,
+              teacherContext: dto.teacherContext,
             })
           : await draftWeek(institutionId, actorId, {
               situationId: dto.situationId,

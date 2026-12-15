@@ -72,6 +72,16 @@ export interface DraftCompetencyWeekDto {
   situationId: string
   /** Competencias ya elegidas por el docente en el selector. */
   competencyIds: string[]
+  /** Instrucciones escritas o pegadas por el docente. Complementan el catálogo oficial; nunca lo sustituyen silenciosamente. */
+  teacherContext?: {
+    topic?: string
+    classroomContext?: string
+    competencies?: string
+    sabers?: string
+    methodology?: string
+    resources?: string
+    assessment?: string
+  }
   weekName?: string
   /** Número de semana dentro del bloque — rota la estrategia/técnica del fallback determinista para que semanas consecutivas no salgan idénticas. */
   rotationSeed?: number

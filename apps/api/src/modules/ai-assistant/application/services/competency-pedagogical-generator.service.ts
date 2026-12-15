@@ -628,6 +628,11 @@ async function draftCompetencyWeekInner(
           : 'Carga horaria no configurada para este grado+materia — densidad estándar.'
   const densityLine = `${activityCountReason} Número de actividades numeradas que DEBES generar por fase: Inicio ${phaseCounts.anticipation}, Desarrollo ${phaseCounts.construction}, Cierre ${phaseCounts.consolidation}. Respeta este número exacto — ni más ni menos. NUNCA menos de 2 actividades en ninguna fase, sin excepción.`
 
+  const teacherContext = dto.teacherContext
+  const teacherContextLine = teacherContext && Object.values(teacherContext).some((value) => value?.trim())
+    ? `\nCONTEXTO E INSTRUCCIONES APORTADOS POR EL DOCENTE — respétalos al diseñar actividades, recursos y evaluación. Complementan el currículo oficial seleccionado; no inventes códigos ni afirmes que el texto libre es un código oficial:\nTema o unidad: ${teacherContext.topic?.trim() || '(no indicado)'}\nContexto del grupo: ${teacherContext.classroomContext?.trim() || '(no indicado)'}\nCompetencias propias o énfasis: ${teacherContext.competencies?.trim() || '(no indicado)'}\nSaberes/contenidos que desea trabajar: ${teacherContext.sabers?.trim() || '(no indicado)'}\nMetodología o DUA: ${teacherContext.methodology?.trim() || '(no indicado)'}\nRecursos realmente disponibles: ${teacherContext.resources?.trim() || '(no indicado)'}\nOrientación para evaluar: ${teacherContext.assessment?.trim() || '(no indicado)'}\n`
+    : ''
+
   // Multigrado (ver multigrade-week-generator.service.ts): la experiencia común ya
   // fue generada UNA vez para toda el aula — aquí solo se le pide a la IA conectar
   // la PRIMERA actividad de Inicio con ella, sin alterar el currículo propio de este
@@ -683,6 +688,7 @@ Grado/Curso: ${situation.plan.courseAssignment.parallel.level.name}
 Trimestre: ${situation.academicPeriod.name}
 ${densityLine}
 ${sharedExperienceLine}
+${teacherContextLine}
 
 Competencias seleccionadas por el docente:
 
