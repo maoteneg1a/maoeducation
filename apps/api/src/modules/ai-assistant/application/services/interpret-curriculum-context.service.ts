@@ -1,6 +1,8 @@
 import { env } from '../../../../config/env'
 import { ForbiddenError, ValidationError } from '../../../../shared/domain/errors/app.errors'
 import { prisma } from '../../../../shared/infrastructure/database/prisma'
+import { createHash } from 'node:crypto'
+import type { Prisma } from '@prisma/client'
 
 export interface CurriculumInterpretation {
   competencies: Array<{ code: string; description: string }>
@@ -53,6 +55,18 @@ export async function interpretCurriculumContext(institutionId: string, userId: 
   if (input.length > 20_000) throw new ValidationError('La información curricular no puede superar 20.000 caracteres')
   if (!env.OPENAI_API_KEY) throw new ForbiddenError('No se pudo interpretar la información curricular porque el motor de IA no está configurado')
 
+  const contentHash = createHash('sha256').update(input).digest('hex')
+  const cached = await prisma.auditLog.findFirst({
+    where: {
+      institutionId, userId, action: 'ai.interpret_curriculum_context',
+      newValue: { path: ['contentHash'], equals: contentHash },
+    },
+    orderBy: { createdAt: 'desc' },
+    select: { newValue: true },
+  })
+  const cachedResult = (cached?.newValue as { result?: CurriculumInterpretation } | null)?.result
+  if (cachedResult) return cachedResult
+
   let response: Response
   try {
     response = await fetch('https://api.openai.com/v1/responses', {
@@ -96,7 +110,7 @@ export async function interpretCurriculumContext(institutionId: string, userId: 
     + outputTokens / 1_000_000 * env.OPENAI_PEDAGOGY_OUTPUT_PER_MILLION
   await prisma.auditLog.create({ data: {
     institutionId, userId, action: 'ai.interpret_curriculum_context', resourceType: 'planning_context',
-    newValue: { provider: 'openai', model: env.OPENAI_PEDAGOGY_MODEL, inputTokens, outputTokens, estimatedCostUsd, characters: input.length },
+    newValue: { provider: 'openai', model: env.OPENAI_PEDAGOGY_MODEL, inputTokens, outputTokens, estimatedCostUsd, characters: input.length, contentHash, result: parsed } as unknown as Prisma.InputJsonValue,
   } }).catch((error) => console.warn('[interpretCurriculumContext] no se pudo registrar el consumo:', error))
 
   return parsed

@@ -18,7 +18,7 @@ const STORAGE_KEY = 'ai-token-tip-seen'
 // solo para mostrarle al docente una idea de cuántas planificaciones más
 // alcanza el cupo restante. No es exacto (varía por competencia/saberes),
 // es una estimación orientativa.
-const AVG_TOKENS_PER_WEEK = 7500
+const AVG_TOKENS_PER_WEEK = 5000
 
 /**
  * Modal educativo que aparece UNA VEZ (por navegador, vía localStorage) al

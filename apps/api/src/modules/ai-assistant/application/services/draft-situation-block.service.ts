@@ -126,15 +126,20 @@ export async function draftSituationBlock(
       momentos: { not: Prisma.DbNull },
     },
     orderBy: { updatedAt: 'desc' },
-    take: 2,
+    take: 1,
     select: { weekNumber: true, momentos: true },
   })
   const existingReference = previousWeeks.length
-    ? `Ejemplos recientes del mismo docente y materia (usa solo su estructura y estilo; no copies su contenido):\n${previousWeeks.map((week) => `Semana ${week.weekNumber}: ${JSON.stringify(week.momentos)}`).join('\n').slice(0, 6000)}`
+    ? `Ejemplo reciente del mismo docente y materia (usa solo su estructura y estilo; no copies su contenido):\n${previousWeeks.map((week) => `Semana ${week.weekNumber}: ${JSON.stringify(week.momentos)}`).join('\n').slice(0, 2500)}`
     : ''
+  // Una referencia subida explícitamente manda. Solo si no existe usamos una
+  // semana reciente; combinarlas repetía contexto en cada llamada del bloque.
+  const effectiveReference = dto.teacherContext?.referencePlanning?.trim()
+    ? dto.teacherContext.referencePlanning.trim().slice(0, 3500)
+    : existingReference
   const suppliedContext = dto.teacherContext
-    ? { ...dto.teacherContext, referencePlanning: [dto.teacherContext.referencePlanning, existingReference].filter(Boolean).join('\n\n').slice(0, 12000) }
-    : existingReference ? { referencePlanning: existingReference } : undefined
+    ? { ...dto.teacherContext, referencePlanning: effectiveReference }
+    : effectiveReference ? { referencePlanning: effectiveReference } : undefined
   const teacherContext = suppliedContext?.interpretedCurriculum?.trim()
     ? suppliedContext
     : suppliedContext?.curriculum?.trim()
