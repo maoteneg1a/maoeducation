@@ -110,6 +110,8 @@ export interface CompetencyPlanningPhase {
   activities: CompetencyPlanningActivity[]
 }
 export interface CompetencyPlanningMomentos {
+  /** Copia editable del texto curricular mostrado en el visualizador documental. */
+  documentSaberes?: Record<string, string>
   fases: {
     inicio?: CompetencyPlanningPhase
     desarrollo?: CompetencyPlanningPhase

@@ -463,6 +463,15 @@ export class PrismaPlanningRepository {
           .map((sid) => competencySaberById.get(sid))
           .filter((s): s is NonNullable<typeof s> => !!s)
           .map((s) => ({ type: s.type as 'declarativo' | 'procedimental' | 'actitudinal', code: s.code, description: s.description }))
+        const documentSaberes = (week.momentos as { documentSaberes?: Record<string, string> } | null)?.documentSaberes
+        const editableSaberes = documentSaberes
+          ? (['declarativo', 'procedimental', 'actitudinal'] as const).flatMap((type) =>
+              (documentSaberes[type] ?? '').split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
+                const [code = '', ...description] = line.split(/\s+/)
+                return { type, code, description: description.join(' ') || code }
+              }),
+            )
+          : []
 
         // Formato CNC/TIGA: "Competencia(s)"/"Indicador(es)"/"Saberes movilizados" se
         // imprimen como CÓDIGOS separados por coma bajo el título de semana — nunca
@@ -479,7 +488,7 @@ export class PrismaPlanningRepository {
               .map((iid) => competencyIndicatorById.get(iid)?.code)
               .filter((c): c is string => !!c)
           : [...(week.indicadoresEvaluacion ?? '').matchAll(/\[([^\]]+)\]/g)].map((m) => m[1])
-        const saberCodesForWeek = competencySaberes.map((s) => s.code)
+        const saberCodesForWeek = (editableSaberes.length ? editableSaberes : competencySaberes).map((s) => s.code)
         const isCompetencyModel = week.competencyIds.length > 0
 
         return {
@@ -487,9 +496,11 @@ export class PrismaPlanningRepository {
           name: week.name,
           startDate: week.startDate,
           endDate: week.endDate,
-          competenciasEspecificas: competencyTexts.length ? competencyTexts.join('\n') : week.competenciasEspecificas,
+          competenciasEspecificas: week.competenciasEspecificas?.trim() || (competencyTexts.length ? competencyTexts.join('\n') : null),
           indicadoresEvaluacion: week.indicadoresEvaluacion,
-          saberes: competencySaberes.length
+          saberes: editableSaberes.length
+            ? editableSaberes
+            : competencySaberes.length
             ? competencySaberes
             : week.saberIds
                 .map((sid) => saberById.get(sid))

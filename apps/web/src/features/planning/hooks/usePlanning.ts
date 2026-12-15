@@ -12,8 +12,11 @@ export function usePlanningTemplates(type?: PlanningTemplateType) {
 
 export function usePlans(courseAssignmentIds?: string[]) {
   return useQuery({
-    queryKey: ['planning-plans', courseAssignmentIds],
+    // v2 fuerza a descartar la respuesta antigua, que solo incluía estados
+    // internos y hacía que la nueva biblioteca pareciera vacía.
+    queryKey: ['planning-plans', 'library-v2', courseAssignmentIds],
     queryFn: () => planningApi.listPlans(courseAssignmentIds),
+    refetchOnMount: 'always',
   })
 }
 

@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, Check, Save, Sparkles, Trash2, Plus, X } from 'lucide-react'
 import { Button } from '@/shared/components/ui/button'
 import { Badge } from '@/shared/components/ui/badge'
@@ -15,6 +15,8 @@ import type { PlanningMomentos, CompetencyPlanningMomentos, PlanningWeek } from 
 import { SkillAndSaberSelector } from './SkillAndSaberSelector'
 import { CompetencyAndSaberSelector } from './CompetencyAndSaberSelector'
 import { CurricularInsertionSuggestions } from '@/features/curricular-insertions/components/CurricularInsertionSuggestions'
+import { useCompetenciesForSubject } from '@/features/competency-curriculum/hooks/useCompetencyCurriculum'
+import { competencyCurriculumApi } from '@/features/competency-curriculum/api/competency-curriculum.api'
 
 type Stage = 'select' | 'review' | 'editing'
 
@@ -170,6 +172,15 @@ export function WeekCard({ week, situationId, subjectId, subnivel, isEditable, e
   const aiEnabled = useAiEnabled()
   const { data: planningModel } = usePlanningModel()
   const isCompetencyModel = planningModel === 'competencias'
+  const { data: competencyBank = [] } = useCompetenciesForSubject(subjectId, subnivel)
+  const competencySaberQueries = useQueries({
+    queries: week.competencyIds.map((competencyId) => ({
+      queryKey: ['competency-saberes', competencyId, 'document'],
+      queryFn: () => competencyCurriculumApi.listSaberesForCompetency(competencyId),
+      enabled: documentView && isCompetencyModel,
+      staleTime: 5 * 60 * 1000,
+    })),
+  })
 
   const [name, setName] = React.useState(week.name ?? '')
   const [competencias, setCompetencias] = React.useState(week.competenciasEspecificas ?? '')
@@ -183,6 +194,25 @@ export function WeekCard({ week, situationId, subjectId, subnivel, isEditable, e
   const [competencyMomentos, setCompetencyMomentos] = React.useState<CompetencyPlanningMomentos>(
     isCompetencyModel ? ((week.momentos as CompetencyPlanningMomentos) ?? emptyCompetencyMomentos()) : emptyCompetencyMomentos(),
   )
+  const storedDocumentSabers = (week.momentos as CompetencyPlanningMomentos & { documentSaberes?: Record<string, string> }).documentSaberes
+  const [documentSabers, setDocumentSabers] = React.useState<Record<string, string>>(storedDocumentSabers ?? {})
+  const initializedDocument = React.useRef(false)
+  React.useEffect(() => {
+    if (!documentView || initializedDocument.current) return
+    const selected = competencySaberQueries.flatMap((query) => query.data ?? []).filter((saber) => week.competencySaberIds.includes(saber.id))
+    if (competencyBank.length === 0 || (week.competencySaberIds.length > 0 && selected.length === 0)) return
+    if (!competencias.trim()) {
+      setCompetencias(competencyBank.filter((item) => week.competencyIds.includes(item.id)).map((item) => `${item.code} ${item.text}`).join('\n'))
+    }
+    if (!storedDocumentSabers) {
+      setDocumentSabers({
+        declarativo: selected.filter((item) => item.type === 'declarativo').map((item) => `${item.code} ${item.description}`).join('\n'),
+        procedimental: selected.filter((item) => item.type === 'procedimental').map((item) => `${item.code} ${item.description}`).join('\n'),
+        actitudinal: selected.filter((item) => item.type === 'actitudinal').map((item) => `${item.code} ${item.description}`).join('\n'),
+      })
+    }
+    initializedDocument.current = true
+  }, [competencyBank, competencySaberQueries, competencias, documentView, storedDocumentSabers, week.competencyIds, week.competencySaberIds])
   const [lastGenerationMode, setLastGenerationMode] = React.useState<'AI_ENHANCED' | 'AI_FALLBACK' | null>(null)
 
   // Flujo "mínimo esfuerzo" (estilo TIGA, 3 etapas): 'select' (solo elegir destreza/
@@ -314,7 +344,7 @@ export function WeekCard({ week, situationId, subjectId, subnivel, isEditable, e
       competencyIds,
       competencySaberIds,
       competencyIndicatorIds,
-      momentos: isCompetencyModel ? competencyMomentos : momentos,
+      momentos: isCompetencyModel ? { ...competencyMomentos, documentSaberes: documentSabers } : momentos,
     })
   }
 
@@ -519,6 +549,26 @@ export function WeekCard({ week, situationId, subjectId, subnivel, isEditable, e
 
           {stage === 'editing' && (
             <>
+              {documentView && isCompetencyModel && (
+                <div className="overflow-x-auto rounded-md border">
+                  <table className="w-full min-w-[900px] border-collapse text-sm">
+                    <tbody>
+                      <tr className="bg-slate-100"><th className="border-b p-2 text-left" colSpan={4}>COMPETENCIAS ESPECÍFICAS</th></tr>
+                      <tr><td className="border-b p-2" colSpan={4}><textarea value={competencias} onChange={(event) => setCompetencias(event.target.value)} className="min-h-20 w-full resize-y bg-transparent p-1 outline-none focus:ring-2 focus:ring-primary/20" /></td></tr>
+                      <tr className="bg-slate-100">
+                        <th className="w-[22%] border-r p-2 text-left">Indicadores de evaluación</th>
+                        <th className="w-[26%] border-r p-2 text-left">Declarativos</th>
+                        <th className="w-[26%] border-r p-2 text-left">Procedimentales</th>
+                        <th className="w-[26%] p-2 text-left">Actitudinales</th>
+                      </tr>
+                      <tr className="align-top">
+                        <td className="border-r p-2"><textarea value={indicadores} onChange={(event) => setIndicadores(event.target.value)} className="min-h-44 w-full resize-y bg-transparent p-1 outline-none focus:ring-2 focus:ring-primary/20" /></td>
+                        {(['declarativo', 'procedimental', 'actitudinal'] as const).map((type, index) => <td key={type} className={`${index < 2 ? 'border-r' : ''} p-2`}><textarea value={documentSabers[type] ?? ''} onChange={(event) => setDocumentSabers((current) => ({ ...current, [type]: event.target.value }))} className="min-h-44 w-full resize-y bg-transparent p-1 outline-none focus:ring-2 focus:ring-primary/20" /></td>)}
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              )}
               {!isCompetencyModel && (
                 <div className="space-y-1.5">
                   <Label>Competencias específicas</Label>
@@ -532,7 +582,7 @@ export function WeekCard({ week, situationId, subjectId, subnivel, isEditable, e
                 </div>
               )}
 
-              <div className="space-y-1.5">
+              {!documentView && <div className="space-y-1.5">
                 <Label>Indicadores de evaluación</Label>
                 <textarea
                   rows={2}
@@ -541,7 +591,7 @@ export function WeekCard({ week, situationId, subjectId, subnivel, isEditable, e
                   disabled={!isEditable}
                   className="flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-none disabled:opacity-60"
                 />
-              </div>
+              </div>}
 
               {isCompetencyModel ? (
                 <CompetencyMethodologyEditor
@@ -611,7 +661,7 @@ export function WeekCard({ week, situationId, subjectId, subnivel, isEditable, e
 
           {isEditable && (
             <div className="flex justify-between border-t pt-3">
-              <Button
+              {!documentView && <Button
                 type="button"
                 variant="ghost"
                 className="text-destructive hover:text-destructive"
@@ -620,10 +670,10 @@ export function WeekCard({ week, situationId, subjectId, subnivel, isEditable, e
               >
                 <Trash2 className="h-4 w-4" />
                 Eliminar
-              </Button>
+              </Button>}
               <Button onClick={handleSave} loading={updateWeek.isPending}>
                 <Save className="h-4 w-4" />
-                Guardar semana
+                {documentView ? 'Guardar cambios' : 'Guardar semana'}
               </Button>
             </div>
           )}
