@@ -15,10 +15,18 @@ import { setLoginTypePreference } from '@/shared/lib/login-preference'
 
 export function usePersonalRegister() {
   const navigate = useNavigate()
+  const setAuth = useAuthStore((s) => s.setAuth)
 
   return useMutation({
     mutationFn: (dto: PersonalRegisterDto) => personalApi.register(dto),
-    onSuccess: (_data, variables) => {
+    onSuccess: (data, variables) => {
+      if (data.autoVerified && data.accessToken && data.user) {
+        setLoginTypePreference('personal')
+        setAuth(data.user as Parameters<typeof setAuth>[0], data.accessToken)
+        toast.success('Cuenta demo creada. Ya puedes probar AULEKA desde cero.')
+        navigate('/dashboard', { replace: true })
+        return
+      }
       navigate(`/personal/check-email?email=${encodeURIComponent(variables.email)}`, { replace: true })
     },
     onError: (err) => toast.error(getErrorMessage(err)),

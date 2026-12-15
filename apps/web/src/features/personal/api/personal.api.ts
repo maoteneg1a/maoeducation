@@ -72,7 +72,12 @@ export const personalApi = {
   // en producción (latencia de red real, no local). Mismo patrón que ya se
   // corrigió para los endpoints de generación con IA.
   register: (dto: PersonalRegisterDto) =>
-    apiClient.post('personal/register', { json: dto, timeout: 90000 }).json<{ message: string }>(),
+    apiClient.post('personal/register', { json: dto, timeout: 90000 }).json<{
+      message: string
+      autoVerified: boolean
+      accessToken?: string
+      user?: unknown
+    }>(),
 
   login: (dto: { email: string; password: string }) =>
     apiClient.post('personal/login', { json: dto }).json<{ accessToken: string; user: unknown }>(),

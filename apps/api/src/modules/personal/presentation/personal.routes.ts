@@ -20,6 +20,7 @@ import {
   type PersonalClassSelection,
 } from '../application/services/personal-structure.service'
 import { getPlatformSettings } from '../../platform/application/services/platform-settings.service'
+import { env } from '../../../config/env'
 
 const userRepo = new PrismaAuthUserRepository()
 
@@ -44,6 +45,13 @@ const PERSONAL_DEFAULT_MODULES = [
   'reports',
   'branding',
 ]
+
+const DEMO_EXTRA_MODULES = ['planning', 'interdisciplinary_projects', 'reinforcement_plans']
+
+function isLocalDemoEmail(email: string): boolean {
+  if (env.NODE_ENV === 'production' || !env.DEMO_EMAIL_DOMAIN) return false
+  return email.trim().toLowerCase().endsWith(`@${env.DEMO_EMAIL_DOMAIN.toLowerCase()}`)
+}
 
 async function createVerificationToken(userId: string): Promise<string> {
   const token = randomBytes(32).toString('hex')
@@ -146,7 +154,9 @@ export default async function personalRoutes(app: FastifyInstance) {
           'PERSONAL_REGISTRATION_DISABLED',
         )
       }
-      const { firstName, lastName, email, password, workspaceName } = req.body
+      const { firstName, lastName, password, workspaceName } = req.body
+      const email = req.body.email.trim().toLowerCase()
+      const demoAccount = isLocalDemoEmail(email)
 
       // Email globally unique for personal accounts
       const existing = await prisma.user.findFirst({
@@ -181,7 +191,8 @@ export default async function personalRoutes(app: FastifyInstance) {
                 accountType: 'personal',
                 setupComplete: true,
                 planningModel: 'competencias',
-                modules: PERSONAL_DEFAULT_MODULES,
+                modules: demoAccount ? [...PERSONAL_DEFAULT_MODULES, ...DEMO_EXTRA_MODULES] : PERSONAL_DEFAULT_MODULES,
+                ...(demoAccount ? { aiConfig: { enabled: true, model: env.OPENAI_PEDAGOGY_MODEL, monthlyTokenCap: 2_000_000, dailyTokenCap: 150_000 } } : {}),
               } as unknown as Parameters<typeof tx.institution.update>[0]['data']['settings'],
             },
           })
@@ -204,6 +215,9 @@ export default async function personalRoutes(app: FastifyInstance) {
           if (teacherRole) {
             await tx.userRole.create({ data: { userId: result.adminUserId, roleId: teacherRole.id } })
           }
+          if (demoAccount) {
+            await tx.user.update({ where: { id: result.adminUserId }, data: { emailVerifiedAt: new Date() } })
+          }
           return result
         },
         // bootstrapInstitution siembra centenares de filas con creates secuenciales —
@@ -212,9 +226,20 @@ export default async function personalRoutes(app: FastifyInstance) {
         { timeout: 60_000 },
       )
 
+      if (demoAccount) {
+        const result = await buildLoginResponse(adminUserId)
+        reply.setCookie('refresh_token', result.refreshToken, COOKIE_OPTIONS)
+        return reply.status(201).send({
+          message: 'Cuenta demo creada y verificada automáticamente.',
+          autoVerified: true,
+          accessToken: result.accessToken,
+          user: result.user,
+        })
+      }
+
       const token = await createVerificationToken(adminUserId)
       await sendVerificationEmail(email, firstName, token)
-      return reply.status(201).send({ message: 'Revisa tu correo para activar tu cuenta.' })
+      return reply.status(201).send({ message: 'Revisa tu correo para activar tu cuenta.', autoVerified: false })
     },
   )
 

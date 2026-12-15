@@ -36,6 +36,8 @@ const schema = z.object({
   OPENAI_PEDAGOGY_MODEL: z.string().default('gpt-6.1-terra'),
   OPENAI_PEDAGOGY_INPUT_PER_MILLION: z.coerce.number().default(2),
   OPENAI_PEDAGOGY_OUTPUT_PER_MILLION: z.coerce.number().default(10),
+  // Exclusivo de desarrollo: permite probar el registro completo sin correo.
+  DEMO_EMAIL_DOMAIN:     z.string().optional(),
 })
 
 const parsed = schema.safeParse(process.env)
@@ -43,6 +45,11 @@ const parsed = schema.safeParse(process.env)
 if (!parsed.success) {
   console.error('❌ Invalid environment variables:')
   console.error(parsed.error.flatten().fieldErrors)
+  process.exit(1)
+}
+
+if (parsed.data.NODE_ENV === 'production' && parsed.data.DEMO_EMAIL_DOMAIN) {
+  console.error('❌ DEMO_EMAIL_DOMAIN no puede habilitarse en producción')
   process.exit(1)
 }
 
