@@ -11,6 +11,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/shared/components/ui/select'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog'
+import { getErrorMessage } from '@/shared/lib/utils'
 import { usePeriods } from '@/features/academic/hooks/useAcademic'
 import { useAiEnabled, useDraftSituationBlock, useInterpretCurriculumContext } from '@/features/ai-assistant/hooks/useAiAssistant'
 import { useSuggestDistribution, useConfirmDistribution } from '../hooks/usePlanning'
@@ -69,16 +70,13 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
   // docente agregue a mano) y con lo que ya trae la sugerencia (disponible
   // antes de que el banco cargue, para el resumen colapsado de cada semana).
   const [competencyCodes, setCompetencyCodes] = React.useState<Record<string, string>>({})
-  // Cómo decide la IA cuántas actividades genera por fase, aplicado a TODAS
-  // las semanas del bloque — mismo criterio que WeekCard.tsx para una sola semana.
-  const [activitiesMode, setActivitiesMode] = React.useState<'workload' | 'per_saber' | 'fixed'>('workload')
-  const [fixedActivitiesTotal, setFixedActivitiesTotal] = React.useState(6)
   const [teacherContext, setTeacherContext] = React.useState({
     topic: '', classroomContext: '', curriculum: '', interpretedCurriculum: '', methodology: '', resources: '', assessment: '',
   })
   const [curriculumRecognition, setCurriculumRecognition] = React.useState<string | null>(null)
   const [curriculumDistributed, setCurriculumDistributed] = React.useState(false)
   const [generationProgress, setGenerationProgress] = React.useState<string | null>(null)
+  const [generationError, setGenerationError] = React.useState<string | null>(null)
   React.useEffect(() => {
     const listener = (event: Event) => {
       const detail = (event as CustomEvent<{ completed: number; from: number; to: number; total: number }>).detail
@@ -227,10 +225,12 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
     setWeeks((prev) => (prev ? prev.filter((w) => w.key !== key) : prev))
   }
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     if (!weeks || weeks.length === 0 || !academicPeriodId) return
-    confirmDistribution.mutate(
-      {
+    setGenerationError(null)
+    setGenerationProgress('Preparando la planificación…')
+    try {
+      const result = await confirmDistribution.mutateAsync({
         courseAssignmentId,
         academicPeriodId,
         weeksCount: weeks.length,
@@ -240,24 +240,20 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
           saberIds: w.saberIds,
           indicatorIds: w.indicatorIds.length ? w.indicatorIds : undefined,
         })),
-      },
-      {
-        onSuccess: (result) => {
-          draftBlock.mutate(
-            {
-              situationId: result.situation.id,
-              weeksCount: weeks.length,
-              weeklyPeriods: weeklyPeriods ? Number(weeklyPeriods) : undefined,
-              competencyIds: [...new Set(weeks.flatMap((w) => w.competencyIds))],
-              activitiesMode: activitiesMode === 'workload' ? undefined : activitiesMode,
-              fixedActivitiesTotal: activitiesMode === 'fixed' ? fixedActivitiesTotal : undefined,
-              teacherContext,
-            },
-            { onSuccess: () => navigate(`/planning/situations/${result.situation.id}`) },
-          )
-        },
-      },
-    )
+      })
+      setGenerationProgress(`Generando las ${weeks.length} semanas…`)
+      await draftBlock.mutateAsync({
+        situationId: result.situation.id,
+        weeksCount: weeks.length,
+        weeklyPeriods: weeklyPeriods ? Number(weeklyPeriods) : undefined,
+        competencyIds: [...new Set(weeks.flatMap((w) => w.competencyIds))],
+        teacherContext,
+      })
+      navigate(`/planning/situations/${result.situation.id}`)
+    } catch (error) {
+      setGenerationProgress(null)
+      setGenerationError(getErrorMessage(error))
+    }
   }
 
   if (!aiEnabled) return null
@@ -393,36 +389,25 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
             <Plus className="h-4 w-4 mr-1" /> Agregar semana
           </Button>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
-            <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-              <span className="font-medium">Cantidad de actividades (todas las semanas):</span>
-              <label className="flex items-center gap-1">
-                <input type="radio" checked={activitiesMode === 'workload'} onChange={() => setActivitiesMode('workload')} />
-                Según carga horaria
-              </label>
-              <label className="flex items-center gap-1">
-                <input type="radio" checked={activitiesMode === 'per_saber'} onChange={() => setActivitiesMode('per_saber')} />
-                Una por cada saber
-              </label>
-              <label className="flex items-center gap-1">
-                <input type="radio" checked={activitiesMode === 'fixed'} onChange={() => setActivitiesMode('fixed')} />
-                Número fijo:
-                <input
-                  type="number"
-                  min={6}
-                  max={20}
-                  value={fixedActivitiesTotal}
-                  disabled={activitiesMode !== 'fixed'}
-                  onChange={(e) => setFixedActivitiesTotal(Number(e.target.value))}
-                  onFocus={() => setActivitiesMode('fixed')}
-                  className="w-14 rounded border px-1 py-0.5 text-xs disabled:opacity-50"
-                />
-              </label>
-            </div>
-            <Button type="button" onClick={handleConfirm} disabled={!canConfirm} loading={confirmDistribution.isPending || draftBlock.isPending}>
+          <div className="space-y-2 border-t pt-3">
+            {!canConfirm && (
+              <p className="text-sm text-amber-700">Completa las competencias y saberes pendientes antes de generar la planificación.</p>
+            )}
+            {generationError && (
+              <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>No pudimos terminar la planificación. {generationError} Puedes intentarlo nuevamente; las semanas ya creadas se conservan.</span>
+              </div>
+            )}
+            {generationProgress && (
+              <p className="text-sm font-medium text-blue-700">{generationProgress} No cierres esta pantalla.</p>
+            )}
+            <div className="flex justify-end">
+              <Button type="button" onClick={() => void handleConfirm()} disabled={!canConfirm} loading={confirmDistribution.isPending || draftBlock.isPending}>
               <Sparkles className="h-4 w-4" />
               {generationProgress ?? 'Confirmar y generar planificación'}
-            </Button>
+              </Button>
+            </div>
           </div>
         </div>
       )}
