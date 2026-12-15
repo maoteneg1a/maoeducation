@@ -721,6 +721,12 @@ export class PrismaPlanningRepository {
             competencyIds: w.competencyIds,
             competencySaberIds: w.saberIds,
             competencyIndicatorIds: w.indicatorIds ?? [],
+            // Confirmar nuevamente significa generar una planificación nueva
+            // con esta distribución. No conservar el fallback o contenido de
+            // un intento anterior como si ya estuviera terminado.
+            competenciasEspecificas: null,
+            indicadoresEvaluacion: null,
+            momentos: {} as Prisma.InputJsonValue,
           },
         }),
       ),

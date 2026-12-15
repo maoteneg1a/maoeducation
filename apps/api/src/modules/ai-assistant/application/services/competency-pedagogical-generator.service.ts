@@ -4,10 +4,8 @@ import { ForbiddenError, NotFoundError } from '../../../../shared/domain/errors/
 import { getAnthropicClient, isAnthropicConfigured } from '../../infrastructure/services/anthropic-client'
 import { PrismaInstitutionRepository } from '../../../institution/infrastructure/repositories/prisma-institution.repository'
 import {
-  buildDeterministicCompetencyMethodology,
   PHASES,
   type CompetencyWeekMomentos,
-  type DuaStrategyInput,
   type PedagogicalPhase,
 } from '../../../../shared/domain/pedagogical-methodology'
 import {
@@ -176,6 +174,126 @@ interface RawGenerationPayload {
   resources: string[]
   resourceLink?: GeneratedResourceLink & { documentSpec?: DocumentSpec }
   assessment: RawAssessment
+}
+
+const OPENAI_WEEK_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['methodology', 'resources', 'assessment'],
+  properties: {
+    methodology: {
+      type: 'object', additionalProperties: false,
+      required: ['ANTICIPATION', 'CONSTRUCTION', 'CONSOLIDATION'],
+      properties: {
+        ANTICIPATION: PHASE_SCHEMA,
+        CONSTRUCTION: PHASE_SCHEMA,
+        CONSOLIDATION: PHASE_SCHEMA,
+      },
+    },
+    resources: { type: 'array', items: { type: 'string' } },
+    assessment: {
+      type: 'object', additionalProperties: false,
+      required: ['evidence', 'technique', 'instrument'],
+      properties: {
+        evidence: { type: 'string' },
+        technique: { type: 'string' },
+        instrument: { type: 'string' },
+      },
+    },
+  },
+} as const
+
+async function generateOpenAiCompetencyWeek(args: {
+  institutionId: string
+  actorId: string
+  situationId: string
+  weekNumber: number
+  contextPrompt: string
+  phaseCounts: { anticipation: number; construction: number; consolidation: number }
+  allowedDuaCodes: Set<string>
+  reusedSaberIds: string[]
+  indicadoresEvaluacion: string
+  criterio: string
+}): Promise<DraftCompetencyWeekResult> {
+  if (!env.OPENAI_API_KEY) throw new ForbiddenError('El motor de planificación con IA no está configurado')
+  const instructions = `Eres especialista en planificación microcurricular por competencias para escuelas fiscales del Ecuador. Genera una semana completa, concreta y aplicable al grado indicado.
+
+Respeta exactamente el currículo, los saberes, indicadores, contexto, metodología y recursos entregados. Cada actividad debe estar relacionada explícitamente con el contenido de esta semana; están prohibidos textos genéricos como "fijar conceptos previos", "enseñar conceptos" o "realizar actividades" sin indicar qué se hará y con qué contenido.
+
+Redacta cada actividad con verbo sustantivado (Observación, Identificación, Comparación, Clasificación, Elaboración, Socialización...), nunca centrada en "el docente". No escribas números de actividad, minutos, períodos, sesiones ni códigos curriculares dentro del texto de las actividades. Genera exactamente ${args.phaseCounts.anticipation} actividades en Inicio/ANTICIPATION, ${args.phaseCounts.construction} en Desarrollo/CONSTRUCTION y ${args.phaseCounts.consolidation} en Cierre/CONSOLIDATION. Cada actividad debe tener entre 16 y 50 palabras y un duaCode copiado exactamente de este catálogo: ${[...args.allowedDuaCodes].join(', ')}.
+
+Usa únicamente recursos realmente disponibles según el contexto. La evaluación debe indicar una evidencia observable, una técnica y un instrumento, todos alineados con los indicadores y saberes. Responde únicamente con el JSON solicitado.`
+  const response = await fetch('https://api.openai.com/v1/responses', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: env.OPENAI_PEDAGOGY_MODEL,
+      instructions,
+      input: args.contextPrompt,
+      text: { format: { type: 'json_schema', name: 'competency_week', strict: true, schema: OPENAI_WEEK_SCHEMA } },
+    }),
+    signal: AbortSignal.timeout(120_000),
+  })
+  const body = await response.json() as {
+    output?: Array<{ content?: Array<{ type?: string; text?: string }> }>
+    usage?: { input_tokens?: number; output_tokens?: number }
+    error?: { message?: string }
+  }
+  if (!response.ok) throw new Error(body.error?.message ?? 'No se pudo generar la planificación')
+  const text = body.output?.flatMap((item) => item.content ?? []).find((item) => item.type === 'output_text')?.text
+  if (!text) throw new Error('La IA no devolvió la planificación estructurada')
+  const raw = JSON.parse(text) as Pick<RawGenerationPayload, 'methodology' | 'resources' | 'assessment'>
+  const phases = [
+    ['ANTICIPATION', args.phaseCounts.anticipation],
+    ['CONSTRUCTION', args.phaseCounts.construction],
+    ['CONSOLIDATION', args.phaseCounts.consolidation],
+  ] as const
+  const generic = /fijar conceptos previos|enseñar (?:los )?conceptos|realizar actividades/i
+  for (const [phase, expected] of phases) {
+    const activities = raw.methodology?.[phase]?.activities ?? []
+    if (activities.length !== expected || activities.some((item) => item.text.trim().length < 40 || generic.test(item.text) || !args.allowedDuaCodes.has(item.duaCode))) {
+      throw new Error(`La IA devolvió contenido insuficiente en ${phase}; no se guardó contenido genérico`)
+    }
+  }
+  if (!raw.resources?.length || !raw.assessment?.evidence?.trim() || !raw.assessment?.instrument?.trim()) {
+    throw new Error('La IA devolvió una planificación incompleta; no se guardó')
+  }
+  const inputTokens = body.usage?.input_tokens ?? 0
+  const outputTokens = body.usage?.output_tokens ?? 0
+  await prisma.auditLog.create({ data: {
+    institutionId: args.institutionId,
+    userId: args.actorId,
+    action: 'ai.draft_competency_week',
+    resourceType: 'learning_situation',
+    resourceId: args.situationId,
+    newValue: {
+      provider: 'openai', model: env.OPENAI_PEDAGOGY_MODEL, weekNumber: args.weekNumber,
+      inputTokens, outputTokens,
+      estimatedCostUsd: inputTokens / 1_000_000 * env.OPENAI_PEDAGOGY_INPUT_PER_MILLION
+        + outputTokens / 1_000_000 * env.OPENAI_PEDAGOGY_OUTPUT_PER_MILLION,
+      errors: [],
+    },
+  } })
+  return {
+    indicadoresEvaluacion: args.indicadoresEvaluacion,
+    newSabers: [],
+    reusedSaberIds: args.reusedSaberIds,
+    momentos: {
+      fases: {
+        inicio: raw.methodology.ANTICIPATION,
+        desarrollo: raw.methodology.CONSTRUCTION,
+        cierre: raw.methodology.CONSOLIDATION,
+      },
+      recursos: raw.resources,
+      evaluacion: {
+        evidencia: raw.assessment.evidence,
+        criterio: args.criterio,
+        instrumento: raw.assessment.instrument,
+      },
+    },
+    generationMode: 'AI_ENHANCED',
+    validationErrors: [],
+  }
 }
 
 /**
@@ -495,9 +613,6 @@ async function draftCompetencyWeekInner(
     prisma.assessmentInstrument.findMany({ orderBy: { sortOrder: 'asc' } }),
   ])
 
-  const duaStrategies: DuaStrategyInput[] = duaCheckpoints.flatMap((cp) =>
-    cp.strategies.map((s) => ({ id: s.id, text: s.text, compatiblePhases: s.compatiblePhases, checkpointOperationalCode: cp.operationalCode })),
-  )
   const allowedDuaCodes = new Set(duaCheckpoints.map((cp) => cp.operationalCode))
   const instrumentLabelByCode = new Map(assessmentInstruments.map((i) => [i.code, i.label]))
   const techniqueInstrumentMap = new Map(assessmentTechniques.map((t) => [t.code, new Set(t.compatibleInstrumentCodes)]))
@@ -568,31 +683,13 @@ async function draftCompetencyWeekInner(
         ? phaseCountsFromTotal(dto.fixedActivitiesTotal)
         : weeklyPhaseCounts(dto.weeklyPeriods ?? workload.weeklyPeriods)
 
-  const deterministic = buildDeterministicCompetencyMethodology(
-    duaStrategies,
-    { techniques: assessmentTechniques, instruments: assessmentInstruments },
-    phaseCounts,
-    dto.rotationSeed ?? 0,
-  )
-  deterministic.evaluacion.criterio = criterio
-  const fallbackResult = (validationErrors: string[]): DraftCompetencyWeekResult => ({
-    indicadoresEvaluacion,
-    newSabers: [],
-    reusedSaberIds: primarySabersForWeek.map((s) => s.id),
-    momentos: deterministic,
-    generationMode: 'AI_FALLBACK',
-    validationErrors,
-  })
-
-  if (!isAnthropicConfigured()) return fallbackResult(['AI_NOT_CONFIGURED'])
-
   const aiConfig = await institutionRepo.getAiConfig(institutionId)
-  if (!aiConfig.enabled) return fallbackResult(['AI_DISABLED'])
+  if (!aiConfig.enabled) throw new ForbiddenError('La generación de planificaciones con IA está deshabilitada')
 
   try {
     await assertBudgetAvailable(institutionId, aiConfig)
   } catch {
-    return fallbackResult(['MONTHLY_TOKEN_CAP_REACHED'])
+    throw new ForbiddenError('Se alcanzó el límite de uso de IA. No se guardó contenido genérico')
   }
 
   const competenciesBlock = competenciesForPrompt
@@ -697,6 +794,22 @@ Competencias seleccionadas por el docente:
 ${competenciesBlock}
 
 Identidad inmutable de esta generación (repítela EXACTA en identityCode, no la alteres): "${identityCode}"`
+
+  if (env.OPENAI_API_KEY) {
+    return generateOpenAiCompetencyWeek({
+      institutionId,
+      actorId,
+      situationId: dto.situationId,
+      weekNumber: currentWeekNumber,
+      contextPrompt,
+      phaseCounts,
+      allowedDuaCodes,
+      reusedSaberIds: primarySabersForWeek.map((s) => s.id),
+      indicadoresEvaluacion,
+      criterio,
+    })
+  }
+  if (!isAnthropicConfigured()) throw new ForbiddenError('El motor de planificación con IA no está configurado')
 
   const client = getAnthropicClient()
   let lastErrors: string[] = []
@@ -895,8 +1008,7 @@ Identidad inmutable de esta generación (repítela EXACTA en identityCode, no la
     })
   }
 
-  console.warn(`[draftCompetencyWeek] fallback determinista tras ${MAX_ATTEMPTS} intentos — errores: ${lastErrors.join(', ')}`)
-  return fallbackResult(lastErrors)
+  throw new Error(`La IA no produjo una planificación válida (${lastErrors.join(', ')}). No se guardó contenido genérico`)
 }
 
 async function persistSabers(
