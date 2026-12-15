@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CheckCircle2, Clock, FileText, Lock, Upload, XCircle } from 'lucide-react'
+import { CheckCircle2, Clock, CreditCard, FileText, Lock, Upload, XCircle } from 'lucide-react'
 import { Card } from '@/shared/components/ui/card'
 import { Button } from '@/shared/components/ui/button'
 import { Badge } from '@/shared/components/ui/badge'
@@ -62,6 +62,7 @@ export function SubscriptionPage() {
   if (isLoading) return <LoadingSpinner />
 
   const status = data?.status ?? null
+  const offer = data?.offer
 
   return (
     <div className="space-y-6">
@@ -130,6 +131,21 @@ export function SubscriptionPage() {
         </Card>
       )}
 
+      {offer && status?.state !== 'active' && (
+        <Card className="border-blue-200 bg-blue-50 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <Badge>{offer.code === 'founder' ? 'Precio fundador' : 'Plan anual'}</Badge>
+              <p className="mt-2 text-3xl font-bold">USD {offer.price.toFixed(2)} <span className="text-base font-normal text-muted-foreground">/ año</span></p>
+              <p className="mt-1 text-sm text-muted-foreground">Un solo pago. Sin renovación automática.</p>
+              {offer.code === 'founder' && <p className="mt-1 text-sm font-medium text-blue-700">Quedan {offer.founderRemaining} de {offer.founderLimit} cupos fundadores.</p>}
+            </div>
+            <a href={offer.paymentUrl} target="_blank" rel="noopener noreferrer"><Button><CreditCard className="mr-2 h-4 w-4" />Pagar con PayPhone</Button></a>
+          </div>
+          <p className="mt-4 text-xs text-muted-foreground">Después de pagar, vuelve aquí y envía el comprobante con su número de transacción. La activación se realiza después de verificarlo.</p>
+        </Card>
+      )}
+
       <div className="space-y-3">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           Comprobantes enviados
@@ -184,7 +200,7 @@ export function SubscriptionPage() {
         )}
       </div>
 
-      <UploadReceiptDialog open={uploadOpen} onClose={() => setUploadOpen(false)} />
+      <UploadReceiptDialog open={uploadOpen} onClose={() => setUploadOpen(false)} expectedAmount={offer?.price ?? 0} />
     </div>
   )
 }

@@ -177,7 +177,15 @@ function ReviewDialog({ payment, onClose }: { payment: PendingPayment | null; on
                 </dd>
               </div>
               <div className="flex gap-1.5">
-                <dt>Referencia:</dt>
+                <dt>Método:</dt>
+                <dd className="font-medium text-slate-700">{payment.paymentMethod === 'payphone' ? 'PayPhone' : 'Transferencia bancaria'}</dd>
+              </div>
+              <div className="flex gap-1.5">
+                <dt>N.º transacción:</dt>
+                <dd className="font-mono font-semibold text-slate-800">{payment.providerTransactionId ?? '—'}</dd>
+              </div>
+              <div className="flex gap-1.5">
+                <dt>Referencia adicional:</dt>
                 <dd className="font-medium text-slate-700">{payment.reference ?? '—'}</dd>
               </div>
               {payment.notes && <p className="pt-1 italic">“{payment.notes}”</p>}

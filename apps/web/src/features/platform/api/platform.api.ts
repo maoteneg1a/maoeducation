@@ -316,6 +316,8 @@ export interface PendingPayment {
   currency: string
   transferredAt: string | null
   reference: string | null
+  paymentMethod: 'payphone' | 'bank_transfer'
+  providerTransactionId: string | null
   notes: string | null
   fileName: string
   mimeType: string

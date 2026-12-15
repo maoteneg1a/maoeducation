@@ -20,6 +20,7 @@ const MAX_BYTES = 8 * 1024 * 1024
 interface Props {
   open: boolean
   onClose: () => void
+  expectedAmount: number
 }
 
 /** Hoy = valor por defecto de la fecha de transferencia. */
@@ -27,14 +28,16 @@ function today(): string {
   return todayLocalISO()
 }
 
-export function UploadReceiptDialog({ open, onClose }: Props) {
+export function UploadReceiptDialog({ open, onClose, expectedAmount }: Props) {
   const submit = useSubmitPayment()
   const fileInput = useRef<HTMLInputElement>(null)
 
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
-  const [amount, setAmount] = useState('')
+  const [amount, setAmount] = useState(String(expectedAmount))
+  const [paymentMethod, setPaymentMethod] = useState<'payphone' | 'bank_transfer'>('payphone')
+  const [providerTransactionId, setProviderTransactionId] = useState('')
   const [transferredAt, setTransferredAt] = useState(today())
   const [reference, setReference] = useState('')
   const [notes, setNotes] = useState('')
@@ -44,7 +47,9 @@ export function UploadReceiptDialog({ open, onClose }: Props) {
     setFile(null)
     setPreview(null)
     setFileError(null)
-    setAmount('')
+    setAmount(String(expectedAmount))
+    setPaymentMethod('payphone')
+    setProviderTransactionId('')
     setTransferredAt(today())
     setReference('')
     setNotes('')
@@ -80,12 +85,18 @@ export function UploadReceiptDialog({ open, onClose }: Props) {
       setFileError('Adjunta la captura del comprobante')
       return
     }
+    if (!amount || Number(amount) <= 0 || !providerTransactionId.trim()) {
+      setFileError('Ingresa el monto y el número de transacción')
+      return
+    }
     submit.mutate(
       {
         file,
         amount: amount.trim() || undefined,
         transferredAt: transferredAt ? new Date(transferredAt).toISOString() : undefined,
         reference: reference.trim() || undefined,
+        paymentMethod,
+        providerTransactionId: providerTransactionId.trim(),
         notes: notes.trim() || undefined,
       },
       { onSuccess: handleClose },
@@ -103,6 +114,13 @@ export function UploadReceiptDialog({ open, onClose }: Props) {
         </DialogHeader>
 
         <div className="space-y-4 py-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="paymentMethod">Forma de pago</Label>
+            <select id="paymentMethod" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as 'payphone' | 'bank_transfer')} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
+              <option value="payphone">PayPhone</option>
+              <option value="bank_transfer">Transferencia bancaria</option>
+            </select>
+          </div>
           <div className="space-y-1.5">
             <Label>Comprobante</Label>
             <input
@@ -169,7 +187,13 @@ export function UploadReceiptDialog({ open, onClose }: Props) {
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="reference">Banco y referencia</Label>
+            <Label htmlFor="providerTransactionId">Número de transacción</Label>
+            <Input id="providerTransactionId" required placeholder="Ej. 123456789" value={providerTransactionId} onChange={(e) => setProviderTransactionId(e.target.value)} />
+            <p className="text-xs text-slate-500">Debe coincidir exactamente con el comprobante y no puede reutilizarse.</p>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="reference">Banco o referencia adicional (opcional)</Label>
             <Input
               id="reference"
               placeholder="Pichincha · 123456789"

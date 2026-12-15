@@ -9,6 +9,8 @@ export interface SubscriptionPaymentDto {
   currency: string
   transferredAt: string | null
   reference: string | null
+  paymentMethod: 'payphone' | 'bank_transfer'
+  providerTransactionId: string | null
   notes: string | null
   fileName: string
   mimeType: string
@@ -31,6 +33,17 @@ export interface SubscriptionDetailDto {
   status: SubscriptionStatus | null
   notes: string | null
   payments: SubscriptionPaymentDto[]
+  offer: PersonalSubscriptionOffer | null
+}
+
+export interface PersonalSubscriptionOffer {
+  code: 'founder' | 'regular'
+  price: number
+  currency: 'USD'
+  paymentUrl: string
+  founderLimit: number
+  founderSold: number
+  founderRemaining: number
 }
 
 export interface SubmitPaymentDto {
@@ -38,6 +51,8 @@ export interface SubmitPaymentDto {
   currency?: string
   transferredAt?: string
   reference?: string
+  paymentMethod: 'payphone' | 'bank_transfer'
+  providerTransactionId: string
   notes?: string
 }
 

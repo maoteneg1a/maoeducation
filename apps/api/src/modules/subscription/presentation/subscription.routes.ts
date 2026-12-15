@@ -89,8 +89,12 @@ export default async function subscriptionRoutes(app: FastifyInstance) {
         currency: text('currency') ?? 'USD',
         transferredAt: text('transferredAt'),
         reference: text('reference'),
+        paymentMethod: text('paymentMethod') === 'bank_transfer' ? 'bank_transfer' : 'payphone',
+        providerTransactionId: text('providerTransactionId') ?? '',
         notes: text('notes'),
       }
+      if (!dto.amount || dto.amount <= 0) throw new BadRequestError('Ingresa el monto pagado')
+      if (!dto.providerTransactionId) throw new BadRequestError('Ingresa el número de transacción')
 
       const ext = path.extname(data.filename).toLowerCase()
       const storedName = `${crypto.randomUUID()}${ext}`

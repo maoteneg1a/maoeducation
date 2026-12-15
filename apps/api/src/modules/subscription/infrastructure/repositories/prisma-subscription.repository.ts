@@ -37,6 +37,8 @@ function toPaymentDto(p: PaymentWithUploader): SubscriptionPaymentDto {
     currency: p.currency,
     transferredAt: p.transferredAt?.toISOString() ?? null,
     reference: p.reference,
+    paymentMethod: p.paymentMethod as 'payphone' | 'bank_transfer',
+    providerTransactionId: p.providerTransactionId,
     notes: p.notes,
     fileName: p.fileName,
     mimeType: p.mimeType,
@@ -60,6 +62,24 @@ export function addDays(from: Date, days: number): Date {
 }
 
 export class PrismaSubscriptionRepository {
+  private async getPersonalOffer() {
+    const founderLimit = Number(process.env.PERSONAL_FOUNDER_LIMIT ?? 100)
+    const founderSold = await prisma.subscriptionPayment.count({
+      where: { status: 'approved', amount: 19.99 },
+    })
+    const founder = founderSold < founderLimit
+    return {
+      code: founder ? 'founder' as const : 'regular' as const,
+      price: founder ? 19.99 : 29.99,
+      currency: 'USD' as const,
+      paymentUrl: founder
+        ? process.env.PERSONAL_FOUNDER_PAYMENT_URL ?? 'https://ppls.me/ataBnT0TJEM5FYiXy2kbuQ'
+        : process.env.PERSONAL_REGULAR_PAYMENT_URL ?? 'https://ppls.me/5gMngoCJi3nZguzplGvmfQ',
+      founderLimit,
+      founderSold: Math.min(founderSold, founderLimit),
+      founderRemaining: Math.max(founderLimit - founderSold, 0),
+    }
+  }
   /**
    * Estado de la institución, o null si no tiene suscripción gestionada.
    *
@@ -79,17 +99,21 @@ export class PrismaSubscriptionRepository {
     const sub = await prisma.subscription.findUnique({
       where: { institutionId },
       include: {
+        institution: { select: { settings: true } },
         payments: {
           orderBy: { createdAt: 'desc' },
           include: { uploader: { include: { profile: true } } },
         },
       },
     })
-    if (!sub) return { status: null, notes: null, payments: [] }
+    if (!sub) return { status: null, notes: null, payments: [], offer: null }
+    const settings = (sub.institution.settings ?? {}) as Record<string, unknown>
+    const offer = settings.accountType === 'personal' ? await this.getPersonalOffer() : null
     return {
       status: computeSubscriptionStatus(sub),
       notes: sub.notes,
       payments: sub.payments.map(toPaymentDto),
+      offer,
     }
   }
 
@@ -124,6 +148,12 @@ export class PrismaSubscriptionRepository {
       throw new NotFoundError('Esta institución no tiene una suscripción activa que renovar')
     }
 
+    const duplicate = await prisma.subscriptionPayment.findUnique({
+      where: { providerTransactionId: dto.providerTransactionId },
+      select: { id: true },
+    })
+    if (duplicate) throw new ConflictError('Este número de transacción ya fue registrado')
+
     const payment = await prisma.subscriptionPayment.create({
       data: {
         subscriptionId: sub.id,
@@ -133,6 +163,8 @@ export class PrismaSubscriptionRepository {
         currency: dto.currency ?? 'USD',
         transferredAt: dto.transferredAt ? new Date(dto.transferredAt) : null,
         reference: dto.reference ?? null,
+        paymentMethod: dto.paymentMethod,
+        providerTransactionId: dto.providerTransactionId,
         notes: dto.notes ?? null,
         fileName: file.fileName,
         storedName: file.storedName,

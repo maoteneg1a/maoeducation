@@ -2445,6 +2445,10 @@ model SubscriptionPayment {
   transferredAt  DateTime? @map("transferred_at")
   /// Banco y/o número de comprobante, como lo escribe el cliente.
   reference      String?   @db.VarChar(160)
+  /// payphone | bank_transfer
+  paymentMethod  String    @default("bank_transfer") @map("payment_method") @db.VarChar(30)
+  /// Identificador visible en PayPhone o en el comprobante bancario.
+  providerTransactionId String? @unique @map("provider_transaction_id") @db.VarChar(120)
   notes          String?   @db.Text
 
   // Captura del comprobante (mismo patrón que incident_attachments)

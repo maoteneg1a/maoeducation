@@ -124,7 +124,6 @@ export const NAV_SECTIONS: NavSection[] = [
         path: '/educa-ecuador',
         permission: 'reports:read',
         module: 'reports',
-        hideForPersonal: true,
       },
       {
         label: 'Juntas de curso',
