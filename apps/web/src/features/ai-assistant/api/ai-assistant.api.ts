@@ -117,7 +117,7 @@ export const aiAssistantApi = {
   getAiConfig: () => apiGet<AiConfig>('institution/ai-config'),
   getAiUsage: () => apiGet<AiBudgetUsage>('institution/ai-usage'),
   interpretCurriculumContext: (content: string) =>
-    apiPost<CurriculumInterpretation>('ai-assistant/interpret-curriculum-context', { content }, { timeout: 45_000 }),
+    apiPost<CurriculumInterpretation>('ai-assistant/interpret-curriculum-context', { content }, { timeout: 75_000 }),
 
   draftWeek: (data: { situationId: string; skillIds: string[]; weekName?: string }) =>
     apiPost<DraftWeekResult>('ai-assistant/draft-week', data),

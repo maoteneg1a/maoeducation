@@ -60,11 +60,12 @@ export async function interpretCurriculumContext(institutionId: string, userId: 
       headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: env.OPENAI_PEDAGOGY_MODEL,
+        max_output_tokens: 4_000,
         instructions: 'Eres un analizador curricular ecuatoriano. El docente puede pegar una tabla de Excel/Word, listas o texto libre mezclado. Extrae únicamente lo presente: competencias, indicadores, saberes y sus instrucciones. Conserva literalmente códigos y significado. Relaciona cada indicador y saber con su competencia cuando sea posible; usa cadena vacía si no puede determinarse. No inventes códigos ni contenido. Devuelve estructura JSON.',
         input,
         text: { format: { type: 'json_schema', name: 'curriculum_context', strict: true, schema } },
       }),
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(60_000),
     })
   } catch (error) {
     const detail = error instanceof Error && error.name === 'TimeoutError' ? 'la solicitud tardó demasiado' : 'no hubo conexión con el motor de IA'

@@ -76,6 +76,7 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
     topic: '', classroomContext: '', curriculum: '', interpretedCurriculum: '', methodology: '', resources: '', assessment: '',
   })
   const [curriculumRecognition, setCurriculumRecognition] = React.useState<string | null>(null)
+  const [curriculumDistributed, setCurriculumDistributed] = React.useState(false)
   const { data: competencyBank = [] } = useCompetenciesForSubject(subjectId, subnivel)
   React.useEffect(() => {
     if (competencyBank.length === 0) return
@@ -108,6 +109,7 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
       indicatorIds: [],
     }))
     setWeeks(next)
+    setCurriculumDistributed(next.length > 0)
     setExpandedKey(next[0]?.key ?? null)
     setCompetencyCodes((prev) => {
       const codes = { ...prev }
@@ -159,6 +161,7 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
         })
         setWeeks(next)
         setExpandedKey(next[0]?.key ?? null)
+        setCurriculumDistributed(matched.length > 0)
         setCurriculumRecognition(
           matched.length > 0
             ? `Reconocimos ${result.competencies.length} competencia(s), ${result.indicators.length} indicador(es) y ${result.sabers.length} saber(es). ${matchedIds.size} competencia(s) coinciden con el catálogo y ya están distribuidas; puedes ajustarlas manualmente.`
@@ -273,7 +276,11 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
             <Label>Información curricular e instrucciones</Label>
             <Textarea
               value={teacherContext.curriculum}
-              onChange={(event) => setTeacherContext((current) => ({ ...current, curriculum: event.target.value, interpretedCurriculum: '' }))}
+              onChange={(event) => {
+                setTeacherContext((current) => ({ ...current, curriculum: event.target.value, interpretedCurriculum: '' }))
+                setCurriculumDistributed(false)
+                setCurriculumRecognition(null)
+              }}
               placeholder="Pega todo junto: competencias, indicadores, saberes y tus indicaciones. Puede ser una tabla copiada desde Excel o Word, una lista o texto normal."
               maxLength={20000}
               className="min-h-48 bg-white font-mono text-sm"
@@ -287,9 +294,17 @@ export function DistributionWizard({ courseAssignmentId, academicYearId, subject
             </div>
             {curriculumRecognition && <p className="rounded-md border border-blue-200 bg-white px-3 py-2 text-sm text-blue-900">{curriculumRecognition}</p>}
           </div>
-          <ContextField label="Metodología y orientaciones DUA" value={teacherContext.methodology} onChange={(methodology) => setTeacherContext((current) => ({ ...current, methodology }))} placeholder="Ej: aprendizaje cooperativo, trabajo por estaciones…" />
-          <ContextField label="Recursos realmente disponibles" value={teacherContext.resources} onChange={(resources) => setTeacherContext((current) => ({ ...current, resources }))} placeholder="Ej: pizarra, cuadernos, material reciclado; sin internet…" />
-          <ContextField label="Cómo deseas evaluar" value={teacherContext.assessment} onChange={(assessment) => setTeacherContext((current) => ({ ...current, assessment }))} placeholder="Producto esperado, técnica, instrumento o criterios particulares…" />
+          {curriculumDistributed && (
+            <>
+              <div className="sm:col-span-2 border-t pt-3">
+                <p className="text-sm font-medium">Ajustes para generar las actividades</p>
+                <p className="text-xs text-muted-foreground">El contenido curricular ya está distribuido. Ahora puedes indicar cómo deseas trabajarlo.</p>
+              </div>
+              <ContextField label="Metodología y orientaciones DUA" value={teacherContext.methodology} onChange={(methodology) => setTeacherContext((current) => ({ ...current, methodology }))} placeholder="Ej: aprendizaje cooperativo, trabajo por estaciones…" />
+              <ContextField label="Recursos realmente disponibles" value={teacherContext.resources} onChange={(resources) => setTeacherContext((current) => ({ ...current, resources }))} placeholder="Ej: pizarra, cuadernos, material reciclado; sin internet…" />
+              <ContextField label="Cómo deseas evaluar" value={teacherContext.assessment} onChange={(assessment) => setTeacherContext((current) => ({ ...current, assessment }))} placeholder="Producto esperado, técnica, instrumento o criterios particulares…" />
+            </>
+          )}
         </div>
       </div>
 
