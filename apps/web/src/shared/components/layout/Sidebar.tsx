@@ -14,12 +14,14 @@ import {
   Inbox,
   LifeBuoy,
   MessageSquareQuote,
+  Send,
 } from 'lucide-react'
 import { cn } from '@/shared/lib/utils'
 import { usePermissions } from '@/shared/hooks/usePermissions'
 import { useUIStore } from '@/store/ui.store'
 import { useAuthStore } from '@/store/auth.store'
 import { useEffect, useState } from 'react'
+import { useGradingConfig } from '@/features/settings/hooks/useSettings'
 
 export interface NavItem {
   label: string
@@ -115,6 +117,14 @@ export const NAV_SECTIONS: NavSection[] = [
         path: '/reports',
         permission: 'reports:read',
         module: 'reports',
+      },
+      {
+        label: 'Educa Ecuador',
+        icon: Send,
+        path: '/educa-ecuador',
+        permission: 'reports:read',
+        module: 'reports',
+        hideForPersonal: true,
       },
       {
         label: 'Juntas de curso',
@@ -371,6 +381,7 @@ export const NAV_SECTIONS: NavSection[] = [
 export function useVisibleNavSections(): NavSection[] {
   const { hasPermission, hasAnyRole } = usePermissions()
   const institution = useAuthStore((s) => s.user?.institution ?? null)
+  const gradingConfig = useGradingConfig()
 
   const userId = useAuthStore((s) => s.user?.id)
   const boardAccess = useQuery({ queryKey: ['course-boards', 'access', institution?.id, userId], queryFn: getBoardAccess, enabled: !!userId && hasPermission('reports:read'), staleTime: 60_000 })
@@ -391,6 +402,7 @@ export function useVisibleNavSections(): NavSection[] {
     (isPersonalAccount || !item.showOnlyForPersonal) &&
     (item.path !== '/course-boards' || boardAccess.data?.canAccess === true) &&
     (item.path !== '/dece' || deceContext.data?.visible === true) &&
+    (item.path !== '/educa-ecuador' || gradingConfig.data?.educarEcuadorExportEnabled === true) &&
     (!item.permission || hasPermission(item.permission)) &&
     (!item.anyPermissions || item.anyPermissions.some(hasPermission)) &&
     (!item.roles || hasAnyRole(...item.roles)) &&

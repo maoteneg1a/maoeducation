@@ -443,6 +443,16 @@ export const router = createBrowserRouter([
         }],
       },
       {
+        path: 'educa-ecuador',
+        element: <PermissionGuard permission="reports:read" />,
+        children: [{
+          index: true,
+          lazy: () => import('@/features/educar-ecuador/pages/EducarEcuadorPage').then((m) => ({
+            Component: m.EducarEcuadorPage,
+          })),
+        }],
+      },
+      {
         path: 'course-boards',
         element: <PermissionGuard permission="reports:read" />,
         children: [

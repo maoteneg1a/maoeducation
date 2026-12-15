@@ -49,8 +49,6 @@ import {
 import { exportAcademicConsolidated, exportAttendanceReport, exportEnrollmentReport, exportGradesReport } from '../lib/excel-export'
 import { useAsyncAction } from '@/shared/hooks/useAsyncAction'
 import { useAuthStore } from '@/store/auth.store'
-import { EducarEcuadorDialog } from '../components/EducarEcuadorDialog'
-import { useGradingConfig } from '@/features/settings/hooks/useSettings'
 
 type Tab = 'bulletin' | 'consultation' | 'consolidated' | 'grades' | 'attendance' | 'enrollment'
 
@@ -129,7 +127,6 @@ export function ReportsPage({ embedded = false }: { embedded?: boolean }) {
 
 function AcademicConsolidatedTab() {
   const isPersonal = useAuthStore((state) => state.user?.institution?.accountType === 'personal')
-  const { data: gradingConfig } = useGradingConfig()
   const downloads = useAsyncAction()
   const [yearChoice, setYearChoice] = React.useState('')
   const [parallelChoice, setParallelChoice] = React.useState('')
@@ -144,7 +141,6 @@ function AcademicConsolidatedTab() {
     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div><h2 className="font-semibold">{isPersonal ? 'Consolidado de calificaciones' : 'Consolidado del curso'}</h2><p className="text-sm text-muted-foreground">Vista de consulta. No modifica ni confirma calificaciones.</p></div>
       {matrix.data && <div className="flex flex-col gap-2 sm:flex-row">
-        {(gradingConfig?.educarEcuadorExportEnabled ?? true) && <EducarEcuadorDialog matrix={matrix.data} periodId={periodId} />}
         <Button variant="outline" size="sm" onClick={() => exportAcademicConsolidated(matrix.data)}><FileSpreadsheet className="h-4 w-4" /> Descargar Excel</Button>
         <Button variant="outline" size="sm" loading={downloads.isPending('consolidated-pdf')} onClick={() => downloads.run('consolidated-pdf', async () => {
           try { await downloadAcademicConsolidatedPdf(parallelId, periodId) } catch (error) { toast.error(getErrorMessage(error)) }

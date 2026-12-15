@@ -102,9 +102,9 @@ export function GradingConfigPage() {
               onChange={(event) => setCfg({ ...cfg, educarEcuadorExportEnabled: event.target.checked })}
             />
             <span>
-              <strong>Mostrar “Enviar a Educar Ecuador”</strong>
+              <strong>Habilitar el módulo “Educa Ecuador”</strong>
               <span className="mt-1 block text-xs text-muted-foreground">
-                Si se desactiva, el botón desaparece de la vista de resumen de calificaciones para toda la institución.
+                Si se desactiva, el menú y la carga al portal oficial dejan de estar disponibles para toda la institución.
               </span>
             </span>
           </label>
