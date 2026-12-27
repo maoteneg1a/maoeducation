@@ -18,6 +18,7 @@ import { ModuleGuard } from './ModuleGuard'
 import { REINFORCEMENT_CASE_MODULES } from '@/shared/lib/modules'
 
 export const router = createBrowserRouter([
+  { path: '/play/:screen?', lazy: () => import('@/features/play/PlayPage').then(m => ({ Component: m.PlayPage })), errorElement: <RouteErrorBoundary /> },
   { path: '/juegos/parame-la-mano/:code?', lazy: () => import('@/features/stop-game/StopGamePage').then(m => ({ Component: m.StopGamePage })), errorElement: <RouteErrorBoundary /> },
   {
     path: '/login',
@@ -66,6 +67,7 @@ export const router = createBrowserRouter([
         path: 'dashboard',
         element: <DashboardPage />,
       },
+      { path: 'aula/play', lazy: () => import('@/features/play/PlayPage').then(m => ({ Component: m.ClassPlayPage })) },
       // ---- Users ----
       {
         path: 'rosters',

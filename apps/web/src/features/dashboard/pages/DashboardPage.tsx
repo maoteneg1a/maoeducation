@@ -157,6 +157,7 @@ export function DashboardPage() {
 
 // Los accesos comparten permisos, módulos y visibilidad con el menú lateral.
 const SHORTCUTS = [
+  { path: '/aula/play', color: 'bg-gradient-to-br from-blue-600 to-teal-600 text-white' },
   { path: '/activities', color: 'bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-200' },
   { path: '/tasks', color: 'bg-violet-50 text-violet-700 dark:bg-violet-950 dark:text-violet-200' },
   { path: '/grades', color: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-200' },

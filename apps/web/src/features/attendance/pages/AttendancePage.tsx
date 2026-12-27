@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useState, useEffect } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { CheckCheck, CheckCircle2, Clock, Save, Users } from 'lucide-react'
@@ -40,6 +40,7 @@ import {
   type AttendanceEntry,
   type CourseAssignment,
 } from '@/features/attendance/api/attendance.api'
+import { useCourseAccess } from '@/features/play/CourseTeams'
 import { useUnsavedChanges } from '@/shared/hooks/useUnsavedChanges'
 import { getSchedule } from '@/features/schedules/api/schedules.api'
 import { usePermissions } from '@/shared/hooks/usePermissions'
@@ -94,6 +95,7 @@ export function AttendancePage() {
 }
 
 function StaffAttendancePage() {
+  const canPlay = useCourseAccess()
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
   const privileged = user?.roles.some((r) => ['admin', 'rector', 'inspector', 'dece'].includes(r)) ?? false
@@ -413,6 +415,13 @@ function StaffAttendancePage() {
       </div>}
       {isDaily && !canWrite && <p className="text-sm text-muted-foreground">Consulta de la jornada. El tutor registra la lista diaria; registra tu materia en «Asistencia por hora».</p>}
       {view === 'tutor' && selectedValue && <p className="text-sm text-muted-foreground">Solo consulta: la asistencia la registra el docente de esta materia.</p>}
+      {canPlay && selected && !isDirty && !saveMutation.isPending && attendanceData.length > 0 && (
+        <Button variant="outline" asChild>
+          <Link to="/aula/play" state={{ playClass: { course: selectedValue, date: selectedDate, hour: period } }}>
+            Formar equipos en Auleka Play
+          </Link>
+        </Button>
+      )}
       {/* Daily mode banner */}
       {selectedValue && isDaily && (
         <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-2 text-sm text-blue-800">

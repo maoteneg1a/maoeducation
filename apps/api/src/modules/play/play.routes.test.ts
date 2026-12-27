@@ -1,0 +1,70 @@
+import Fastify from 'fastify'
+import { describe, it, expect, afterAll } from 'vitest'
+import play from './play.routes'
+const app = Fastify()
+app.register(play)
+afterAll(() => app.close())
+const question = { text: 'Dos más dos', options: ['1', '2', '3', '4'] }
+const view = {
+  title: 'Sumas',
+  game: 'race',
+  teams: [
+    { name: 'A', score: 0 },
+    { name: 'B', score: 0 },
+  ],
+  total: 1,
+  used: [0],
+  phase: 'question',
+  points: 100,
+  question,
+}
+describe('Auleka Play', () => {
+  it.each([1, 7, 12, 300])('projects %i teams and a teacher-reviewed oral challenge', async (count) => {
+    const payload = {
+      ...view,
+      teams: Array.from({ length: count }, (_, i) => ({ name: 'Equipo ' + (i + 1), score: 0 })),
+      question: { text: 'Explica la idea', options: [] },
+    }
+    const response = await app.inject({ url: '/play', method: 'POST', payload })
+    expect(response.statusCode).toBe(200)
+    const screen = await app.inject({ url: '/play/' + response.json().code, method: 'GET' })
+    expect(screen.json()).toEqual(payload)
+  })
+  it.each([0, 301])('rejects invalid team count %i', async (count) => {
+    const payload = { ...view, teams: Array.from({ length: count }, () => view.teams[0]) }
+    expect((await app.inject({ url: '/play', method: 'POST', payload })).statusCode).toBe(400)
+  })
+  it('rejects a leaked key or private note before reveal', async () => {
+    for (const extra of [{ answer: 3 }, { note: '4' }, { bank: [] }]) {
+      expect(
+        (
+          await app.inject({
+            url: '/play',
+            method: 'POST',
+            payload: { ...view, question: { ...question, ...extra } },
+          })
+        ).statusCode,
+      ).toBe(400)
+    }
+  })
+  it('separates display and teacher, ignores stale updates and closes the room', async () => {
+    const { code, secret } = (await app.inject({ url: '/play', method: 'POST', payload: view })).json()
+    const url = '/play/' + code
+    const read = () => app.inject({ url, method: 'GET' })
+    const send = (revision: number, frame: unknown, token = secret) =>
+      app.inject({
+        url,
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + token },
+        payload: { revision, view: frame },
+      })
+    expect((await read()).json()).toEqual(view)
+    expect((await send(1, null, code)).statusCode).toBe(403)
+    const answer = { ...view, phase: 'answer', question: { ...question, answer: 3 } }
+    expect((await send(2, answer)).statusCode).toBe(204)
+    await send(1, view)
+    expect((await read()).json()).toEqual(answer)
+    await send(3, null)
+    expect((await read()).statusCode).toBe(404)
+  })
+})
