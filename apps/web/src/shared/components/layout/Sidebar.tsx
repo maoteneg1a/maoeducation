@@ -4,7 +4,7 @@ import { useDeceContext } from '@/features/dece/api/dece.api'
 import { isModuleEnabled, REINFORCEMENT_CASE_MODULES } from '@/shared/lib/modules'
 import { NavLink, useLocation } from 'react-router-dom'
 import {
-  Home, Users, Settings, BookOpen, GraduationCap,
+  Gamepad2, Home, Users, Settings, BookOpen, GraduationCap,
   ClipboardList, AlertTriangle, MessageSquare, Calendar,
   FileText, ChevronRight, X, UserPlus, ShieldCheck,
   ClipboardCheck, CalendarDays, Palette, Smile, Award, HeartHandshake, FolderOpen, NotebookPen, Puzzle,
@@ -97,6 +97,12 @@ export const NAV_SECTIONS: NavSection[] = [
     label: 'Aula y gestión académica',
     icon: GraduationCap,
     items: [
+      {
+        label: 'Auleka Play',
+        icon: Gamepad2,
+        path: '/aula/play',
+        roles: ['teacher', 'admin', 'rector'],
+      },
       {
         label: 'Deberes',
         icon: ClipboardCheck,
