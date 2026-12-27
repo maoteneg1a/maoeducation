@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { badges } from './Participation'
 import { Bank } from './content'
 export const games = { race: 'Gran carrera', boxes: 'Cajas misteriosas', corners: 'Cuatro esquinas' }
 export type Game = keyof typeof games
@@ -10,6 +11,7 @@ export type Frame = {
   total: number
   used: number[]
   phase: 'choose' | 'question' | 'answer' | 'end'
+  badgeCounts?: number[]
   points: number
   question?: Partial<Pick<Bank['items'][number], 'answer' | 'note'>> & { text: string; options: string[] }
 }
@@ -186,6 +188,18 @@ export function Board({ view: v, open }: { view: Frame; open?: (n: number) => vo
               : 'Fin de la partida'}
           </h2>
           <p>{max ? 'Mejor puntuación · ' + max : 'Gracias por participar'}</p>
+          {v.badgeCounts && (
+            <div className="play-awards">
+              <h3>Insignias de la clase</h3>
+              {v.badgeCounts.map((count, i) =>
+                count ? (
+                  <span key={i}>
+                    🏅 {badges[i]} ×{count}
+                  </span>
+                ) : null,
+              )}
+            </div>
+          )}
         </div>
       ) : v.phase === 'choose' ? (
         <>

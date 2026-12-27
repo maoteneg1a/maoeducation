@@ -14,6 +14,7 @@ const frame = z
     total: z.number().int().min(1).max(30),
     used: z.array(z.number().int().min(0).max(29)).max(30),
     phase: z.enum(['choose', 'question', 'answer', 'end']),
+    badgeCounts: z.array(z.number().int().nonnegative()).length(4).optional(),
     points: z.number().int().min(0).max(300),
     question: z
       .object({
@@ -29,6 +30,7 @@ const frame = z
       .optional(),
   })
   .strict()
+  .refine((f) => !f.badgeCounts || f.phase === 'end')
   .refine((f) => f.phase === 'answer' || (f.question?.answer === undefined && f.question?.note === undefined))
 
 type Room = { secret: string; expires: number; revision: number; view: z.infer<typeof frame> }

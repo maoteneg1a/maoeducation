@@ -5,6 +5,7 @@ import { Shuffle, Users } from 'lucide-react'
 import {
   getAssignments,
   getClassHour,
+  getClassHistory,
   getDailyAttendance,
   type AttendanceEntry,
 } from '@/features/attendance/api/attendance.api'
@@ -89,16 +90,25 @@ export function CourseTeams({
   change,
   busy,
   loading,
+  individual,
   institutional,
-}: Props & { institutional: boolean; busy: boolean; loading: (value: boolean) => void }) {
+}: Props & {
+  individual: boolean
+  institutional: boolean
+  busy: boolean
+  loading: (value: boolean) => void
+}) {
   const { state } = useLocation()
   const initial = institutional ? state?.playClass : undefined
   const [manual, write] = useState('')
   const [adjusting, adjust] = useState(false)
   const [open, toggle] = useState(!!initial)
   const [course, select] = useState<string>(initial?.course ?? '')
-  const [date, when] = useState<string>(initial?.date ?? todayLocalISO())
-  const [hour, period] = useState<number>(initial?.hour ?? 1)
+  const [quantity, setQuantity] = useState('')
+  const count = Number(quantity)
+  function prepare(members: Member[]) {
+    return individual ? members : distribute(members, teams.length)
+  }
   const [error, report] = useState('')
   const user = useAuthStore((s) => s.user)
   const courses = useQuery({
@@ -125,13 +135,20 @@ export function CourseTeams({
   const daily = course.startsWith('parallel:')
   async function load() {
     const title = courses.data?.get(course)
-    if (!title || !date) return
+    if (!title) return
+    const source = initial?.course === course ? initial : undefined
+    const date = source?.date ?? todayLocalISO()
     loading(true)
     report('')
     try {
+      const hour = daily
+        ? undefined
+        : (source?.hour ??
+          (await getClassHistory(course)).find((entry) => entry.date.slice(0, 10) === date)?.period)
+      // La API requiere un período incluso cuando aún no hay asistencia registrada.
       const entries = daily
         ? await getDailyAttendance(course.slice(9), date)
-        : await getClassHour(course, date, hour)
+        : await getClassHour(course, date, hour ?? 1)
       if (!entries.length) {
         report('No hay estudiantes activos en este curso.')
         return
@@ -140,8 +157,8 @@ export function CourseTeams({
         course,
         courseTitle: title,
         date,
-        label: title + ' · ' + date + (daily ? '' : ' · Hora ' + hour),
-        members: distribute(participants(entries), teams.length),
+        label: title,
+        members: prepare(participants(entries)),
       })
     } catch {
       report('No se pudo consultar esta lista. Verifica el acceso al curso e inténtalo de nuevo.')
@@ -153,7 +170,9 @@ export function CourseTeams({
     return (
       <div className="play-course">
         <details>
-          <summary>Sortear equipos con una lista de nombres</summary>
+          <summary>
+            {individual ? 'Escribir o pegar nombres' : 'Sortear equipos con una lista de nombres'}
+          </summary>
           <p>Escribe un nombre por línea. La lista solo se usa en esta pantalla.</p>
           <textarea
             aria-label="Participantes"
@@ -169,20 +188,54 @@ export function CourseTeams({
                 .split(/\r?\n/)
                 .map((s) => s.trim())
                 .filter(Boolean)
-              if (list.length < teams.length) {
+              if (individual && list.length > 300) {
+                report('Puedes incluir hasta 300 participantes.')
+                return
+              }
+              if (!individual && list.length < teams.length) {
                 report('Agrega al menos una persona por equipo.')
                 return
               }
               const members = list.map(
                 (name, i): Member => ({ id: 'manual-' + i, name, status: 'unknown', team: 0 }),
               )
-              change({ label: 'Lista manual', members: distribute(members, teams.length) })
+              change({ label: 'Lista manual', members: prepare(members) })
               report('')
             }}
           >
-            Sortear {teams.length} equipos
+            {individual ? 'Usar lista' : 'Sortear ' + teams.length + ' equipos'}
           </button>
         </details>
+        {individual && (
+          <details>
+            <summary>Jugar con números sin escribir nombres</summary>
+            <input
+              aria-label="Número de participantes"
+              type="number"
+              min={1}
+              max={300}
+              placeholder="Cantidad"
+              value={quantity}
+              onChange={(e) => setQuantity(e.target.value)}
+            />
+            <button
+              disabled={busy || !Number.isInteger(count) || count < 1 || count > 300}
+              onClick={() =>
+                change({
+                  label: 'Participantes numerados',
+                  members: Array.from({ length: count }, (_, i) => ({
+                    id: String(i),
+                    name: 'Participante ' + (i + 1),
+                    status: 'unknown',
+                    team: 0,
+                  })),
+                })
+              }
+            >
+              Usar números
+            </button>
+          </details>
+        )}
         {error && <p role="alert">{error}</p>}
         {institutional && (
           <button aria-expanded={open} disabled={busy} onClick={() => toggle(!open)}>
@@ -216,31 +269,8 @@ export function CourseTeams({
                     </option>
                   ))}
                 </select>
-                <div className="spread">
-                  <input
-                    type="date"
-                    aria-label="Fecha de asistencia"
-                    value={date}
-                    disabled={busy}
-                    onChange={(e) => when(e.target.value)}
-                  />
-                  {!daily && (
-                    <select
-                      aria-label="Hora de clase"
-                      disabled={busy}
-                      value={hour}
-                      onChange={(e) => period(Number(e.target.value))}
-                    >
-                      {Array.from({ length: 20 }, (_, i) => (
-                        <option key={i} value={i + 1}>
-                          Hora {i + 1}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-                <button disabled={busy || !courses.data.has(course) || !date} onClick={load}>
-                  {busy ? 'Consultando…' : 'Cargar lista y repartir'}
+                <button disabled={busy || !courses.data.has(course)} onClick={load}>
+                  {busy ? 'Consultando…' : individual ? 'Cargar lista' : 'Cargar lista y repartir'}
                 </button>
               </>
             )}
@@ -259,10 +289,14 @@ export function CourseTeams({
       {roster.course && pending > 0 && (
         <p>{pending} sin registro de asistencia. Se incluyen inicialmente. Revisa la lista antes de jugar.</p>
       )}
-      <Groups roster={roster} teams={teams} />
-      <button onClick={() => change({ ...roster, members: distribute(roster.members, teams.length) })}>
-        <Shuffle size={16} /> Volver a sortear
-      </button>
+      {!individual && (
+        <>
+          <Groups roster={roster} teams={teams} />
+          <button onClick={() => change({ ...roster, members: distribute(roster.members, teams.length) })}>
+            <Shuffle size={16} /> Volver a sortear
+          </button>
+        </>
+      )}
       <button
         onClick={() => {
           change()
@@ -272,7 +306,7 @@ export function CourseTeams({
         Cambiar o quitar lista
       </button>
       <details onToggle={(e) => adjust(e.currentTarget.open)}>
-        <summary>Ajustar participantes y equipos</summary>
+        <summary>{individual ? 'Revisar participantes' : 'Ajustar participantes y equipos'}</summary>
         {adjusting &&
           roster.members.map((m) => (
             <label key={m.id}>
@@ -281,8 +315,8 @@ export function CourseTeams({
                 {roster.course && <small>{statuses[m.status]}</small>}
               </span>
               <select
-                aria-label={'Equipo de ' + m.name}
-                value={m.team ?? ''}
+                aria-label={(individual ? 'Participación de ' : 'Equipo de ') + m.name}
+                value={individual && m.team !== null ? 0 : (m.team ?? '')}
                 onChange={(e) => {
                   const team = e.target.value === '' ? null : Number(e.target.value)
                   change({
@@ -292,7 +326,7 @@ export function CourseTeams({
                 }}
               >
                 <option value="">No juega</option>
-                {teams.map((team, i) => (
+                {(individual ? ['Juega'] : teams).map((team, i) => (
                   <option key={i} value={i}>
                     {team}
                   </option>

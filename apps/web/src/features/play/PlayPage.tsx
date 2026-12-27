@@ -6,7 +6,7 @@ import { Board, Frame, Game, games, Projector, useScreen } from './display'
 import { Editor } from './Editor'
 import { useAuthStore } from '@/store/auth.store'
 import { CourseTeams, Groups, distribute, useCourseAccess, type Roster } from './CourseTeams'
-import { Participation, PlayHistory, remember, type Recognition } from './Participation'
+import { Participation, PlayHistory, remember, badges, type Recognition } from './Participation'
 import { Evidence } from './Evidence'
 import { ControllerArt, GameArt } from './PlayArt'
 import './play.css'
@@ -15,7 +15,7 @@ const names = ['Leones', 'Tigres', 'Águilas', 'Delfines', 'Osos', 'Lobos']
 const choices = [
   { id: 'race', description: 'Cada acierto acelera tu vehículo.' },
   { id: 'boxes', description: 'Abre una sorpresa de 100 a 300 puntos.' },
-  { id: 'corners', description: 'Elige una esquina del aula y muévete.' },
+  { id: 'corners', description: 'Cada alumno elige su esquina y suma puntos.' },
 ] as const
 type Round = { used: number[]; phase: Frame['phase']; points: number; scores: number[]; awarded: number[] }
 function Teacher({ institutional = false }: { institutional?: boolean }) {
@@ -44,15 +44,26 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
   const duplicate = new Set(labels.map((n) => n.toLowerCase())).size !== count
   const emptyGroup =
     roster && new Set(roster.members.filter((m) => m.team !== null).map((m) => m.team)).size !== count
+  const individual = !onlyGroups && game === 'corners'
+  const players = roster?.members.filter((m) => m.team !== null) ?? []
+  const ready = individual ? players.length > 0 && players.length <= 300 : count && !duplicate && !emptyGroup
+  function mode(next: Game, groups: boolean) {
+    if (individual && (groups || next !== 'corners') && roster && count && emptyGroup)
+      setRoster({ ...roster, members: distribute(roster.members, count) })
+    groupMode(groups)
+    choose(next)
+  }
   function changeCount(value: string) {
     size(value)
     const n = Number(value)
     if (roster && Number.isInteger(n) && n > 0 && n <= 300)
       setRoster({ ...roster, members: distribute(roster.members, n) })
   }
+  const [answers, setAnswers] = useState<(number | undefined)[]>([])
   const [round, set] = useState<Round>()
   const bank = [...samples, ...saved][index]
   const q = round && bank.items[round.used[round.used.length - 1]]
+  const results = round?.phase === 'end' ? events : undefined
   const view = useMemo<Frame | null>(
     () =>
       round
@@ -64,9 +75,14 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
             points: round.points,
             phase: round.phase,
             teams: round.scores.map((score, i) => ({
-              name: teams[i]?.trim() || names[i] || 'Equipo ' + (i + 1),
+              name: individual
+                ? 'Participante ' + (i + 1)
+                : teams[i]?.trim() || names[i] || 'Equipo ' + (i + 1),
               score,
             })),
+            badgeCounts: results?.length
+              ? badges.map((b) => results.filter((e) => e.badge === b).length)
+              : undefined,
             question:
               q && round.phase === 'question'
                 ? { text: q.text, options: q.options }
@@ -75,7 +91,7 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
                   : undefined,
           }
         : null,
-    [round, game, bank, teams, q],
+    [round, game, bank, teams, q, individual, results],
   )
   const { room, connect, status } = useScreen(view)
   useLayoutEffect(() => {
@@ -86,14 +102,15 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
     }
   }, [draft, round?.phase, round?.used.length])
   function start() {
-    if (!count || duplicate || emptyGroup) return
+    if (!ready) return
     recognize([])
+    setAnswers([])
     const boxes = game === 'boxes'
     set({
       used: boxes ? [] : [0],
       phase: boxes ? 'choose' : 'question',
       points: 100,
-      scores: Array(count).fill(0),
+      scores: Array(individual ? players.length : count).fill(0),
       awarded: [],
     })
   }
@@ -120,8 +137,20 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
     )
   if (round && view) {
     const last = round.used.length === bank.items.length
+    const respondents = individual ? players.map((m, i) => i + 1 + '. ' + m.name) : labels
+    function reveal() {
+      if (!round || !q || round.phase !== 'question') return
+      const awarded = q.options.length ? answers.flatMap((answer, i) => (answer === q.answer ? [i] : [])) : []
+      set({
+        ...round,
+        phase: 'answer',
+        awarded,
+        scores: round.scores.map((score, i) => score + (awarded.includes(i) ? round.points : 0)),
+      })
+    }
     function advance() {
       if (!round || !view) return
+      setAnswers([])
       if (last)
         mark(
           remember(historyKey, {
@@ -164,7 +193,7 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
           </button>
         </div>
         {status && <p>{status}</p>}
-        {roster && (
+        {roster && !individual && (
           <details>
             <summary>Mis equipos · Solo docente</summary>
             <Groups roster={roster} teams={labels} />
@@ -184,7 +213,8 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
         {roster && (
           <Participation
             roster={roster}
-            labels={labels}
+            labels={individual ? [] : labels}
+            scores={individual ? round.scores : undefined}
             events={events}
             change={recognize}
             question={round.used.length + (round.phase === 'choose' ? 1 : 0)}
@@ -201,33 +231,79 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
                 {q.note}
               </p>
             </details>
-            <button className="primary" onClick={() => set({ ...round, phase: 'answer' })}>
+            {!!q.options.length && (
+              <>
+                <h3>Respuestas · Solo docente</h3>
+                <p>
+                  Marca una opción por {individual ? 'alumno' : 'equipo'}. Al revelar, cada acierto suma{' '}
+                  {round.points} puntos. Toca otra vez para borrar.
+                </p>
+                <div className="play-answers">
+                  {respondents.map((name, i) => (
+                    <div key={i}>
+                      <b>{name}</b>
+                      <span>
+                        {q.options.map((option, j) => (
+                          <button
+                            key={j}
+                            title={option}
+                            aria-label={name + ' · ' + 'ABCD'[j]}
+                            aria-pressed={answers[i] === j}
+                            onClick={() => {
+                              const next = answers.slice()
+                              next[i] = answers[i] === j ? undefined : j
+                              setAnswers(next)
+                            }}
+                          >
+                            {'ABCD'[j]}
+                          </button>
+                        ))}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <p>
+                  {answers.filter((a) => a !== undefined).length} de {respondents.length} respuestas
+                </p>
+              </>
+            )}
+            <button className="primary" onClick={reveal}>
               {q.options.length ? 'Revelar respuesta' : 'Mostrar criterio'}
             </button>
           </section>
         )}
         {round.phase === 'answer' && (
           <section className="panel">
-            <h3>¿Qué equipos acertaron?</h3>
-            {view.teams.map((t, i) => {
-              const on = round.awarded.includes(i)
-              return (
-                <button
-                  key={i}
-                  aria-pressed={on}
-                  onClick={() =>
-                    set({
-                      ...round,
-                      awarded: on ? round.awarded.filter((n) => n !== i) : [...round.awarded, i],
-                      scores: round.scores.map((s, j) => (i === j ? s + (on ? -1 : 1) * round.points : s)),
-                    })
-                  }
-                >
-                  {on ? '✓ ' : ''}
-                  {t.name} +{round.points}
-                </button>
-              )
-            })}
+            <h3>
+              {round.awarded.length} aciertos de {respondents.length}
+            </h3>
+            <p>
+              {q?.options.length
+                ? 'Puntos asignados al revelar. Toca para corregir.'
+                : 'Marca quién cumplió el criterio.'}
+            </p>
+            <div className="play-review">
+              {respondents.map((name, i) => {
+                const on = round.awarded.includes(i)
+                return (
+                  <button
+                    key={i}
+                    aria-pressed={on}
+                    onClick={() =>
+                      set({
+                        ...round,
+                        awarded: on ? round.awarded.filter((n) => n !== i) : [...round.awarded, i],
+                        scores: round.scores.map((s, j) => (i === j ? s + (on ? -1 : 1) * round.points : s)),
+                      })
+                    }
+                  >
+                    {on ? '✓ ' : ''}
+                    {name} {q?.options.length ? '· ' + ('ABCD'[answers[i] ?? -1] ?? 'Sin respuesta') : ''} ·{' '}
+                    {on ? '+' + round.points : '0'} pts
+                  </button>
+                )
+              })}
+            </div>
             <button className="primary" onClick={advance}>
               {last ? 'Ver resultados' : game === 'boxes' ? 'Elegir otra caja' : 'Siguiente pregunta'} →
             </button>
@@ -252,69 +328,116 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
         <div>
           <h1>{onlyGroups ? 'Formar equipos' : 'Preparar partida'}</h1>
           <div className="switch">
-            <button aria-pressed={!onlyGroups} onClick={() => groupMode(false)}>
+            <button disabled={loadingRoster} aria-pressed={!onlyGroups} onClick={() => mode(game, false)}>
               <Gamepad2 size={18} /> Jugar
             </button>
-            <button aria-pressed={onlyGroups} onClick={() => groupMode(true)}>
+            <button disabled={loadingRoster} aria-pressed={onlyGroups} onClick={() => mode(game, true)}>
               <Users size={17} /> Solo equipos
             </button>
           </div>
         </div>
       </div>
+      {!onlyGroups && (
+        <>
+          {' '}
+          <h3 className="game-heading">
+            <Gamepad2 size={23} /> Elige un juego
+          </h3>
+          <div className="tiles">
+            {choices.map(({ id, description }) => (
+              <button
+                key={id}
+                className={id}
+                aria-pressed={game === id}
+                disabled={loadingRoster}
+                onClick={() => mode(id, false)}
+              >
+                <GameArt game={id} />
+                {game === id && (
+                  <i className="chosen">
+                    <Check size={14} strokeWidth={3} />
+                  </i>
+                )}
+                <strong>{games[id]}</strong>
+                <span>{description}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <section className="panel setup-teams">
-        <h3>
-          <Users size={21} /> ¿Cuántos equipos necesitas?
-        </h3>
-        <div className="counter">
-          <button
-            aria-label="Menos equipos"
-            disabled={loadingRoster || count <= 1}
-            onClick={() => changeCount(String(count - 1))}
-          >
-            −
-          </button>
-          <input
-            type="number"
-            min={1}
-            max={300}
-            inputMode="numeric"
-            aria-label="Número de equipos"
-            placeholder="Cantidad"
-            value={quantity}
-            disabled={loadingRoster}
-            onChange={(e) => changeCount(e.target.value)}
-          />
-          <button
-            aria-label="Más equipos"
-            disabled={loadingRoster || count >= 300}
-            onClick={() => changeCount(String(count + 1))}
-          >
-            +
-          </button>
-        </div>
-        {!count && <p>Elige de 1 a 300 equipos. Puedes crearlos sin lista o sortear participantes.</p>}
-        <div hidden={!count}>
-          <details>
-            <summary>Personalizar nombres de los equipos ({count})</summary>
-            <div className="names">
-              {labels.map((name, i) => (
-                <input
-                  key={i}
-                  aria-label={'Equipo ' + (i + 1)}
-                  maxLength={22}
-                  placeholder={names[i] || 'Equipo ' + (i + 1)}
-                  value={teams[i] ?? name}
-                  onChange={(e) => {
-                    const next = teams.slice()
-                    next[i] = e.target.value
-                    rename(next)
-                  }}
-                />
-              ))}
+        {!individual && (
+          <>
+            <h3>
+              <Users size={21} /> ¿Cuántos equipos necesitas?
+            </h3>
+            <div className="counter">
+              <button
+                aria-label="Menos equipos"
+                disabled={loadingRoster || count <= 1}
+                onClick={() => changeCount(String(count - 1))}
+              >
+                −
+              </button>
+              <input
+                type="number"
+                min={1}
+                max={300}
+                inputMode="numeric"
+                aria-label="Número de equipos"
+                placeholder="Cantidad"
+                value={quantity}
+                disabled={loadingRoster}
+                onChange={(e) => changeCount(e.target.value)}
+              />
+              <button
+                aria-label="Más equipos"
+                disabled={loadingRoster || count >= 300}
+                onClick={() => changeCount(String(count + 1))}
+              >
+                +
+              </button>
             </div>
-          </details>
-          {duplicate && <p role="alert">Usa nombres diferentes para cada equipo.</p>}
+            {!count && <p>Elige de 1 a 300 equipos. Puedes crearlos sin lista o sortear participantes.</p>}
+            <div hidden={!count}>
+              <details>
+                <summary>Personalizar nombres de los equipos ({count})</summary>
+                <div className="names">
+                  {labels.map((name, i) => (
+                    <input
+                      key={i}
+                      aria-label={'Equipo ' + (i + 1)}
+                      maxLength={22}
+                      placeholder={names[i] || 'Equipo ' + (i + 1)}
+                      value={teams[i] ?? name}
+                      onChange={(e) => {
+                        const next = teams.slice()
+                        next[i] = e.target.value
+                        rename(next)
+                      }}
+                    />
+                  ))}
+                </div>
+              </details>
+              {duplicate && <p role="alert">Usa nombres diferentes para cada equipo.</p>}
+            </div>
+          </>
+        )}
+        {individual && (
+          <>
+            <h3>
+              <Users size={21} /> ¿Quiénes juegan?
+            </h3>
+            <p>
+              Juego individual. Cada acierto suma 100 puntos. El proyector identifica a cada alumno por
+              número.
+            </p>
+            {roster && !ready && <p role="alert">Incluye entre 1 y 300 participantes.</p>}
+          </>
+        )}
+        <div hidden={!individual && !count}>
           <CourseTeams
+            individual={individual}
             institutional={institutional && canUseCourse}
             teams={labels}
             roster={roster}
@@ -322,7 +445,7 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
             busy={loadingRoster}
             loading={setLoadingRoster}
           />
-          {emptyGroup && (
+          {!individual && emptyGroup && (
             <p role="alert">Hay equipos vacíos. Ajusta la lista o reduce la cantidad de equipos.</p>
           )}
           {onlyGroups && !roster && (
@@ -336,23 +459,6 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
       </section>
       {!onlyGroups && (
         <>
-          <h3 className="game-heading">
-            <Gamepad2 size={23} /> Elige un juego
-          </h3>
-          <div className="tiles">
-            {choices.map(({ id, description }) => (
-              <button key={id} className={id} aria-pressed={game === id} onClick={() => choose(id)}>
-                <GameArt game={id} />
-                {game === id && (
-                  <i className="chosen">
-                    <Check size={14} strokeWidth={3} />
-                  </i>
-                )}
-                <strong>{games[id]}</strong>
-                <span>{description}</span>
-              </button>
-            ))}
-          </div>
           <section className="panel">
             <h3>
               <LibraryBig size={20} /> Banco de preguntas
@@ -386,11 +492,7 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
                 Preparar cinco retos
               </button>
             </details>
-            <button
-              className="primary"
-              disabled={loadingRoster || !count || duplicate || !!emptyGroup}
-              onClick={start}
-            >
+            <button className="primary" disabled={loadingRoster || !ready} onClick={start}>
               Jugar · {games[game]} →
             </button>
             <p>

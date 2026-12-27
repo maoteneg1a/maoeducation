@@ -76,19 +76,22 @@ export function Editor({
           </a>
           {prompt && <textarea readOnly onFocus={(e) => e.target.select()} value={prompt} />}
           <textarea
-            placeholder="Pega la respuesta en JSON"
+            placeholder="Pega la respuesta completa de ChatGPT o el JSON"
             value={raw}
-            onChange={(e) => paste(e.target.value)}
+            onChange={(e) => {
+              paste(e.target.value)
+              report('')
+            }}
           />
           <button
             onClick={() => {
               try {
-                set(importQuestions(raw))
-                report('Revisa las respuestas antes de guardar.')
-              } catch {
-                report(
-                  'Revisa el JSON. Usa de 1 a 30 preguntas, cuatro opciones distintas y answer de 0 a 3.',
-                )
+                const imported = importQuestions(raw)
+                set(imported)
+                paste(JSON.stringify(imported, null, 2))
+                report('Importación lista. Revisa las respuestas antes de guardar.')
+              } catch (error) {
+                report(error instanceof Error ? error.message : 'No se pudo importar el banco.')
               }
             }}
           >
