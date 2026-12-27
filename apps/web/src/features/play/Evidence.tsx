@@ -72,7 +72,7 @@ function EvidenceForm({ roster, view, badges }: Props) {
           view.total +
           ' retos y ' +
           view.teams.length +
-          ' equipos. ' +
+          (view.game === 'corners' ? ' participantes. ' : ' equipos. ') +
           badges +
           ' insignias otorgadas. Evaluación individual a criterio del docente.',
         activityDate: roster.date ?? todayLocalISO(),
@@ -82,7 +82,12 @@ function EvidenceForm({ roster, view, badges }: Props) {
         activityTypeId: kind,
         insumoId: insumo || undefined,
         metadata: {
-          aulekaPlay: { game: view.game, questions: view.total, teams: view.teams.length, badges },
+          aulekaPlay: {
+            game: view.game,
+            questions: view.total,
+            ...(view.game === 'corners' ? { participants: view.teams.length } : { teams: view.teams.length }),
+            badges,
+          },
         },
       })
       done('/grades?' + new URLSearchParams({ assignmentId: id, periodId: period, activityId: activity.id }))

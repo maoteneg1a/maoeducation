@@ -222,7 +222,7 @@
   text-align: center;
   padding: 30px;
 }
-.auleka-play .final div {
+.auleka-play .final > div:first-child {
   font-size: 72px;
 }
 .auleka-play .projection {
@@ -1029,4 +1029,41 @@
     order: -1;
     width: 100%;
   }
+}
+
+.auleka-play .play-answers,
+.auleka-play .play-review {
+  max-height: 45vh;
+  overflow: auto;
+}
+.auleka-play .play-answers > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  border-bottom: 1px solid hsl(var(--border));
+}
+.auleka-play .play-answers button {
+  width: 44px;
+  height: 44px;
+  justify-content: center;
+}
+.auleka-play .play-answers button[aria-pressed='true'],
+.auleka-play .play-review button[aria-pressed='true'] {
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+.auleka-play .play-awards {
+  padding: 12px 0;
+  border-top: 1px solid hsl(var(--border));
+}
+.auleka-play .play-awards span {
+  display: inline-block;
+  margin: 6px 6px 0 0;
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: #fff1c2;
+  color: #723d09;
+  font-weight: 700;
 }

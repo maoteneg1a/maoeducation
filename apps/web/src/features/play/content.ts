@@ -24,17 +24,59 @@ export function savedBanks(storageKey = key): Bank[] {
     return []
   }
 }
+function parseClipboard(value: string): unknown {
+  // La copia del mensaje completo puede incluir Markdown, texto y referencias de ChatGPT.
+  const clean = value
+    .replace(/\uE200cite\uE202[^\uE201\r\n]*\uE201/gu, '')
+    .replace(/:contentReference\[oaicite:\d+\]\{index=\d+\}/g, '')
+    .replace(/[\u200B\u200E\u200F\u2060\uFEFF]/gu, '')
+  const start = clean.indexOf('{')
+  const end = clean.lastIndexOf('}')
+  if (start < 0 || end < start)
+    throw new Error('Pega la respuesta completa de ChatGPT con el banco de preguntas en JSON.')
+  const json = clean.slice(start, end + 1)
+  try {
+    return JSON.parse(json)
+  } catch {
+    // Conserva las cadenas JSON válidas, incluidas las comillas dentro de las preguntas.
+    const repaired = json.replace(/"(?:[^"\\]|\\.)*"|[“”]|[\u00A0\u202F]|,(?=\s*[}\]])/gu, (token) => {
+      if (token.startsWith('"')) return token
+      if (token === ',') return ''
+      return token === '“' || token === '”' ? '"' : ' '
+    })
+    try {
+      return JSON.parse(repaired)
+    } catch {
+      throw new Error(
+        'No se pudo leer el JSON. Copia un solo banco completo, desde la primera { hasta la última }.',
+      )
+    }
+  }
+}
+
 export function importQuestions(value: string) {
-  const data = JSON.parse(
-    value
-      .trim()
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/\s*```$/, ''),
+  const result = bankSchema.safeParse(parseClipboard(value))
+  if (result.success) return result.data
+  const [field, index, detail] = result.error.issues[0].path
+  if (typeof index === 'number') {
+    const hint =
+      detail === 'answer'
+        ? 'La respuesta correcta debe ser un número de 0 a 3.'
+        : detail === 'text'
+          ? 'Revisa el enunciado (1 a 300 caracteres).'
+          : detail === 'note'
+            ? 'La explicación admite hasta 300 caracteres.'
+            : 'Usa cuatro opciones distintas de hasta 150 caracteres o un reto oral con criterio.'
+    throw new Error('Pregunta ' + (index + 1) + '. ' + hint)
+  }
+  throw new Error(
+    field === 'title'
+      ? 'El banco necesita un título de 1 a 90 caracteres en «title».'
+      : 'El banco debe incluir entre 1 y 30 preguntas en «items».',
   )
-  return bankSchema.parse(data)
 }
 export const promptFor = (title: string) =>
-  `Crea 8 preguntas para una clase sobre ${title}. Devuelve solo JSON válido con este formato: {"title":"Tema y grado","items":[{"text":"Pregunta","options":["A","B","C","D"],"answer":0,"note":"Explicación breve"}]}. Cada pregunta debe tener cuatro opciones distintas y una única respuesta correcta. answer es el índice de la correcta desde 0 hasta 3. Varía su posición. Máximo 90 caracteres para el título, 300 para cada pregunta y explicación y 150 por opción.`
+  `Crea 8 preguntas para una clase sobre ${title}. Devuelve solo JSON válido en un único bloque de código json, con comillas dobles rectas, sin referencias ni texto adicional. Usa este formato: {"title":"Tema y grado","items":[{"text":"Pregunta","options":["A","B","C","D"],"answer":0,"note":"Explicación breve"}]}. Cada pregunta debe tener cuatro opciones distintas y una única respuesta correcta. answer es el índice de la correcta desde 0 hasta 3. Varía su posición. Máximo 90 caracteres para el título, 300 para cada pregunta y explicación y 150 por opción.`
 export const samples: Bank[] = [
   {
     title: 'Exploradores del sistema solar',

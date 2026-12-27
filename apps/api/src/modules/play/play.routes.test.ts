@@ -19,6 +19,23 @@ const view = {
   question,
 }
 describe('Auleka Play', () => {
+  it('projects only aggregate badges at the end', async () => {
+    const payload = { ...view, phase: 'end', question: undefined, badgeCounts: [1, 0, 2, 3] }
+    const response = await app.inject({ url: '/play', method: 'POST', payload })
+    expect(response.statusCode).toBe(200)
+    expect((await app.inject({ url: '/play/' + response.json().code })).json().badgeCounts).toEqual(
+      payload.badgeCounts,
+    )
+    for (const extra of [
+      { phase: 'question' },
+      { badgeCounts: ['Ana', 0, 0, 0] },
+      { badgeCounts: [-1, 0, 0, 0] },
+    ]) {
+      expect(
+        (await app.inject({ url: '/play', method: 'POST', payload: { ...payload, ...extra } })).statusCode,
+      ).toBe(400)
+    }
+  })
   it.each([1, 7, 12, 300])('projects %i teams and a teacher-reviewed oral challenge', async (count) => {
     const payload = {
       ...view,

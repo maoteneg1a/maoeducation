@@ -3,11 +3,12 @@ import { z } from 'zod'
 import { Dices, Medal, History } from 'lucide-react'
 import type { Roster } from './CourseTeams'
 
-const badges = ['Participación', 'Colaboración', 'Esfuerzo', 'Respuesta acertada'] as const
+export const badges = ['Participación', 'Colaboración', 'Esfuerzo', 'Respuesta acertada'] as const
 export type Recognition = { id: string; badge: (typeof badges)[number]; question: number }
 
 export function Participation({
   roster,
+  scores,
   labels,
   events,
   change,
@@ -15,6 +16,7 @@ export function Participation({
   finished,
 }: {
   roster: Roster
+  scores?: number[]
   labels: string[]
   events: Recognition[]
   change: (list: Recognition[]) => void
@@ -49,68 +51,97 @@ export function Participation({
     draw(remaining.length ? [...drawn, id] : [id])
   }
   const student = members.find((m) => m.id === chosen)
+  if (finished)
+    return (
+      <section className="panel">
+        <h3>
+          <Medal className="inline" /> {scores ? 'Puntos e insignias' : 'Insignias por alumno'} · Solo docente
+        </h3>
+        <p>
+          {events.length} insignias · {new Set(events.map((e) => e.id)).size} participantes reconocidos
+        </p>
+        {members.map((m, i) => {
+          const earned = events.filter((e) => e.id === m.id)
+          if (!scores && !earned.length) return null
+          return (
+            <div className="play-awards" key={m.id}>
+              <b>
+                {i + 1}. {m.name}
+              </b>{' '}
+              {scores && <strong> · {scores[i]} pts</strong>}
+              <div>
+                {badges.map((b) => {
+                  const list = earned.filter((e) => e.badge === b)
+                  return list.length ? (
+                    <span key={b}>
+                      🏅 {b} ×{list.length} · {list.map((e) => 'P' + e.question).join(', ')}
+                    </span>
+                  ) : null
+                })}
+              </div>
+            </div>
+          )
+        })}
+      </section>
+    )
   return (
-    <details className="panel" open={finished || undefined}>
+    <details className="panel">
       <summary>Ruleta y participación · Solo docente ({events.length})</summary>
-      {!finished && (
-        <>
-          <div className="wheel-wrap" aria-hidden="true">
-            <div
-              className="wheel"
-              style={{
-                background: 'conic-gradient(' + wheel + ')',
-                transform: 'rotate(' + rotation + 'deg)',
-              }}
-            >
-              {members.length <= 30 &&
-                members.map((m, i) => (
-                  <span
-                    key={m.id}
-                    style={{ transform: 'rotate(' + (i + 0.5) * step + 'deg) translateY(-68px)' }}
-                  >
-                    {i + 1}
-                  </span>
-                ))}
-            </div>
-            <b className="wheel-number">{student ? members.indexOf(student) + 1 : "?"}</b>
-          </div>
-          <button onClick={spin}>
-            <Dices size={18} />
-            {remaining.length ? 'Sortear participante' : 'Iniciar otra vuelta'}
-          </button>
-          <span>{remaining.length} sin turno</span>
-          <select aria-label="Participante" value={chosen} onChange={(e) => pick(e.target.value)}>
-            <option value="">O elige quién participó</option>
-            {members.map((m, i) => (
-              <option key={m.id} value={m.id}>
-                {i + 1}. {m.name} · {labels[m.team!]}
-              </option>
+
+      <div className="wheel-wrap" aria-hidden="true">
+        <div
+          className="wheel"
+          style={{
+            background: 'conic-gradient(' + wheel + ')',
+            transform: 'rotate(' + rotation + 'deg)',
+          }}
+        >
+          {members.length <= 30 &&
+            members.map((m, i) => (
+              <span key={m.id} style={{ transform: 'rotate(' + (i + 0.5) * step + 'deg) translateY(-68px)' }}>
+                {i + 1}
+              </span>
             ))}
-          </select>
-          {student && (
-            <div>
-              <h3 key={chosen} className="drawn" aria-live="polite">
-                {members.indexOf(student) + 1}. {student.name} · {labels[student.team!]}
-              </h3>
-              <p>Entrega una insignia por la intervención.</p>
-              {badges.map((badge) => (
-                <button
-                  key={badge}
-                  disabled={events.some(
-                    (e) => e.id === student.id && e.question === question && e.badge === badge,
-                  )}
-                  onClick={() => change([...events, { id: student.id, badge, question }])}
-                >
-                  <Medal size={16} />
-                  {badge}
-                </button>
-              ))}
-            </div>
-          )}
-          {events.length > 0 && (
-            <button onClick={() => change(events.slice(0, -1))}>Deshacer última insignia</button>
-          )}
-        </>
+        </div>
+        <b className="wheel-number">{student ? members.indexOf(student) + 1 : '?'}</b>
+      </div>
+      <button onClick={spin}>
+        <Dices size={18} />
+        {remaining.length ? 'Sortear participante' : 'Iniciar otra vuelta'}
+      </button>
+      <span>{remaining.length} sin turno</span>
+      <select aria-label="Participante" value={chosen} onChange={(e) => pick(e.target.value)}>
+        <option value="">O elige quién participó</option>
+        {members.map((m, i) => (
+          <option key={m.id} value={m.id}>
+            {i + 1}. {m.name}
+            {scores ? '' : ' · ' + labels[m.team!]}
+          </option>
+        ))}
+      </select>
+      {student && (
+        <div>
+          <h3 key={chosen} className="drawn" aria-live="polite">
+            {members.indexOf(student) + 1}. {student.name}
+            {scores ? '' : ' · ' + labels[student.team!]}
+          </h3>
+          <p>Entrega una insignia por la intervención.</p>
+          {badges.map((badge) => (
+            <button
+              key={badge}
+              disabled={events.some(
+                (e) => e.id === student.id && e.question === question && e.badge === badge,
+              )}
+              onClick={() => change([...events, { id: student.id, badge, question }])}
+            >
+              <Medal size={16} />
+              {badge}
+            </button>
+          ))}
+        </div>
+      )}
+      {events.length > 0 && (
+        <button onClick={() => change(events.slice(0, -1))}>Deshacer última insignia</button>
       )}
       {!events.length && <p>Aún no hay intervenciones registradas.</p>}
       {members.map((m) => {
