@@ -36,6 +36,11 @@ function expectNoOverlap(boxes: ReturnType<typeof measure>['boxes']) {
   })
 }
 describe('report tables and spacing', () => {
+  it('normalizes pasted numbering before measuring and printing report cells', () => {
+    const { boxes } = measure({ ...report, actions: '1.\tRefuerzo pedagógico\r\n2.\tSeguimiento' })
+    expect(boxes.map(box => box.text)).toContain('1. Refuerzo pedagógico\n2. Seguimiento')
+    expectNoOverlap(boxes)
+  })
   it('keeps the institutional header, metadata, report fields and signature apart on one page', () => {
     const { boxes, pages } = measure(report)
     expect(pages).toBe(1)

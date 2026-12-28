@@ -1,4 +1,4 @@
-import { documentStyle, installBoardWatermark } from './board-pdf-style'
+import { boardPdfText, documentStyle, installBoardWatermark } from './board-pdf-style'
 import PDFDocument from 'pdfkit'
 import type PDFKit from 'pdfkit'
 import { resolveLogo } from '../../../shared/infrastructure/services/pdf-helpers'
@@ -34,6 +34,8 @@ export function drawMeetingContent(doc: Doc, snapshot: BoardSnapshot, kind: Meet
   }
   function room(height: number) { if (doc.y + height > doc.page.height - doc.page.margins.bottom - 15) doc.addPage({ size: 'A4', layout: 'portrait', margin: 34 }) }
   function paragraph(label: string, text: string) {
+    label = boardPdfText(label)
+    text = boardPdfText(text)
     room(42)
     const y = doc.y
     doc.save().fillColor(style.headerBackground).rect(left, y, width, 18).fill().restore()
@@ -43,6 +45,7 @@ export function drawMeetingContent(doc: Doc, snapshot: BoardSnapshot, kind: Meet
     doc.moveDown(0.7)
   }
   function row(label: string, text: string) {
+    text = boardPdfText(text)
     const labelWidth = 145
     doc.font('Helvetica').fontSize(9)
     const height = Math.max(26, doc.heightOfString(text || '—', { width: width - labelWidth - 14 }) + 12)
@@ -65,7 +68,8 @@ export function drawMeetingContent(doc: Doc, snapshot: BoardSnapshot, kind: Meet
     }
     room(65); cells(['Nombres', 'Cargo / función', 'Firma'], 28, true)
     const rows = people.length ? people : Array.from({ length: 3 }, () => ({ name: '', role: '' }))
-    for (const p of rows) {
+    for (const person of rows) {
+      const p = { name: boardPdfText(person.name), role: boardPdfText(person.role) }
       doc.font('Helvetica').fontSize(9)
       const height = Math.max(38, doc.heightOfString(p.name, { width: columns[0] - 12 }) + 16, doc.heightOfString(p.role, { width: columns[1] - 12 }) + 16)
       if (doc.y + height > doc.page.height - doc.page.margins.bottom - 15) { doc.addPage({ size: 'A4', layout: 'portrait', margin: 34 }); cells(['Nombres', 'Cargo / función', 'Firma'], 28, true) }

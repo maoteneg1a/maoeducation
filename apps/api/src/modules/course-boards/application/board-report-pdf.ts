@@ -1,7 +1,7 @@
 import type PDFKit from 'pdfkit'
 import { resolveLogo } from '../../../shared/infrastructure/services/pdf-helpers'
 import type { BoardReportDocument, BoardSnapshot } from '../domain/course-board.types'
-import { documentStyle } from './board-pdf-style'
+import { boardPdfText, documentStyle } from './board-pdf-style'
 
 type Doc = InstanceType<typeof PDFKit>
 
@@ -36,6 +36,7 @@ export function drawBoardReport(doc: Doc, snapshot: BoardSnapshot, report: Board
     if (doc.y + height > bottom()) doc.addPage({ size: 'A4', layout: 'portrait', margin: 34 })
   }
   function metadata(label: string, value: string) {
+    value = boardPdfText(value)
     const labelWidth = 120
     doc.font('Helvetica-Bold').fontSize(9)
     const labelHeight = doc.heightOfString(label, { width: labelWidth - 12 })
@@ -51,7 +52,8 @@ export function drawBoardReport(doc: Doc, snapshot: BoardSnapshot, report: Board
     doc.x = left; doc.y = y + height
   }
   function section(label: string, value: string) {
-    let remaining = value || '—', continuation = false
+    label = boardPdfText(label)
+    let remaining = boardPdfText(value || '—'), continuation = false
     while (remaining) {
       const heading = `${label}${continuation ? ' (continuación)' : ''}`
       doc.font('Helvetica-Bold').fontSize(10)

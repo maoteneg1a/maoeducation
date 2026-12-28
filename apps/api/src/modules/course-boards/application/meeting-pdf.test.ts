@@ -1,3 +1,4 @@
+import { inflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_BOARD_CONFIG } from '../domain/course-board-config'
 import { readMeeting } from '../domain/meeting-details'
@@ -12,6 +13,24 @@ const snapshot: BoardSnapshot = {
 }
 
 describe('Word-inspired meeting printouts', () => {
+  it('prints pasted numbered lists like plain text without changing the stored meeting', async () => {
+    const list = '1.\tRefuerzo pedagógico individualizado\r\n2.\tComunicacio\u0301n con la familia'
+    const plain = '1. Refuerzo pedagógico individualizado\n2. Comunicación con la familia'
+    const meeting = { ...snapshot.meeting!, agenda: list, development: list }
+    // Compara los comandos de impresión reales sin las fechas e identificadores de cada PDF.
+    function commands(pdf: Buffer) {
+      return [...pdf.toString('latin1').matchAll(/\nstream\n([\s\S]*?)\nendstream/g)]
+        .map(m => inflateSync(Buffer.from(m[1], 'latin1')).toString('latin1'))
+        .join('\n')
+    }
+    const actual = commands(await buildBoardPdf({ ...snapshot, meeting }, { conclusions: list }))
+    const expected = commands(await buildBoardPdf({
+      ...snapshot, meeting: { ...meeting, agenda: plain, development: plain },
+    }, { conclusions: plain }))
+    expect(expected).toContain(Buffer.from('pedagógico', 'latin1').toString('hex'))
+    expect(actual === expected).toBe(true)
+    expect(meeting.development).toBe(list)
+  })
   it.each(['CALL', 'ATTENDANCE'] as const)('prints %s with room for physical signatures', async (kind) => {
     const pdf = await buildMeetingPdf(snapshot, kind)
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-')
