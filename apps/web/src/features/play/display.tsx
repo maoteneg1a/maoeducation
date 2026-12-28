@@ -11,6 +11,7 @@ export type Frame = {
   total: number
   used: number[]
   phase: 'choose' | 'question' | 'answer' | 'end'
+  wrongOptions?: number[]
   badgeCounts?: number[]
   points: number
   question?: Partial<Pick<Bank['items'][number], 'answer' | 'note'>> & { text: string; options: string[] }
@@ -148,7 +149,24 @@ export function Projector({ screen }: { screen: string }) {
     </div>
   )
 }
-export function Board({ view: v, open }: { view: Frame; open?: (n: number) => void }) {
+interface AnswerControl {
+  active: number
+  names: string[]
+  individual: boolean
+  answers: (number | null | undefined)[]
+  pending: number
+  focus: (index: number) => void
+  record: (index: number, choice: number | null) => void
+}
+export function Board({
+  view: v,
+  open,
+  control,
+}: {
+  view: Frame
+  open?: (n: number) => void
+  control?: AnswerControl
+}) {
   const q = v.question
   const max = Math.max(...v.teams.map((t) => t.score))
   return (
@@ -220,15 +238,86 @@ export function Board({ view: v, open }: { view: Frame; open?: (n: number) => vo
               {v.points} puntos
             </small>
             <h2>{q.text}</h2>
+            {control && (
+              <div className="answer-target">
+                <label>
+                  {control.individual ? 'Alumno' : 'Equipo'}
+                  <select value={control.active} onChange={(e) => control.focus(Number(e.target.value))}>
+                    {control.names.map((name, i) => {
+                      const value = control.answers[i]
+                      return (
+                        <option key={i} value={i}>
+                          {name} ·{' '}
+                          {value === undefined
+                            ? 'Pendiente'
+                            : value === null
+                              ? 'Sin respuesta'
+                              : 'ABCD'[value]}
+                        </option>
+                      )
+                    })}
+                  </select>
+                </label>
+                <p>
+                  Toca la respuesta de <b>{control.names[control.active]}</b>. Tócala de nuevo para borrarla.
+                </p>
+              </div>
+            )}
             <div className="options">
-              {q.options.map((s, i) => (
-                <div key={i} className={q.answer === undefined ? '' : q.answer === i ? 'right' : 'dim'}>
-                  <b>{'ABCD'[i]}</b>
-                  {s}
-                  {q.answer === i && ' ✓'}
-                </div>
-              ))}
+              {q.options.map((s, i) => {
+                const text = (
+                  <>
+                    <b>{'ABCD'[i]}</b>
+                    <span>{s}</span>
+                  </>
+                )
+                if (control) {
+                  const selected = control.answers[control.active] === i
+                  return (
+                    <button key={i} aria-pressed={selected} onClick={() => control.record(control.active, i)}>
+                      {text}
+                      {selected && <strong>●</strong>}
+                    </button>
+                  )
+                }
+                const correct = q.answer === i
+                const wrong = v.wrongOptions?.includes(i)
+                return (
+                  <div
+                    key={i}
+                    className={correct ? 'right' : wrong ? 'wrong' : q.answer === undefined ? '' : 'dim'}
+                  >
+                    {text}
+                    {correct && <strong aria-label="Correcta">✓</strong>}
+                    {wrong && <strong aria-label="Incorrecta">✕</strong>}
+                  </div>
+                )
+              })}
             </div>
+            {control && (
+              <div className="spread">
+                <button
+                  aria-pressed={control.answers[control.active] === null}
+                  onClick={() => control.record(control.active, null)}
+                >
+                  Sin respuesta · 0 pts
+                </button>
+                {control.pending > 0 && (
+                  <button
+                    onClick={() => {
+                      const next = control.names.findIndex(
+                        (_, i) => i > control.active && control.answers[i] === undefined,
+                      )
+                      control.focus(
+                        next < 0 ? control.names.findIndex((_, i) => control.answers[i] === undefined) : next,
+                      )
+                    }}
+                  >
+                    Siguiente pendiente →
+                  </button>
+                )}
+              </div>
+            )}
             {q.note && <p>{q.note}</p>}
           </>
         )

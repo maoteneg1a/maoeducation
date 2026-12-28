@@ -21,7 +21,13 @@ const choices = [
   { id: 'boxes', description: 'Abre una sorpresa de 100 a 300 puntos.' },
   { id: 'corners', description: 'Cada alumno elige su esquina y suma puntos.' },
 ] as const
-type Round = { used: number[]; phase: Frame['phase']; points: number; scores: number[]; awarded: number[] }
+type Round = {
+  used: number[]
+  phase: Frame['phase']
+  points: number
+  scores: number[]
+  responses: (number | null)[]
+}
 function Teacher({ library, embedded = false }: { library?: Library; embedded?: boolean }) {
   const institutional = !!library
   const user = useAuthStore((s) => s.user)
@@ -88,7 +94,9 @@ function Teacher({ library, embedded = false }: { library?: Library; embedded?: 
     if (roster && Number.isInteger(n) && n > 0 && n <= 300)
       setRoster({ ...roster, members: distribute(roster.members, n) })
   }
-  const [answers, setAnswers] = useState<(number | undefined)[]>([])
+  // undefined = pendiente, null = el docente registró que no hubo respuesta.
+  const [answers, setAnswers] = useState<(number | null | undefined)[]>([])
+  const [active, focusRespondent] = useState(0)
   const [round, set] = useState<Round>()
   const bank = [...samples, ...saved][index]
   const incomplete = bank.items.some((item) => !item.options.length)
@@ -108,8 +116,14 @@ function Teacher({ library, embedded = false }: { library?: Library; embedded?: 
               name: individual
                 ? 'Participante ' + (i + 1)
                 : teams[i]?.trim() || names[i] || 'Equipo ' + (i + 1),
-              score,
+              // El acumulado se consolida al avanzar. Las correcciones solo cambian esta pregunta.
+              score:
+                score + (round.phase === 'answer' && q && round.responses[i] === q.answer ? round.points : 0),
             })),
+            wrongOptions:
+              round.phase === 'answer' && q
+                ? q.options.flatMap((_, i) => (i !== q.answer && round.responses.includes(i) ? [i] : []))
+                : undefined,
             badgeCounts: results?.length
               ? badges.map((b) => results.filter((e) => e.badge === b).length)
               : undefined,
@@ -125,7 +139,9 @@ function Teacher({ library, embedded = false }: { library?: Library; embedded?: 
   )
   const { room, connect, status } = useScreen(view)
   useLayoutEffect(() => {
-    if (round?.phase !== 'answer') {
+    if (round?.phase === 'answer') {
+      document.querySelector('.auleka-play .board .options')?.scrollIntoView({ block: 'center' })
+    } else {
       const container = document.querySelector('.auleka-play')
       if (embedded) container?.scrollIntoView({ block: 'start' })
       else container?.scrollTo(0, 0)
@@ -157,13 +173,14 @@ function Teacher({ library, embedded = false }: { library?: Library; embedded?: 
     sound.play('start')
     recognize([])
     setAnswers([])
+    focusRespondent(0)
     const boxes = game === 'boxes'
     set({
       used: boxes ? [] : [0],
       phase: boxes ? 'choose' : 'question',
       points: 100,
       scores: Array(individual ? players.length : count).fill(0),
-      awarded: [],
+      responses: [],
     })
   }
   if (draft)
@@ -208,20 +225,25 @@ function Teacher({ library, embedded = false }: { library?: Library; embedded?: 
   if (round && view) {
     const last = round.used.length === bank.items.length
     const respondents = individual ? players.map((m, i) => i + 1 + '. ' + m.name) : labels
-    function reveal() {
-      if (!round || !q || round.phase !== 'question') return
-      sound.play('reveal')
-      const awarded = answers.flatMap((answer, i) => (answer === q.answer ? [i] : []))
-      set({
-        ...round,
-        phase: 'answer',
-        awarded,
-        scores: round.scores.map((score, i) => score + (awarded.includes(i) ? round.points : 0)),
+    const pending = respondents.filter((_, i) => answers[i] === undefined).length
+    function record(i: number, value: number | null) {
+      focusRespondent(i)
+      setAnswers((previous) => {
+        const next = previous.slice()
+        next[i] = previous[i] === value ? undefined : value
+        return next
       })
     }
+    function reveal() {
+      if (!round || !q || round.phase !== 'question' || pending) return
+      sound.play('reveal')
+      set({ ...round, phase: 'answer', responses: respondents.map((_, i) => answers[i] ?? null) })
+    }
+    const scored = round.phase === 'answer' && round.responses.length === respondents.length
     function advance() {
-      if (!round || !view) return
+      if (!round || !view || !scored) return
       setAnswers([])
+      focusRespondent(0)
       if (last) sound.play('finish')
       if (last)
         mark(
@@ -238,7 +260,8 @@ function Teacher({ library, embedded = false }: { library?: Library; embedded?: 
         )
       set({
         ...round,
-        awarded: [],
+        responses: [],
+        scores: view.teams.map((t) => t.score),
         phase: last ? 'end' : game === 'boxes' ? 'choose' : 'question',
         used: last || game === 'boxes' ? round.used : [...round.used, round.used.length],
       })
@@ -274,6 +297,19 @@ function Teacher({ library, embedded = false }: { library?: Library; embedded?: 
         )}
         <Board
           view={view}
+          control={
+            round.phase === 'question'
+              ? {
+                  names: respondents,
+                  active,
+                  answers,
+                  focus: focusRespondent,
+                  record,
+                  pending,
+                  individual,
+                }
+              : undefined
+          }
           open={(i) => {
             sound.play('box')
             set({
@@ -284,33 +320,17 @@ function Teacher({ library, embedded = false }: { library?: Library; embedded?: 
             })
           }}
         />
-        {roster && (
-          <Participation
-            roster={roster}
-            labels={individual ? [] : labels}
-            scores={individual ? round.scores : undefined}
-            events={events}
-            change={recognize}
-            question={round.used.length + (round.phase === 'choose' ? 1 : 0)}
-            finished={round.phase === 'end'}
-            key={round.phase === 'end' ? 'results' : 'turn'}
-          />
-        )}
         {round.phase === 'question' && q && (
           <section className="panel">
-            <details>
-              <summary>Solo docente · Consultar respuesta</summary>
-              <p>
-                {'ABCD'[q.answer] + ' · ' + q.options[q.answer] + ' — '}
-                {q.note}
-              </p>
-            </details>
-
-            <h3>Respuestas · Solo docente</h3>
-            <p>
-              Marca una opción por {individual ? 'alumno' : 'equipo'}. Al revelar, cada acierto suma{' '}
-              {round.points} puntos. Toca otra vez para borrar.
+            <p role="status">
+              {pending
+                ? `Faltan ${pending} de ${respondents.length}. Marca una opción o «Sin respuesta» para asignar 0 puntos.`
+                : 'Todo registrado. Al revelar se asignarán los puntos.'}
             </p>
+            <button className="primary" disabled={pending > 0} onClick={reveal}>
+              Revelar respuesta
+            </button>
+            <h3>Respuestas · Solo docente</h3>
             <div className="play-answers">
               {respondents.map((name, i) => (
                 <div key={i}>
@@ -322,59 +342,85 @@ function Teacher({ library, embedded = false }: { library?: Library; embedded?: 
                         title={option}
                         aria-label={name + ' · ' + 'ABCD'[j]}
                         aria-pressed={answers[i] === j}
-                        onClick={() => {
-                          const next = answers.slice()
-                          next[i] = answers[i] === j ? undefined : j
-                          setAnswers(next)
-                        }}
+                        onClick={() => record(i, j)}
                       >
                         {'ABCD'[j]}
                       </button>
                     ))}
+                    <button
+                      className="skip-answer"
+                      aria-label={name + ' · Sin respuesta'}
+                      aria-pressed={answers[i] === null}
+                      onClick={() => record(i, null)}
+                    >
+                      Sin respuesta
+                    </button>
                   </span>
                 </div>
               ))}
             </div>
-            <p>
-              {answers.filter((a) => a !== undefined).length} de {respondents.length} respuestas
-            </p>
-            <button className="primary" onClick={reveal}>
-              Revelar respuesta
-            </button>
+            <details>
+              <summary>Solo docente · Consultar respuesta</summary>
+              <p>
+                {'ABCD'[q.answer] + ' · ' + q.options[q.answer]} {q.note}
+              </p>
+            </details>
           </section>
         )}
-        {round.phase === 'answer' && (
+        {round.phase === 'answer' && q && (
           <section className="panel">
-            <h3>
-              {round.awarded.length} aciertos de {respondents.length}
+            <h3 role="status">
+              {round.responses.filter((value) => value === q.answer).length} aciertos de {respondents.length}{' '}
+              · Puntos asignados
             </h3>
-            <p>Puntos asignados al revelar. Toca para corregir.</p>
+            <p>Si registraste otra letra, corrígela aquí. El marcador se recalcula al instante.</p>
             <div className="play-review">
               {respondents.map((name, i) => {
-                const on = round.awarded.includes(i)
+                const response = round.responses[i]
+                const correct = response === q.answer
                 return (
-                  <button
+                  <div
                     key={i}
-                    aria-pressed={on}
-                    onClick={() =>
-                      set({
-                        ...round,
-                        awarded: on ? round.awarded.filter((n) => n !== i) : [...round.awarded, i],
-                        scores: round.scores.map((s, j) => (i === j ? s + (on ? -1 : 1) * round.points : s)),
-                      })
-                    }
+                    className={correct ? 'is-correct' : response === null ? 'is-empty' : 'is-wrong'}
                   >
-                    {on ? '✓ ' : ''}
-                    {name} · {'ABCD'[answers[i] ?? -1] ?? 'Sin respuesta'} · {on ? '+' + round.points : '0'}{' '}
-                    pts
-                  </button>
+                    <b>{name}</b>
+                    <select
+                      aria-label={'Corregir respuesta de ' + name}
+                      value={response ?? ''}
+                      onChange={(e) => {
+                        const responses = round.responses.slice()
+                        responses[i] = e.target.value === '' ? null : Number(e.target.value)
+                        set({ ...round, responses })
+                      }}
+                    >
+                      {q.options.map((_, j) => (
+                        <option key={j} value={j}>
+                          {'ABCD'[j]}
+                        </option>
+                      ))}
+                      <option value="">Sin respuesta</option>
+                    </select>
+                    <strong>{correct ? '✓ +' + round.points : response === null ? '— 0' : '✕ 0'} pts</strong>
+                  </div>
                 )
               })}
             </div>
-            <button className="primary" onClick={advance}>
+            <button className="primary" disabled={!scored} onClick={advance}>
               {last ? 'Ver resultados' : game === 'boxes' ? 'Elegir otra caja' : 'Siguiente pregunta'} →
             </button>
           </section>
+        )}
+        {roster && (
+          <Participation
+            roster={roster}
+            labels={individual ? [] : labels}
+            scores={individual ? view.teams.map((t) => t.score) : undefined}
+            events={events}
+            change={recognize}
+            question={round.used.length + (round.phase === 'choose' ? 1 : 0)}
+            finished={round.phase === 'end'}
+            key={round.phase === 'end' ? 'results' : 'turn'}
+          />
         )}
         {round.phase === 'end' && !recorded && <p>No se pudo guardar el historial en este dispositivo.</p>}
         {round.phase === 'end' && institutional && roster && (

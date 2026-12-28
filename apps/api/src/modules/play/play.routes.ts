@@ -14,14 +14,13 @@ const frame = z
     total: z.number().int().min(1).max(30),
     used: z.array(z.number().int().min(0).max(29)).max(30),
     phase: z.enum(['choose', 'question', 'answer', 'end']),
+    wrongOptions: z.array(z.number().int().min(0).max(3)).max(3).optional(),
     badgeCounts: z.array(z.number().int().nonnegative()).length(4).optional(),
     points: z.number().int().min(0).max(300),
     question: z
       .object({
         text: z.string().max(300),
-        options: z
-          .array(z.string().max(150))
-          .length(4),
+        options: z.array(z.string().max(150)).length(4),
         answer: z.number().int().min(0).max(3).optional(),
         note: z.string().max(300).optional(),
       })
@@ -29,6 +28,14 @@ const frame = z
       .optional(),
   })
   .strict()
+  .refine(
+    (f) =>
+      !f.wrongOptions ||
+      (f.phase === 'answer' &&
+        f.question?.answer !== undefined &&
+        !f.wrongOptions.includes(f.question.answer) &&
+        new Set(f.wrongOptions).size === f.wrongOptions.length),
+  )
   .refine((f) => !f.badgeCounts || f.phase === 'end')
   .refine((f) => f.phase === 'answer' || (f.question?.answer === undefined && f.question?.note === undefined))
 
