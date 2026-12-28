@@ -1,5 +1,5 @@
 import { useLibrary, saveResource, type Library } from './community'
-import { apiPut } from '@/shared/lib/api-client'
+import { apiGet, apiPut } from '@/shared/lib/api-client'
 import { toast } from 'sonner'
 import { usePlaySound } from './PlaySound'
 import { useLayoutEffect, useMemo, useState } from 'react'
@@ -22,7 +22,7 @@ const choices = [
   { id: 'corners', description: 'Cada alumno elige su esquina y suma puntos.' },
 ] as const
 type Round = { used: number[]; phase: Frame['phase']; points: number; scores: number[]; awarded: number[] }
-function Teacher({ library }: { library?: Library }) {
+function Teacher({ library, embedded = false }: { library?: Library; embedded?: boolean }) {
   const institutional = !!library
   const user = useAuthStore((s) => s.user)
   const sound = usePlaySound(
@@ -42,10 +42,15 @@ function Teacher({ library }: { library?: Library }) {
   const { state } = useLocation()
   const [events, recognize] = useState<Recognition[]>([])
   const [recorded, mark] = useState(true)
-  const [onlyGroups, groupMode] = useState(false)
+  const [step, setStep] = useState<'bank' | 'game' | 'players' | 'groups'>(
+    institutional && state?.onlyGroups ? 'groups' : 'bank',
+  )
+  const onlyGroups = step === 'groups'
   const bankKey = institutional ? key + '.' + user?.institutionId + '.' + user?.id : key
   const [local, store] = useState(() => savedBanks(bankKey))
   const [cloud, setCloud] = useState(library?.banks ?? [])
+  const [guestBanks] = useState(() => (library ? savedBanks() : []))
+  const [refreshing, setRefreshing] = useState(false)
   const [saving, setSaving] = useState(false)
   const saved = [...cloud.map((b) => b.content), ...local]
   const [index, select] = useState(() => {
@@ -71,10 +76,10 @@ function Teacher({ library }: { library?: Library }) {
   const individual = !onlyGroups && game === 'corners'
   const players = roster?.members.filter((m) => m.team !== null) ?? []
   const ready = individual ? players.length > 0 && players.length <= 300 : count && !duplicate && !emptyGroup
-  function mode(next: Game, groups: boolean) {
+  function preparePlayers(next: Game, groups = false) {
     if (individual && (groups || next !== 'corners') && roster && count && emptyGroup)
       setRoster({ ...roster, members: distribute(roster.members, count) })
-    groupMode(groups)
+    setStep(groups ? 'groups' : 'players')
     choose(next)
   }
   function changeCount(value: string) {
@@ -122,12 +127,33 @@ function Teacher({ library }: { library?: Library }) {
   useLayoutEffect(() => {
     if (round?.phase !== 'answer') {
       const container = document.querySelector('.auleka-play')
-      if (institutional) container?.scrollIntoView({ block: 'start' })
+      if (embedded) container?.scrollIntoView({ block: 'start' })
       else container?.scrollTo(0, 0)
     }
-  }, [draft, round?.phase, round?.used.length])
+  }, [draft, step, round?.phase, round?.used.length])
+  async function refreshBanks() {
+    setRefreshing(true)
+    try {
+      const latest = await apiGet<Library>('community/me')
+      const position = index - samples.length
+      const current = cloud[position]
+      // Conserva la selección por id aunque el servidor devuelva otro orden.
+      if (current) {
+        const next = latest.banks.findIndex((b) => b.id === current.id)
+        select(next < 0 ? 0 : samples.length + next)
+      } else if (position >= cloud.length) {
+        select(index + latest.banks.length - cloud.length)
+      }
+      setCloud(latest.banks)
+      toast.success('Bancos de tu cuenta actualizados.')
+    } catch {
+      toast.error('No se pudieron actualizar los bancos. Vuelve a intentarlo.')
+    } finally {
+      setRefreshing(false)
+    }
+  }
   function start() {
-    if (!ready || incomplete) return
+    if (step !== 'players' || !ready || incomplete || loadingRoster) return
     sound.play('start')
     recognize([])
     setAnswers([])
@@ -369,36 +395,136 @@ function Teacher({ library }: { library?: Library }) {
         <div>
           <h1>{onlyGroups ? 'Formar equipos' : 'Preparar partida'}</h1>
           <div className="switch">
-            <button disabled={loadingRoster} aria-pressed={!onlyGroups} onClick={() => mode(game, false)}>
+            <button
+              disabled={loadingRoster}
+              aria-pressed={!onlyGroups}
+              onClick={() => {
+                if (onlyGroups) setStep('bank')
+              }}
+            >
               <Gamepad2 size={18} /> Jugar
             </button>
-            <button disabled={loadingRoster} aria-pressed={onlyGroups} onClick={() => mode(game, true)}>
+            <button
+              disabled={loadingRoster || refreshing}
+              aria-pressed={onlyGroups}
+              onClick={() => preparePlayers(game, true)}
+            >
               <Users size={17} /> Solo equipos
             </button>
           </div>
         </div>
       </div>
       {!onlyGroups && (
+        <nav className="play-steps" aria-label="Preparar partida">
+          <button
+            aria-current={step === 'bank' ? 'step' : undefined}
+            disabled={loadingRoster || step === 'bank'}
+            onClick={() => setStep('bank')}
+          >
+            <span>{step === 'bank' ? 1 : <Check size={16} />}</span> Banco
+          </button>
+          <button
+            aria-current={step === 'game' ? 'step' : undefined}
+            disabled={loadingRoster || refreshing || incomplete || step === 'game'}
+            onClick={() => setStep('game')}
+          >
+            <span>{step === 'players' ? <Check size={16} /> : 2}</span> Juego
+          </button>
+          <button disabled aria-current={step === 'players' ? 'step' : undefined}>
+            <span>3</span> {step === 'players' && !individual ? 'Equipos' : 'Participantes'}
+          </button>
+        </nav>
+      )}
+      {step === 'bank' && (
+        <section className="panel bank-picker">
+          <h3>
+            <LibraryBig size={20} /> Banco de preguntas
+          </h3>
+          {library ? (
+            <div className="spread">
+              <p>Mi cuenta · {cloud.length} bancos privados o compartidos</p>
+              <button disabled={refreshing} onClick={refreshBanks}>
+                {refreshing ? 'Actualizando…' : 'Actualizar bancos'}
+              </button>
+            </div>
+          ) : (
+            <p>Modo libre · Los bancos se guardan solo en este navegador.</p>
+          )}
+          <select
+            disabled={refreshing}
+            aria-label="Banco de preguntas"
+            value={index}
+            onChange={(e) => select(Number(e.target.value))}
+          >
+            {[...samples, ...saved].map((b, i) => (
+              <option key={i} value={i}>
+                {b.title} · {b.items.length}
+                {library &&
+                  i >= samples.length &&
+                  (i < samples.length + cloud.length ? ' · Mi cuenta' : ' · Este dispositivo')}
+              </option>
+            ))}
+          </select>
+          <button disabled={refreshing} onClick={() => edit(bank)}>
+            {index < samples.length ? 'Ver y copiar' : 'Revisar y editar'}
+          </button>
+          <button disabled={refreshing} onClick={() => edit({ title: '', items: [empty()] })}>
+            <Plus size={16} /> Crear o importar
+          </button>
+          {incomplete && (
+            <p role="status">
+              Este banco conserva preguntas sin opciones. En «Revisar y editar», completa las cuatro opciones
+              y marca la correcta antes de jugar.
+            </p>
+          )}
+          {library && index >= samples.length + cloud.length && (
+            <p>
+              Este banco está en este dispositivo. Para copiarlo a tu cuenta, abre «Revisar y editar» y
+              guárdalo.
+            </p>
+          )}
+          {guestBanks.length > 0 && (
+            <details>
+              <summary>Importar del modo libre de este dispositivo</summary>
+              <p>
+                Estos bancos pueden pertenecer a otras personas que usan este navegador. Revisa el contenido y
+                guarda únicamente los tuyos.
+              </p>
+              {guestBanks.map((b, i) => (
+                <button key={i} disabled={refreshing} onClick={() => edit(b)}>
+                  Revisar · {b.title}
+                </button>
+              ))}
+            </details>
+          )}
+          <button className="primary" disabled={refreshing || incomplete} onClick={() => setStep('game')}>
+            Elegir juego →
+          </button>
+        </section>
+      )}
+      {(step === 'game' || step === 'players') && (
+        <div className="spread play-selection">
+          <div>
+            <strong>{bank.title}</strong>
+            <p>
+              {bank.items.length} {bank.items.length === 1 ? 'pregunta' : 'preguntas'}
+              {step === 'players' && ' · ' + games[game]}
+            </p>
+          </div>
+          <button disabled={loadingRoster} onClick={() => setStep(step === 'game' ? 'bank' : 'game')}>
+            {step === 'game' ? 'Cambiar banco' : 'Cambiar juego'}
+          </button>
+        </div>
+      )}
+      {step === 'game' && (
         <>
-          {' '}
           <h3 className="game-heading">
             <Gamepad2 size={23} /> Elige un juego
           </h3>
           <div className="tiles">
             {choices.map(({ id, description }) => (
-              <button
-                key={id}
-                className={id}
-                aria-pressed={game === id}
-                disabled={loadingRoster}
-                onClick={() => mode(id, false)}
-              >
+              <button key={id} className={id} onClick={() => preparePlayers(id)}>
                 <GameArt game={id} />
-                {game === id && (
-                  <i className="chosen">
-                    <Check size={14} strokeWidth={3} />
-                  </i>
-                )}
                 <strong>{games[id]}</strong>
                 <span>{description}</span>
               </button>
@@ -406,152 +532,117 @@ function Teacher({ library }: { library?: Library }) {
           </div>
         </>
       )}
-      <section className="panel setup-teams">
-        {!individual && (
-          <>
-            <h3>
-              <Users size={21} /> ¿Cuántos equipos necesitas?
-            </h3>
-            <div className="counter">
-              <button
-                aria-label="Menos equipos"
-                disabled={loadingRoster || count <= 1}
-                onClick={() => changeCount(String(count - 1))}
-              >
-                −
-              </button>
-              <input
-                type="number"
-                min={1}
-                max={300}
-                inputMode="numeric"
-                aria-label="Número de equipos"
-                placeholder="Cantidad"
-                value={quantity}
-                disabled={loadingRoster}
-                onChange={(e) => changeCount(e.target.value)}
-              />
-              <button
-                aria-label="Más equipos"
-                disabled={loadingRoster || count >= 300}
-                onClick={() => changeCount(String(count + 1))}
-              >
-                +
-              </button>
-            </div>
-            {!count && <p>Elige de 1 a 300 equipos. Puedes crearlos sin lista o sortear participantes.</p>}
-            <div hidden={!count}>
-              <details>
-                <summary>Personalizar nombres de los equipos ({count})</summary>
-                <div className="names">
-                  {labels.map((name, i) => (
-                    <input
-                      key={i}
-                      aria-label={'Equipo ' + (i + 1)}
-                      maxLength={22}
-                      placeholder={names[i] || 'Equipo ' + (i + 1)}
-                      value={teams[i] ?? name}
-                      onChange={(e) => {
-                        const next = teams.slice()
-                        next[i] = e.target.value
-                        rename(next)
-                      }}
-                    />
-                  ))}
-                </div>
-              </details>
-              {duplicate && <p role="alert">Usa nombres diferentes para cada equipo.</p>}
-            </div>
-          </>
-        )}
-        {individual && (
-          <>
-            <h3>
-              <Users size={21} /> ¿Quiénes juegan?
-            </h3>
-            <p>
-              Juego individual. Cada acierto suma 100 puntos. El proyector identifica a cada alumno por
-              número.
-            </p>
-            {roster && !ready && <p role="alert">Incluye entre 1 y 300 participantes.</p>}
-          </>
-        )}
-        <div hidden={!individual && !count}>
-          <CourseTeams
-            individual={individual}
-            institutional={institutional && canUseCourse}
-            teams={labels}
-            roster={roster}
-            change={setRoster}
-            busy={loadingRoster}
-            loading={setLoadingRoster}
-          />
-          {!individual && emptyGroup && (
-            <p role="alert">Hay equipos vacíos. Ajusta la lista o reduce la cantidad de equipos.</p>
+      {(onlyGroups || step === 'players') && (
+        <section className="panel setup-teams">
+          {!individual && (
+            <>
+              <h3>
+                <Users size={21} /> ¿Cuántos equipos necesitas?
+              </h3>
+              <div className="counter">
+                <button
+                  aria-label="Menos equipos"
+                  disabled={loadingRoster || count <= 1}
+                  onClick={() => changeCount(String(count - 1))}
+                >
+                  −
+                </button>
+                <input
+                  type="number"
+                  min={1}
+                  max={300}
+                  inputMode="numeric"
+                  aria-label="Número de equipos"
+                  placeholder="Cantidad"
+                  value={quantity}
+                  disabled={loadingRoster}
+                  onChange={(e) => changeCount(e.target.value)}
+                />
+                <button
+                  aria-label="Más equipos"
+                  disabled={loadingRoster || count >= 300}
+                  onClick={() => changeCount(String(count + 1))}
+                >
+                  +
+                </button>
+              </div>
+              {!count && <p>Elige de 1 a 300 equipos. Puedes crearlos sin lista o sortear participantes.</p>}
+              <div hidden={!count}>
+                <details>
+                  <summary>Personalizar nombres de los equipos ({count})</summary>
+                  <div className="names">
+                    {labels.map((name, i) => (
+                      <input
+                        key={i}
+                        aria-label={'Equipo ' + (i + 1)}
+                        maxLength={22}
+                        placeholder={names[i] || 'Equipo ' + (i + 1)}
+                        value={teams[i] ?? name}
+                        onChange={(e) => {
+                          const next = teams.slice()
+                          next[i] = e.target.value
+                          rename(next)
+                        }}
+                      />
+                    ))}
+                  </div>
+                </details>
+                {duplicate && <p role="alert">Usa nombres diferentes para cada equipo.</p>}
+              </div>
+            </>
           )}
-          {onlyGroups && !roster && (
-            <div className="play-groups">
-              {labels.map((l, i) => (
-                <div key={i}>{l}</div>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
-      {!onlyGroups && (
-        <>
-          <section className="panel">
-            <h3>
-              <LibraryBig size={20} /> Banco de preguntas
-            </h3>
-            <select
-              aria-label="Banco de preguntas"
-              value={index}
-              onChange={(e) => select(Number(e.target.value))}
-            >
-              {[...samples, ...saved].map((b, i) => (
-                <option key={i} value={i}>
-                  {b.title} · {b.items.length}
-                  {library &&
-                    i >= samples.length &&
-                    (i < samples.length + cloud.length ? ' · Mi cuenta' : ' · Este dispositivo')}
-                </option>
-              ))}
-            </select>
-            <button disabled={loadingRoster} onClick={() => edit(bank)}>
-              {index < samples.length ? 'Ver y copiar' : 'Revisar y editar'}
-            </button>
-            <button disabled={loadingRoster} onClick={() => edit({ title: '', items: [empty()] })}>
-              <Plus size={16} /> Crear o importar
-            </button>
-            {incomplete && (
-              <p role="status">
-                Este banco conserva preguntas sin opciones. En «Revisar y editar», completa las cuatro
-                opciones y marca la correcta antes de jugar.
-              </p>
-            )}
-            {library && index >= samples.length + cloud.length && (
+          {individual && (
+            <>
+              <h3>
+                <Users size={21} /> ¿Quiénes juegan?
+              </h3>
               <p>
-                Este banco está en este dispositivo. Para copiarlo a tu cuenta, abre «Revisar y editar» y
-                guárdalo.
+                Juego individual. Cada acierto suma 100 puntos. El proyector identifica a cada alumno por
+                número.
               </p>
+              {roster && !ready && <p role="alert">Incluye entre 1 y 300 participantes.</p>}
+            </>
+          )}
+          <div hidden={!individual && !count}>
+            <CourseTeams
+              individual={individual}
+              institutional={institutional && canUseCourse}
+              teams={labels}
+              roster={roster}
+              change={setRoster}
+              busy={loadingRoster}
+              loading={setLoadingRoster}
+            />
+            {!individual && emptyGroup && (
+              <p role="alert">Hay equipos vacíos. Ajusta la lista o reduce la cantidad de equipos.</p>
             )}
-            {sound.control}
-            <button className="primary" disabled={loadingRoster || !ready || incomplete} onClick={start}>
-              Jugar · {games[game]} →
-            </button>
-            <p>
-              Para proyectar, abre <b>{location.host}/play/pantalla</b> en la computadora y conecta la
-              pantalla desde la partida.
-            </p>
-          </section>
-        </>
+            {onlyGroups && !roster && (
+              <div className="play-groups">
+                {labels.map((l, i) => (
+                  <div key={i}>{l}</div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+      {step === 'players' && (
+        <section className="panel">
+          {sound.control}
+          <button className="primary" disabled={loadingRoster || !ready} onClick={start}>
+            Jugar · {games[game]} →
+          </button>
+          <p>
+            Para proyectar, abre <b>{location.host}/play/pantalla</b> en la computadora y conecta la pantalla
+            desde la partida.
+          </p>
+        </section>
       )}
       <PlayHistory storageKey={historyKey} />
     </>
   )
 }
-export function ClassPlayPage() {
+function AccountTeacher({ embedded = false }: { embedded?: boolean }) {
   const library = useLibrary()
   const user = useAuthStore((s) => s.user)
   if (library.isLoading) return <p>Cargando tus bancos…</p>
@@ -559,9 +650,13 @@ export function ClassPlayPage() {
     return (
       <div>
         No se pudo abrir tu biblioteca. <button onClick={() => library.refetch()}>Reintentar</button> ·{' '}
-        <Link to="/play">Jugar sin cuenta</Link>
+        <Link to="/play?modo=libre">Jugar sin cuenta</Link>
       </div>
     )
+  return <Teacher key={user?.institutionId + '/' + user?.id} embedded={embedded} library={library.data} />
+}
+
+export function ClassPlayPage() {
   return (
     <section className="auleka-play embedded">
       <div className="shell">
@@ -578,14 +673,17 @@ export function ClassPlayPage() {
             Proyector
           </a>
         </header>
-        <Teacher key={user?.institutionId + '/' + user?.id} library={library.data} />
+        <AccountTeacher embedded />
       </div>
     </section>
   )
 }
 export function PlayPage() {
   const { screen } = useParams()
+  const free = new URLSearchParams(useLocation().search).get('modo') === 'libre'
+  const authenticated = useAuthStore((s) => s.isAuthenticated())
   const user = useAuthStore((s) => s.user)
+  const account = authenticated && user?.roles.some((role) => ['teacher', 'admin', 'rector'].includes(role))
   return (
     <main className="auleka-play">
       <div className="shell">
@@ -593,14 +691,25 @@ export function PlayPage() {
           <a href="/play">
             <img src="/isotipo.svg" width="36" alt="" /> Auleka <em>Play</em>
           </a>
-          {!screen && user && <Link to="/aula/play">Usar mis cursos</Link>}
+          {!screen && account && (
+            <>
+              <Link to="/aula/play">Usar mis cursos</Link>
+              <Link to={free ? '/play' : '/play?modo=libre'}>{free ? 'Usar mi cuenta' : 'Modo libre'}</Link>
+            </>
+          )}
           {!screen && (
             <a href="/play/pantalla">
               <Monitor size={18} /> Soy proyector
             </a>
           )}
         </header>
-        {screen ? <Projector key={screen} screen={screen} /> : <Teacher />}
+        {screen ? (
+          <Projector key={screen} screen={screen} />
+        ) : account && !free ? (
+          <AccountTeacher />
+        ) : (
+          <Teacher />
+        )}
       </div>
     </main>
   )

@@ -417,7 +417,7 @@ function StaffAttendancePage() {
       {view === 'tutor' && selectedValue && <p className="text-sm text-muted-foreground">Solo consulta: la asistencia la registra el docente de esta materia.</p>}
       {canPlay && selected && !isDirty && !saveMutation.isPending && attendanceData.length > 0 && (
         <Button variant="outline" asChild>
-          <Link to="/aula/play" state={{ playClass: { course: selectedValue, date: selectedDate, hour: period } }}>
+          <Link to="/aula/play" state={{ onlyGroups: true, playClass: { course: selectedValue, date: selectedDate, hour: period } }}>
             Formar equipos en Auleka Play
           </Link>
         </Button>
