@@ -1,5 +1,5 @@
 import { drawBoardReport } from './board-report-pdf'
-import { documentStyle, installBoardWatermark } from './board-pdf-style'
+import { boardPdfText, documentStyle, installBoardWatermark } from './board-pdf-style'
 import { drawMeetingContent } from './meeting-pdf'
 import PDFDocument from 'pdfkit'
 import type { BoardSnapshot, BoardReportDocument } from '../domain/course-board.types'
@@ -39,8 +39,8 @@ export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: Board
     }
     function paragraph(label: string, text: string) {
       if (doc.y > doc.page.height - 90) doc.addPage()
-      doc.font('Helvetica-Bold').fontSize(10).text(label)
-      doc.font('Helvetica').fontSize(10).text(text || '—', { width: doc.page.width - 68 })
+      doc.font('Helvetica-Bold').fontSize(10).text(boardPdfText(label))
+      doc.font('Helvetica').fontSize(10).text(boardPdfText(text || '—'), { width: doc.page.width - 68 })
       doc.moveDown(0.7)
     }
     if (options.report) {
