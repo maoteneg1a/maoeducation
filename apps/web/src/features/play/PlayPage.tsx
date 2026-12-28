@@ -225,7 +225,8 @@ function Teacher({ library, embedded = false }: { library?: Library; embedded?: 
   if (round && view) {
     const last = round.used.length === bank.items.length
     const respondents = individual ? players.map((m, i) => i + 1 + '. ' + m.name) : labels
-    const pending = respondents.filter((_, i) => answers[i] === undefined).length
+    const canReveal = answers.some((value) => value !== undefined)
+    const answered = round.responses.filter((value) => value !== null).length
     function record(i: number, value: number | null) {
       focusRespondent(i)
       setAnswers((previous) => {
@@ -235,7 +236,7 @@ function Teacher({ library, embedded = false }: { library?: Library; embedded?: 
       })
     }
     function reveal() {
-      if (!round || !q || round.phase !== 'question' || pending) return
+      if (!round || !q || round.phase !== 'question' || !canReveal) return
       sound.play('reveal')
       set({ ...round, phase: 'answer', responses: respondents.map((_, i) => answers[i] ?? null) })
     }
@@ -305,7 +306,6 @@ function Teacher({ library, embedded = false }: { library?: Library; embedded?: 
                   answers,
                   focus: focusRespondent,
                   record,
-                  pending,
                   individual,
                 }
               : undefined
@@ -323,11 +323,11 @@ function Teacher({ library, embedded = false }: { library?: Library; embedded?: 
         {round.phase === 'question' && q && (
           <section className="panel">
             <p role="status">
-              {pending
-                ? `Faltan ${pending} de ${respondents.length}. Marca una opción o «Sin respuesta» para asignar 0 puntos.`
-                : 'Todo registrado. Al revelar se asignarán los puntos.'}
+              {canReveal
+                ? 'Ya puedes revelar o registrar otra respuesta. Quienes no participaron conservan su puntaje.'
+                : 'Marca una respuesta para revelar. Si nadie contestó, elige «Sin respuesta».'}
             </p>
-            <button className="primary" disabled={pending > 0} onClick={reveal}>
+            <button className="primary" disabled={!canReveal} onClick={reveal}>
               Revelar respuesta
             </button>
             <h3>Respuestas · Solo docente</h3>
@@ -370,8 +370,9 @@ function Teacher({ library, embedded = false }: { library?: Library; embedded?: 
         {round.phase === 'answer' && q && (
           <section className="panel">
             <h3 role="status">
-              {round.responses.filter((value) => value === q.answer).length} aciertos de {respondents.length}{' '}
-              · Puntos asignados
+              {answered
+                ? `Aciertos: ${round.responses.filter((value) => value === q.answer).length} de ${answered} · Puntos asignados`
+                : 'Sin respuestas · 0 puntos'}
             </h3>
             <p>Si registraste otra letra, corrígela aquí. El marcador se recalcula al instante.</p>
             <div className="play-review">

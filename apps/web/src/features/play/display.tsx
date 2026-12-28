@@ -154,7 +154,6 @@ interface AnswerControl {
   names: string[]
   individual: boolean
   answers: (number | null | undefined)[]
-  pending: number
   focus: (index: number) => void
   record: (index: number, choice: number | null) => void
 }
@@ -167,6 +166,13 @@ export function Board({
   open?: (n: number) => void
   control?: AnswerControl
 }) {
+  const nextRespondent = control?.names.findIndex(
+    (_, i) => i > control.active && control.answers[i] === undefined,
+  )
+  const next =
+    nextRespondent === -1
+      ? control?.names.findIndex((_, i) => i !== control.active && control.answers[i] === undefined)
+      : nextRespondent
   const q = v.question
   const max = Math.max(...v.teams.map((t) => t.score))
   return (
@@ -249,7 +255,7 @@ export function Board({
                         <option key={i} value={i}>
                           {name} ·{' '}
                           {value === undefined
-                            ? 'Pendiente'
+                            ? 'Sin marcar'
                             : value === null
                               ? 'Sin respuesta'
                               : 'ABCD'[value]}
@@ -302,18 +308,9 @@ export function Board({
                 >
                   Sin respuesta · 0 pts
                 </button>
-                {control.pending > 0 && (
-                  <button
-                    onClick={() => {
-                      const next = control.names.findIndex(
-                        (_, i) => i > control.active && control.answers[i] === undefined,
-                      )
-                      control.focus(
-                        next < 0 ? control.names.findIndex((_, i) => control.answers[i] === undefined) : next,
-                      )
-                    }}
-                  >
-                    Siguiente pendiente →
+                {next !== undefined && next >= 0 && (
+                  <button onClick={() => control.focus(next)}>
+                    {control.individual ? 'Otro alumno' : 'Otro equipo'} →
                   </button>
                 )}
               </div>
