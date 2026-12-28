@@ -1,3 +1,4 @@
+import { invitationState, scheduleText } from '../domain/invitation-history'
 import { z } from 'zod'
 import { assertMeetingReady, readMeeting, meetingDetailsSchema } from '../domain/meeting-details'
 import { convocationHash, resolveConvocationRecipients } from '../domain/convocation-recipients'
@@ -160,10 +161,13 @@ export async function boardDetail(institutionId: string, actor: Actor, id: strin
   const isSecretary = secretaryId === actor.userId
   const isTutor = parallel.tutorId === actor.userId
   const notesConfirmed = confirmedGrades(evidence, matrix, parallel.tutorId)
+  const meeting = readMeeting(board.meeting)
   return {
     id: board.id, yearId: parallel.academicYearId, status: board.status, revision: board.revision, closedAt: board.closedAt, conclusions: board.conclusions,
     chairId: board.chairId, chairName: board.status === 'CLOSED' && matrix.chairName ? matrix.chairName : board.chair ? name(board.chair.profile) : 'Sin responsable asignado',
-    invitation: board.invitation ? { ...board.invitation, needsUpdate: publishedInvitationHash(evidence, board.invitation.id) !== convocationHash(readMeeting(board.meeting)) } : null, meeting: readMeeting(board.meeting), canEditInvitation: board.status === 'OPEN' && isSecretary, canEditMeeting: board.status === 'OPEN' && isSecretary, canPublishInvitation: board.status === 'OPEN' && isSecretary,
+    hasDraft: !!(board.meeting as { draftSaved?: boolean } | null)?.draftSaved || !!(meeting.meetingDate || meeting.invitationDate || meeting.shift || meeting.location || meeting.startTime || meeting.scheduledEndTime),
+    invitation: board.invitation ? { ...board.invitation, ...invitationState(evidence, board.invitation.id, meeting) } : null,
+    meeting, canEditInvitation: board.status === 'OPEN' && isSecretary, canEditMeeting: board.status === 'OPEN' && isSecretary, canPublishInvitation: board.status === 'OPEN' && isSecretary,
     canDirect: isSecretary, canReopen: isAuthority(actor), canUpload: isSecretary, canAssignChair: isAuthority(actor), canReport: board.status === 'OPEN' && isTutor && hasPermission(actor, 'formal_reports', 'write', 'own'),
     gradesHash: gradesHash(matrix), notesConfirmed, canConfirmGrades: board.status === 'OPEN' && isTutor && !notesConfirmed,
     isTutor: parallel.tutorId === actor.userId, isSecretary, secretaryId, secretaryName: secretary ? name(secretary.profile) : null, isAuthority: broad(actor),
@@ -174,10 +178,6 @@ export async function boardDetail(institutionId: string, actor: Actor, id: strin
   }
 }
 
-function publishedInvitationHash(evidence: Array<{ kind: string; snapshot: unknown }>, noticeId: string) {
-  const file = evidence.find((f) => f.kind === 'CALL' && (f.snapshot as { announcementId?: string } | null)?.announcementId === noticeId)
-  return (file?.snapshot as { invitationHash?: string } | undefined)?.invitationHash
-}
 type InvitationPublication = { id: string; title: string; body: string; eventAt: Date; location: string; recipientIds: string[]; storedName: string }
 
 // Toda escritura toca la revisión de la carpeta: el cierre detecta informes o adjuntos concurrentes.
@@ -229,21 +229,28 @@ async function invitationContext(institutionId: string, actor: Actor, id: string
   const { recipients, unlinked } = resolveConvocationRecipients(meeting.participants, staff.map((u) => ({ id: u.id, name: name(u.profile) })))
   const evidence = await prisma.courseBoardEvidence.findMany({ where: { boardId: id, kind: 'CALL' }, select: { kind: true, snapshot: true }, orderBy: { createdAt: 'desc' } })
   const invitationHash = convocationHash(meeting)
-  const alreadyPublished = !!board.invitation && publishedInvitationHash(evidence, board.invitation.id) === invitationHash
+  const state = board.invitation ? invitationState(evidence, board.invitation.id, meeting) : null
+  const alreadyPublished = state?.needsUpdate === false
   const eventAt = new Date(`${meeting.meetingDate}T${meeting.startTime}:00-05:00`)
   if (!alreadyPublished) {
     if (board.status !== 'OPEN') throw new ConflictError('La junta está cerrada')
+    if (meeting.invitationDate > meeting.meetingDate) throw new BadRequestError('La fecha de convocatoria no puede ser posterior a la reunión')
+    if (meeting.scheduledEndTime && meeting.scheduledEndTime <= meeting.startTime) throw new BadRequestError('La finalización prevista debe ser posterior al inicio')
     if (eventAt.getTime() <= Date.now()) throw new BadRequestError('Publica la convocatoria antes de la fecha y hora de la reunión')
     if (!recipients.length) throw new BadRequestError('No hay cuentas del personal vinculadas a los convocados. Puedes descargar y entregar el PDF')
   }
-  return { ...ctx, meeting, recipients, unlinked, eventAt, alreadyPublished, invitationHash }
+  return { ...ctx, meeting, recipients, unlinked, eventAt, alreadyPublished, invitationHash, state }
 }
 export async function previewInvitation(institutionId: string, actor: Actor, id: string) {
   const ctx = await invitationContext(institutionId, actor, id)
   const matrix = await snapshot(institutionId, ctx.board.parallelId, ctx.board.academicPeriodId)
   const title = `Convocatoria · ${matrix.parallelName} · ${matrix.periodName}`.slice(0, 200)
-  const body = `Se convoca a la junta de curso de ${matrix.parallelName}, jornada ${ctx.meeting.shift}.\nFecha: ${ctx.meeting.meetingDate} · ${ctx.meeting.startTime}\nLugar: ${ctx.meeting.location}\n\n${ctx.meeting.agenda}\n\nResponsable: ${ctx.meeting.responsible}\nConsulta la convocatoria adjunta y confirma tu asistencia.`
-  return { revision: ctx.board.revision, title, body, recipients: ctx.recipients, unlinked: ctx.unlinked,
+  const rescheduling = !!ctx.state?.rescheduling
+  const timing = rescheduling
+    ? `Reunión reprogramada. Horario anterior: ${ctx.state?.publishedSchedule}\nNuevo horario: ${scheduleText(ctx.meeting)}`
+    : `Horario: ${scheduleText(ctx.meeting)}`
+  const body = `Se convoca a la junta de curso de ${matrix.parallelName}, jornada ${ctx.meeting.shift}.\n${timing}\nLugar: ${ctx.meeting.location}\n\n${ctx.meeting.agenda}\n\nResponsable: ${ctx.meeting.responsible}\nConsulta la convocatoria adjunta y confirma tu asistencia.`
+  return { rescheduling, revision: ctx.board.revision, title, body, recipients: ctx.recipients, unlinked: ctx.unlinked,
     alreadyPublished: ctx.alreadyPublished, updating: !!ctx.board.invitation, noticeId: ctx.board.invitation?.id ?? null }
 }
 export async function publishInvitation(institutionId: string, actor: Actor, id: string, revision: number) {
@@ -256,13 +263,13 @@ export async function publishInvitation(institutionId: string, actor: Actor, id:
   matrix.meeting = ctx.meeting
   const noticeId = ctx.board.invitation?.id ?? crypto.randomUUID()
   const old = ctx.board.invitation ? await prisma.announcement.findUnique({ where: { id: noticeId }, select: { attachmentStoredName: true } }) : null
-  await saveEvidence(institutionId, actor, ctx.board, { kind: 'CALL', label: 'Convocatoria publicada en Avisos',
+  await saveEvidence(institutionId, actor, ctx.board, { kind: 'CALL', label: preview.rescheduling ? 'Convocatoria reprogramada · ' + scheduleText(ctx.meeting) : 'Convocatoria publicada en Avisos',
     buffer: await buildMeetingPdf(matrix, 'CALL'), mimeType: 'application/pdf', fileName: 'convocatoria.pdf',
     snapshot: { meeting: ctx.meeting, announcementId: noticeId, invitationHash: ctx.invitationHash, parallelName: matrix.parallelName } }, undefined,
     { id: noticeId, title: preview.title, body: preview.body, eventAt: ctx.eventAt, location: ctx.meeting.location,
       recipientIds: ctx.recipients.map((u) => u.id), storedName: `${crypto.randomUUID()}.pdf` })
   await Promise.allSettled(ctx.recipients.filter((u) => u.id !== actor.userId).map((u) => sendPushToUser(u.id, {
-    title: ctx.board.invitation ? 'Convocatoria actualizada' : 'Convocatoria a junta de curso', body: preview.title, url: `/announcements?notice=${noticeId}`,
+    title: preview.rescheduling ? 'Convocatoria reprogramada' : ctx.board.invitation ? 'Convocatoria actualizada' : 'Convocatoria a junta de curso', body: preview.rescheduling ? preview.title + ' · ' + scheduleText(ctx.meeting) : preview.title, url: `/announcements?notice=${noticeId}`,
   })))
   if (old?.attachmentStoredName) await storage.remove(`announcements/${old.attachmentStoredName}`).catch(() => {})
   return { id: noticeId }
@@ -340,12 +347,18 @@ export async function updateMeeting(institutionId: string, actor: Actor, id: str
   const { board } = await accessibleBoard(institutionId, actor, id)
   requireSecretary(actor, board)
   const meeting = parsed.data.meeting
-  await prisma.$transaction(async (tx) => {
-    const updated = await tx.courseBoard.updateMany({ where: { id, institutionId, status: 'OPEN', revision: parsed.data.revision }, data: { meeting: json(meeting), revision: { increment: 1 } } })
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.courseBoard.updateMany({ where: { id, institutionId, status: 'OPEN', revision: parsed.data.revision }, data: { meeting: json({ ...meeting, draftSaved: true }), revision: { increment: 1 } } })
     if (!updated.count) throw new ConflictError('La junta cambió o está cerrada. Actualiza antes de guardar')
     await tx.auditLog.create({ data: { institutionId, userId: actor.userId, action: 'course_board.meeting_update', resourceType: 'course_board', resourceId: id } })
+    const files = board.invitation ? await tx.courseBoardEvidence.findMany({
+      where: { boardId: id, kind: 'CALL' }, select: { kind: true, snapshot: true }, orderBy: { createdAt: 'desc' },
+    }) : []
+    return {
+      revision: parsed.data.revision + 1, meeting,
+      invitation: board.invitation ? { ...board.invitation, ...invitationState(files, board.invitation.id, meeting) } : null,
+    }
   })
-  return { revision: parsed.data.revision + 1, meeting }
 }
 
 export async function emitMeetingDocument(institutionId: string, actor: Actor, id: string, kind: 'CALL' | 'ATTENDANCE' | 'MINUTES') {
