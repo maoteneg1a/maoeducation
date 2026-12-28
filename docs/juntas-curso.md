@@ -25,6 +25,16 @@ La publicación se realiza antes de la fecha y hora de reunión. El aviso llega 
 
 Cada junta mantiene un solo aviso. Volver a publicar sin cambios no duplica ni reenvía. Actualizar explícitamente la convocatoria conserva los PDF anteriores y solicita nuevas confirmaciones de invitación. Estas confirmaciones de Avisos son independientes tanto de la asistencia real como de la confirmación de notas del tutor.
 
+## Reprogramar una convocatoria
+
+En **Convocatoria**, Secretaría ve **Sin convocatoria** al crear la ficha y **Borrador guardado** al guardar antes del primer envío. Si todavía no existe un aviso vinculado, completa las fechas y usa **Publicar en Avisos**.
+
+Con la junta abierta y una **Convocatoria publicada**, pulsa **Reprogramar convocatoria**. Revisa la fecha de emisión, cambia el día o el horario y elige **Guardar y revisar**. La reunión debe ser futura según la hora de Ecuador continental. Si cancelas antes de guardar, se descartan los cambios de esa ventana.
+
+Mientras la fecha u horario guardados difieran del aviso, aparece **Pendiente de reprogramación**. Cerrar la vista previa conserva el borrador. Puedes retomarlo con **Revisar convocatoria en Avisos**. Una fecha pasada por sí sola no implica una suspensión.
+
+Verifica el horario anterior, el nuevo y los destinatarios. **Confirmar reprogramación y notificar** actualiza el mismo aviso, solicita nuevas confirmaciones y guarda otro PDF en **Documentos**. La ficha muestra **Convocatoria reprogramada**. Para los invitados sin cuenta, entrega el PDF actualizado.
+
 ## Informes del tutor
 
 El tutor ve los informes ya generados debajo del consolidado y los abre con **Ver / imprimir**, incluso después del cierre. El formulario ofrece únicamente tipos y alcances aún pendientes; **Otro tipo de informe** no permite duplicar el mismo tipo/alcance. La API devuelve el informe existente ante un envío repetido y la revisión de la carpeta impide duplicados por envíos simultáneos.

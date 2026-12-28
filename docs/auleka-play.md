@@ -7,12 +7,23 @@ La ruta pública `/play` funciona sin cuenta. El docente elige un banco, una din
 1. En la computadora conectada al proyector, abrir `/play/pantalla`.
 2. En el celular, abrir `/play` en el mismo sitio, indicar la cantidad de equipos, elegir Gran carrera y pulsar Jugar.
 3. Pulsar Conectar pantalla en el celular y escribir el código en la computadora. Ambos dispositivos deben alcanzar la misma aplicación y API. Una dirección de localhost solo sirve en la propia computadora.
-4. Marcar A, B, C o D por alumno o equipo. Se puede cambiar la opción o tocarla otra vez para borrarla. Al revelar se suman los puntos de cada acierto. Las respuestas en blanco quedan en cero. Se puede corregir el puntaje antes de avanzar. En retos orales, mostrar el criterio y marcar los aciertos manualmente.
+4. Marcar A, B, C o D por alumno o equipo. Se puede cambiar la opción o tocarla otra vez para borrarla. Al revelar se suman los puntos de cada acierto. Las respuestas en blanco quedan en cero. Se puede corregir el puntaje antes de avanzar.
 5. Al terminar, pulsar Salir para cerrar la sala. Se puede iniciar otra dinámica con el mismo contenido.
 
 ## Contenido
 
-Desde Crear o importar se pueden escribir preguntas o copiar una instrucción para ChatGPT y pegar el JSON generado. Revisar la exactitud y la respuesta marcada antes de guardar. Los bancos se guardan en el navegador. La vista institucional separa los bancos por usuario e institución. La vista libre comparte bancos entre quienes usen el mismo perfil. Evitar datos personales. No hay llamadas a modelos de pago.
+Desde Crear o importar se pueden escribir preguntas o copiar una instrucción para ChatGPT y pegar el JSON generado. Revisar la exactitud y la respuesta marcada antes de guardar. En /aula/play los bancos nuevos se guardan por cuenta e institución. En /play el almacenamiento es local y lo comparten quienes usen el mismo perfil del navegador. Evitar datos personales. No hay llamadas a modelos de pago.
+
+## Auleka Community
+
+En **Aula y gestión académica → Auleka Community** cada docente, administrador o rector tiene una biblioteca privada. Los bancos antiguos aparecen en Play con la etiqueta **Este dispositivo**. Para conservar una copia en la cuenta, abrir **Revisar y editar** y pulsar **Guardar en mi cuenta**. La copia local permanece en ese dispositivo.
+
+1. En **Mi perfil y bancos**, elegir un nombre o seudónimo, área y presentación. El perfil empieza privado. Al activar **Perfil público** y guardar, cualquier persona podrá abrir el enlace /community/{id} sin cuenta. El perfil aparecerá en el directorio de Auleka. No incluir información personal de alumnos.
+2. Revisar el contenido de cada banco y elegir **Publicar**. Se comparte una copia con las respuestas y explicaciones. El servicio público no incluye correo, institución, listas de alumnos, partidas ni preferencias.
+3. Para modificar una publicación, guardar los cambios en Play y pulsar **Actualizar publicación** en Community. **Retirar** oculta un banco. Hacer privado el perfil retira todas las publicaciones. Volver a activar el perfil requiere publicar de nuevo cada banco.
+4. En **Explorar docentes** buscar por nombre o área y abrir un perfil. **Guardar una copia en mi Play** crea una copia privada independiente. Retirar el original no elimina las copias de otros docentes.
+
+Para desplegar, aplicar la migración 20261227220000_auleka_community, generar el cliente Prisma y desplegar la API antes del frontend. La prueba de integración de Community solo se habilita con COMMUNITY_TEST_URL en la base local desechable community_test del puerto 55440.
 
 ## Límites de la primera versión
 
@@ -30,7 +41,9 @@ El sorteo distribuye entre 1 y 300 equipos con una diferencia máxima de una per
 
 En `/play` se puede elegir **Solo equipos**, indicar la cantidad, personalizar nombres y sortear una lista pegada con una persona por línea. Cambiar a **Jugar** conserva los equipos. En `/aula/play` se usa el mismo flujo dentro de la navegación institucional. La cantidad comienza vacía. El máximo de 300 coincide con la capacidad del registro de asistencia por hora.
 
-Desde una situación de aprendizaje, **Crear retos en Auleka Play** prepara cinco retos orales editables a partir del título. También se puede escribir un tema desde Play. Se usan plantillas con criterios para evaluación docente.
+Desde una situación de aprendizaje, **Crear preguntas en Auleka Play** abre el editor con el título de la clase. Cada pregunta necesita cuatro opciones distintas y una respuesta correcta. Si un banco anterior tiene preguntas sin opciones, usa **Revisar y editar** para completarlas. Se conservan el enunciado y las notas.
+
+Los efectos de inicio, apertura de caja, respuesta y resultados suenan en el dispositivo del docente. Usa **Sonido activo** o **Sin sonido** antes de jugar o durante la partida para cambiar la preferencia. La cuenta institucional guarda la preferencia. En modo libre se conserva en el navegador. El proyector permanece en silencio.
 
 Durante el juego, la ruleta sortea sin repetir hasta completar una vuelta. El docente puede registrar insignias de participación, colaboración, esfuerzo y respuestas acertadas. Al finalizar, el proyector muestra los totales de insignias por categoría y el docente ve el detalle por alumno y pregunta antes de salir. El historial local conserva las últimas 100 partidas por perfil con marcadores y totales, sin la lista individual. Se puede filtrar por curso.
 

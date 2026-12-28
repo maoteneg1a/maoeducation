@@ -95,7 +95,7 @@ export function PlanningSituationPage() {
           <h1 className="text-2xl font-bold tracking-tight">{situation.title}</h1>
           <Link className="mt-2 inline-flex text-sm font-medium text-primary hover:underline" to="/aula/play"
             state={{ playTopic: situation.title, playClass: { course: situation.plan?.courseAssignmentId } }}>
-            Crear retos en Auleka Play
+            Crear preguntas en Auleka Play
           </Link>
           <p className="text-muted-foreground text-sm mt-1">
             {situation.academicPeriod?.name} · {situation.plan?.courseAssignment?.subject.name}

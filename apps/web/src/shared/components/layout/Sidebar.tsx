@@ -98,6 +98,12 @@ export const NAV_SECTIONS: NavSection[] = [
     icon: GraduationCap,
     items: [
       {
+        label: 'Auleka Community',
+        icon: Users,
+        path: '/aula/community',
+        roles: ['teacher', 'admin', 'rector'],
+      },
+      {
         label: 'Auleka Play',
         icon: Gamepad2,
         path: '/aula/play',

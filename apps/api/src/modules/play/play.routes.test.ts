@@ -36,11 +36,15 @@ describe('Auleka Play', () => {
       ).toBe(400)
     }
   })
-  it.each([1, 7, 12, 300])('projects %i teams and a teacher-reviewed oral challenge', async (count) => {
+  it('rejects questions without options', async () => {
+    const payload = { ...view, question: { ...question, options: [] } }
+    expect((await app.inject({ url: '/play', method: 'POST', payload })).statusCode).toBe(400)
+  })
+  it.each([1, 7, 12, 300])('projects %i teams and a multiple-choice question', async (count) => {
     const payload = {
       ...view,
       teams: Array.from({ length: count }, (_, i) => ({ name: 'Equipo ' + (i + 1), score: 0 })),
-      question: { text: 'Explica la idea', options: [] },
+      question,
     }
     const response = await app.inject({ url: '/play', method: 'POST', payload })
     expect(response.statusCode).toBe(200)

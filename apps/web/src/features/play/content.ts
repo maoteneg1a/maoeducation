@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 const line = (length: number) => z.string().trim().min(1).max(length)
-const question = z
+const storedQuestion = z
   .object({
     text: line(300),
     options: z.array(line(150)).max(4),
@@ -13,13 +13,16 @@ const question = z
       ? q.answer === 0 && !!q.note
       : new Set(q.options.map((s) => s.toLowerCase())).size === 4,
   )
-export const bankSchema = z.object({ title: line(90), items: z.array(question).min(1).max(30) })
+// Se conservan los bancos antiguos al guardar otros bancos en el mismo dispositivo.
+const storedBank = z.object({ title: line(90), items: z.array(storedQuestion).min(1).max(30) })
+const question = storedQuestion.refine((q) => q.options.length === 4)
+export const bankSchema = storedBank.extend({ items: z.array(question).min(1).max(30) })
 export type Bank = z.infer<typeof bankSchema>
 export const empty = () => ({ text: '', options: ['', '', '', ''], answer: 0, note: '' })
 export const key = 'auleka.play.banks.v1'
 export function savedBanks(storageKey = key): Bank[] {
   try {
-    return z.array(bankSchema).parse(JSON.parse(localStorage.getItem(storageKey) ?? '[]'))
+    return z.array(storedBank).parse(JSON.parse(localStorage.getItem(storageKey) ?? '[]'))
   } catch {
     return []
   }
@@ -66,7 +69,7 @@ export function importQuestions(value: string) {
           ? 'Revisa el enunciado (1 a 300 caracteres).'
           : detail === 'note'
             ? 'La explicación admite hasta 300 caracteres.'
-            : 'Usa cuatro opciones distintas de hasta 150 caracteres o un reto oral con criterio.'
+            : 'Usa cuatro opciones distintas de hasta 150 caracteres.'
     throw new Error('Pregunta ' + (index + 1) + '. ' + hint)
   }
   throw new Error(
@@ -149,33 +152,3 @@ export const samples: Bank[] = [
     ],
   },
 ]
-
-// Retos orales reutilizables. El docente valora la explicación, sin una clave ficticia.
-export function topicBank(topic: string): Bank {
-  const title = topic.trim().slice(0, 90)
-  return {
-    title,
-    items: [
-      [
-        'Explica con tus propias palabras el tema «' + title + '».',
-        'Identifica la idea central y usa vocabulario adecuado.',
-      ],
-      [
-        'Propón un ejemplo cotidiano relacionado con «' + title + '».',
-        'Explica de forma concreta cómo se relacionan el ejemplo y el tema.',
-      ],
-      [
-        '¿Qué error podría cometer alguien al aprender «' + title + '»? Corrígelo.',
-        'Reconoce la confusión y justifica la corrección.',
-      ],
-      [
-        '¿Cómo representarías «' + title + '» sin usar palabras?',
-        'El dibujo o gesto muestra una característica clave del tema.',
-      ],
-      [
-        'Formula una pregunta sobre «' + title + '» para otro equipo y explica tu respuesta.',
-        'La pregunta se relaciona con el tema y la respuesta tiene una justificación.',
-      ],
-    ].map(([text, note]) => ({ text, note, options: [], answer: 0 })),
-  }
-}

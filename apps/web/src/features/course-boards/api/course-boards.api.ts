@@ -27,7 +27,8 @@ export interface BoardReport {
 export interface BoardData {
   gradesHash: string; notesConfirmed: boolean; canConfirmGrades: boolean; canReopen: boolean
   id: string; yearId: string; status: string; revision: number; matrixHash: string; closedAt: string | null; conclusions: string
-  invitation: { id: string; publishedAt: string; needsUpdate: boolean } | null
+  hasDraft: boolean
+  invitation: { id: string; publishedAt: string; needsUpdate: boolean; publishedSchedule: string | null; rescheduling: boolean; rescheduled: boolean } | null
   meeting: MeetingDetails; canEditInvitation: boolean; canEditMeeting: boolean; canPublishInvitation: boolean
   chairId: string | null; chairName: string; canDirect: boolean; canUpload: boolean; canAssignChair: boolean; canReport: boolean
   isTutor: boolean; isSecretary: boolean; secretaryId: string | null; secretaryName: string | null; isAuthority: boolean; ownAssignmentIds: string[]
@@ -57,12 +58,12 @@ export async function uploadBoardEvidence(id: string, file: File, signed: boolea
   return apiClient.post(`course-boards/${id}/evidence?signed=${signed}`, { body }).json<{ id: string }>()
 }
 
-export const saveMeeting = (id: string, meeting: MeetingDetails, revision: number) => apiPut<{ revision: number; meeting: MeetingDetails }>(`course-boards/${id}/meeting`, { meeting, revision })
+export const saveMeeting = (id: string, meeting: MeetingDetails, revision: number) => apiPut<{ revision: number; meeting: MeetingDetails; invitation: BoardData['invitation'] }>(`course-boards/${id}/meeting`, { meeting, revision })
 export const meetingPdf = (id: string, kind: 'CALL' | 'ATTENDANCE' | 'MINUTES') => apiPost<{ id: string }>(`course-boards/${id}/documents/${kind}`, {})
 
 export interface InvitationPreview {
   revision: number; title: string; body: string; recipients: Array<{ id: string; name: string }>; unlinked: string[]
-  alreadyPublished: boolean; updating: boolean; noticeId: string | null
+  rescheduling: boolean; alreadyPublished: boolean; updating: boolean; noticeId: string | null
 }
 export const previewInvitation = (id: string) => apiGet<InvitationPreview>(`course-boards/${id}/invitation`)
 export const publishInvitation = (id: string, revision: number) => apiPost<{ id: string }>(`course-boards/${id}/invitation`, { revision })

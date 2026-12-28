@@ -17,6 +17,7 @@ datasource db {
 // ============================================================
 
 model Institution {
+  communityProfiles CommunityProfile[]
   courseBoards CourseBoard[]
   preparatoryPrograms PreparatoryProgram[]
 
@@ -95,6 +96,7 @@ model Institution {
 }
 
 model User {
+  communityProfiles CommunityProfile[]
   chairedCourseBoards CourseBoard[] @relation("CourseBoardChair")
   courseBoardEvidence CourseBoardEvidence[] @relation("CourseBoardUploader")
   preparatoryValues PreparatoryValue[]
@@ -3051,4 +3053,34 @@ model StopGameGuest {
 
   @@index([roomId])
   @@map("stop_game_guests")
+}
+
+model CommunityProfile {
+  publicId String @unique @default(uuid()) @map("public_id")
+  displayName String @default("") @map("display_name") @db.VarChar(80)
+  visible Boolean @default(false)
+  banks PlayBank[]
+  institutionId String @map("institution_id")
+  userId String @map("user_id")
+  subject String @default("") @db.VarChar(90)
+  bio String @default("") @db.VarChar(400)
+  sound Boolean @default(true)
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([institutionId, userId])
+  @@map("community_profiles")
+}
+
+model PlayBank {
+  id String @id @default(uuid())
+  institutionId String @map("institution_id")
+  userId String @map("user_id")
+  content Json
+  published Json?
+  publishedAt DateTime? @map("published_at")
+  revision Int @default(1)
+  author CommunityProfile @relation(fields: [institutionId, userId], references: [institutionId, userId], onDelete: Cascade)
+  @@index([institutionId, userId])
+  @@index([institutionId, publishedAt])
+  @@map("play_banks")
 }

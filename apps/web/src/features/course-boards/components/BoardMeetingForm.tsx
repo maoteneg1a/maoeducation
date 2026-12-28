@@ -22,23 +22,54 @@ export const BoardMeetingForm = forwardRef<BoardMeetingHandle, { board: BoardDat
   useEffect(() => { setDraft(board.meeting) }, [board.id, saved])
   const dirty = JSON.stringify(draft) !== saved
   const fail = (e: unknown) => toast.error(getErrorMessage(e))
-  async function persist() {
-    if (!dirty) return board.revision
-    const result = await saveMeeting(board.id, draft, board.revision)
+  const [proposal, setProposal] = useState<(MeetingDetails & { revision: number }) | null>(null)
+  function validateProposal() {
+    if (!proposal) return
+    if (proposal.revision !== board.revision) return 'La ficha cambió. Cierra esta ventana y revisa los datos.'
+    if (proposal.invitationDate > proposal.meetingDate) return 'La convocatoria debe tener fecha anterior o igual a la reunión.'
+    if (proposal.scheduledEndTime && proposal.scheduledEndTime <= proposal.startTime) return 'La finalización debe ser posterior al inicio.'
+    if (Date.parse(proposal.meetingDate + 'T' + proposal.startTime + ':00-05:00') <= Date.now()) return 'Elige una fecha y hora futuras (Ecuador continental).'
+    if (!board.invitation?.rescheduling && proposal.meetingDate === board.meeting.meetingDate &&
+      proposal.startTime === board.meeting.startTime && proposal.scheduledEndTime === board.meeting.scheduledEndTime)
+      return 'Cambia la fecha o el horario de la reunión.'
+  }
+  const proposalError = validateProposal()
+  const notice = board.invitation
+  const pendingChange = notice?.rescheduling && board.canPublishInvitation
+  const status = !notice ? board.hasDraft ? 'Borrador guardado' : 'Sin convocatoria'
+    : pendingChange ? 'Pendiente de reprogramación'
+    : notice.rescheduled ? 'Convocatoria reprogramada' : 'Convocatoria publicada'
+  async function persist(values = draft) {
+    if (JSON.stringify(values) === saved) return board.revision
+    const result = await saveMeeting(board.id, values, board.revision)
     setDraft(result.meeting)
     // Actualiza la ficha sin sustituir las notas que la persona está revisando.
-    qc.setQueryData<BoardData>(['course-boards', 'detail', board.id], (previous) => previous ? { ...previous, meeting: result.meeting, revision: result.revision } : previous)
+    qc.setQueryData<BoardData>(['course-boards', 'detail', board.id], (previous) => previous ? { ...previous, hasDraft: true, invitation: result.invitation, meeting: result.meeting, revision: result.revision } : previous)
     return result.revision
   }
   useImperativeHandle(ref, () => ({ saveIfNeeded: persist }))
-  const save = useMutation({ mutationFn: persist, onSuccess: () => { toast.success('Borrador guardado') }, onError: fail })
+  const save = useMutation({ mutationFn: () => persist(), onSuccess: () => { toast.success('Borrador guardado') }, onError: fail })
   const pdf = useMutation({ mutationFn: async (kind: 'CALL' | 'ATTENDANCE') => { await persist(); return meetingPdf(board.id, kind) }, onSuccess: ({ id }) => {
     qc.invalidateQueries({ queryKey: ['course-boards'] })
     openProtectedFile(`course-board-evidence/${id}`, 'documento-junta.pdf', { download: true }).catch(() => toast.error('El PDF está guardado en las evidencias de la junta'))
   }, onError: fail })
-  const preview = useMutation({ mutationFn: async () => { await persist(); return previewInvitation(board.id) }, onSuccess: setInvitation, onError: fail })
+  const preview = useMutation({
+    mutationFn: async () => {
+      const { revision: _revision, ...values } = proposal ?? { ...draft, revision: board.revision }
+      const revision = await persist(values)
+      setProposal(null)
+      const result = await previewInvitation(board.id)
+      if (revision !== result.revision) throw new Error('La junta cambió. Actualiza y revisa los datos.')
+      return result
+    },
+    onSuccess: setInvitation, onError: fail,
+  })
   const publish = useMutation({ mutationFn: () => publishInvitation(board.id, invitation!.revision), onSuccess: () => {
-    setInvitation(null); qc.invalidateQueries({ queryKey: ['course-boards'] }); toast.success('Convocatoria publicada en Avisos')
+    setInvitation(null)
+    qc.invalidateQueries({ queryKey: ['course-boards'] })
+    qc.invalidateQueries({ queryKey: ['announcements'] })
+    qc.invalidateQueries({ queryKey: ['announcement-tracking'] })
+    toast.success(invitation?.rescheduling ? 'Convocatoria reprogramada en Avisos' : 'Convocatoria publicada en Avisos')
   }, onError: fail })
   const pending = save.isPending || pdf.isPending || preview.isPending || publish.isPending
   useEffect(() => { onBusyChange(pending) }, [pending, onBusyChange])
@@ -53,6 +84,38 @@ export const BoardMeetingForm = forwardRef<BoardMeetingHandle, { board: BoardDat
     <TabsContent value="invitation" forceMount className="space-y-3 data-[state=inactive]:hidden">
     <section className="space-y-3 rounded-md border p-4">
       <h2 className="font-semibold">Convocatoria · {board.matrix.parallelName}</h2>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 p-4 text-sm">
+        <div className="space-y-1" role="status">
+          <strong className={pendingChange ? 'text-amber-700' : notice?.rescheduled ? 'text-blue-700' : notice ? 'text-emerald-700' : ''}>{status}</strong>
+          {notice?.publishedSchedule && <p>Horario en Avisos · {notice.publishedSchedule}</p>}
+          {notice?.needsUpdate && board.canPublishInvitation && <p>Hay cambios guardados sin publicar. Los convocados aún ven el aviso anterior.</p>}
+          {!notice && board.canPublishInvitation && <p>Completa los datos y revisa la convocatoria antes de enviarla.</p>}
+          {dirty && <p>Cambios sin guardar</p>}
+        </div>
+        {notice && board.canPublishInvitation && <Button disabled={busy} onClick={() => setProposal({ ...draft, revision: board.revision })}>Reprogramar convocatoria</Button>}
+      </div>
+      <Dialog open={!!proposal} onOpenChange={open => { if (!open && !busy) setProposal(null) }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Reprogramar convocatoria</DialogTitle></DialogHeader>
+          {proposal && <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (!busy && !proposalError) preview.mutate() }}>
+            <p className="text-sm">Horario en Avisos · {notice?.publishedSchedule}</p>
+            <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
+              {(['invitationDate', 'meetingDate', 'startTime', 'scheduledEndTime'] as const).map(key =>
+                <div key={key} className="space-y-1">
+                  <Label htmlFor={'new-' + key}>{{ invitationDate: 'Fecha de convocatoria', meetingDate: 'Nueva fecha de reunión', startTime: 'Hora de inicio', scheduledEndTime: 'Finalización prevista' }[key]}</Label>
+                  <Input id={'new-' + key} type={key.endsWith('Date') ? 'date' : 'time'} required={key !== 'scheduledEndTime'}
+                    value={proposal[key]} onChange={e => setProposal({ ...proposal, [key]: e.target.value })} />
+                </div>)}
+            </fieldset>
+            <p className="text-sm">Elige un horario futuro. Al revisar se guardará la ficha como borrador. El aviso cambiará cuando confirmes el envío.</p>
+            {proposalError && <p role="status" className="text-sm font-medium">{proposalError}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="outline" disabled={busy} onClick={() => setProposal(null)}>Cancelar</Button>
+              <Button type="submit" disabled={busy || !!proposalError}>Guardar y revisar</Button>
+            </div>
+          </form>}
+        </DialogContent>
+      </Dialog>
       <p className="my-3 text-sm text-muted-foreground">Una sola ficha completa los encabezados de convocatoria, asistencia y acta. Las firmas quedan en blanco para el papel.</p>
       <fieldset disabled={!board.canEditInvitation || busy} className="min-w-0 space-y-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -85,8 +148,8 @@ export const BoardMeetingForm = forwardRef<BoardMeetingHandle, { board: BoardDat
           {!!invitation.unlinked.length && <p className="text-sm">Sin cuenta vinculada: {invitation.unlinked.join(', ')}. Entrégales la convocatoria en PDF.</p>}
           <p className="text-sm text-muted-foreground">Se adjunta el PDF y se guarda una copia en las evidencias. Confirmar la invitación no registra asistencia real.</p>
           {invitation.alreadyPublished ? <Button asChild><Link to={`/announcements?notice=${invitation.noticeId}`}>Ver convocatoria publicada</Link></Button> : <>
-            {invitation.updating && <p className="text-sm">Se actualizará el mismo aviso. Los convocados deberán confirmar nuevamente los datos actualizados.</p>}
-            <Button disabled={publish.isPending} onClick={() => publish.mutate()}>{publish.isPending ? 'Publicando...' : invitation.updating ? 'Actualizar convocatoria' : 'Publicar convocatoria'}</Button>
+            {invitation.updating && <p className="text-sm">Se conservarán los PDF anteriores y se actualizará el mismo aviso. Los convocados deberán confirmar nuevamente los datos actualizados.</p>}
+            <Button disabled={publish.isPending} onClick={() => publish.mutate()}>{publish.isPending ? 'Publicando...' : invitation.rescheduling ? 'Confirmar reprogramación y notificar' : invitation.updating ? 'Actualizar convocatoria' : 'Publicar convocatoria'}</Button>
           </>}
         </div>}
       </DialogContent>

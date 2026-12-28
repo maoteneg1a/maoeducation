@@ -238,6 +238,37 @@ suite('course boards with PostgreSQL', () => {
     expect(await db.announcement.count({ where: { courseBoardId: boardId } })).toBe(1)
     expect(sendPushToUser).toHaveBeenCalledWith(teacher.userId, expect.objectContaining({ url: `/announcements?notice=${result.id}` }))
   })
+  it('reschedules on the same notice, preserving documents and requesting new confirmations only on publication', async () => {
+    const initial = await boards.boardDetail(school, secretary, boardId)
+    const date = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10)
+    const first = await boards.updateMeeting(school, secretary, boardId, {
+      revision: initial.revision, meeting: { ...initial.meeting, meetingDate: date, invitationDate: date },
+    })
+    const notice = await boards.publishInvitation(school, secretary, boardId, first.revision)
+    const current = await boards.boardDetail(school, secretary, boardId)
+    expect(current.invitation).toMatchObject({ rescheduling: false, rescheduled: false, needsUpdate: false })
+    await db.announcementRsvp.create({ data: { userId: teacher.userId, announcementId: notice.id, response: 'accepted' } })
+    const filter = { where: { announcementId: notice.id } }
+    const saved = await boards.updateMeeting(school, secretary, boardId, {
+      revision: current.revision, meeting: { ...current.meeting, startTime: '09:30' },
+    })
+    expect(saved.invitation).toMatchObject({ rescheduling: true, needsUpdate: true })
+    const preview = await boards.previewInvitation(school, secretary, boardId)
+    expect(preview.body).toContain('09:00')
+    expect(preview.body).toContain('09:30')
+    expect(await db.announcementRsvp.count(filter)).toBe(1)
+    await expect(boards.publishInvitation(school, secretary, boardId, current.revision)).rejects.toMatchObject({ statusCode: 409 })
+    expect(await boards.publishInvitation(school, secretary, boardId, saved.revision)).toEqual(notice)
+    expect(await db.announcementRsvp.count(filter)).toBe(0)
+    const updated = await boards.boardDetail(school, secretary, boardId)
+    expect(updated.invitation).toMatchObject({ rescheduling: false, rescheduled: true, needsUpdate: false })
+    expect(updated.evidence.filter(f => f.kind === 'CALL')).toHaveLength(2)
+    expect(sendPushToUser).toHaveBeenCalledWith(teacher.userId, expect.objectContaining({ title: 'Convocatoria reprogramada' }))
+    const correction = await boards.updateMeeting(school, secretary, boardId, {
+      revision: updated.revision, meeting: { ...updated.meeting, agenda: 'Revisión de notas' },
+    })
+    expect(correction.invitation).toMatchObject({ rescheduling: false, rescheduled: true, needsUpdate: true })
+  })
   it('does not leak disciplinary descriptions into the board', async () => {
     await db.disciplinaryIncident.create({ data: { institutionId: school, studentId, reportedBy: teacher.userId, incidentDate: new Date('2026-10-12'), category: 'Convivencia', description: 'Descripción reservada' } })
     const detail = await boards.boardDetail(school, authority, boardId)

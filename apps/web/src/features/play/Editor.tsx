@@ -15,21 +15,28 @@ import { ControllerArt } from './PlayArt'
 import { Bank, bankSchema, empty, importQuestions, promptFor } from './content'
 export function Editor({
   initial,
+  account = false,
+  saving = false,
   save,
   cancel,
 }: {
+  account?: boolean
+  saving?: boolean
   initial: Bank
   save: (bank: Bank) => void
   cancel: () => void
 }) {
-  const [bank, set] = useState(initial)
+  const [bank, set] = useState(() => ({
+    ...initial,
+    items: initial.items.map((q) => (q.options.length ? q : { ...q, options: empty().options })),
+  }))
   const [raw, paste] = useState('')
   const [message, report] = useState('')
   const [prompt, show] = useState('')
   const update = (index: number, q: Bank['items'][number]) =>
     set({ ...bank, items: bank.items.map((v, i) => (i === index ? q : v)) })
   return (
-    <section className="play-editor">
+    <section className="play-editor" aria-busy={saving}>
       <div className="play-banner editor-heading">
         <ControllerArt />
         <div className="editor-count">
@@ -112,45 +119,39 @@ export function Editor({
             value={q.text}
             onChange={(e) => update(i, { ...q, text: e.target.value })}
           />
-          {q.options.length ? (
-            <p>Pulsa la letra de la respuesta correcta.</p>
-          ) : (
-            <p>Reto oral · El docente evalúa la respuesta con el criterio de abajo.</p>
-          )}
-          {q.options.length > 0 && (
-            <div className="editor-options">
-              {q.options.map((s, j) => (
-                <div key={j} className="answer-card" data-selected={q.answer === j}>
-                  <button
-                    type="button"
-                    aria-label={'Marcar ' + 'ABCD'[j] + ' como correcta'}
-                    aria-pressed={q.answer === j}
-                    onClick={() => update(i, { ...q, answer: j })}
-                  >
-                    {'ABCD'[j]}
-                  </button>
-                  <input
-                    maxLength={150}
-                    aria-label={'Opción ' + 'ABCD'[j]}
-                    placeholder={'Opción ' + 'ABCD'[j]}
-                    value={s}
-                    onChange={(e) =>
-                      update(i, { ...q, options: q.options.map((v, k) => (k === j ? e.target.value : v)) })
-                    }
-                  />
-                  {q.answer === j && (
-                    <span className="correct-mark" title="Respuesta correcta">
-                      <Check size={17} strokeWidth={3} />
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
+          <p>Pulsa la letra de la respuesta correcta.</p>
+          <div className="editor-options">
+            {q.options.map((s, j) => (
+              <div key={j} className="answer-card" data-selected={q.answer === j}>
+                <button
+                  type="button"
+                  aria-label={'Marcar ' + 'ABCD'[j] + ' como correcta'}
+                  aria-pressed={q.answer === j}
+                  onClick={() => update(i, { ...q, answer: j })}
+                >
+                  {'ABCD'[j]}
+                </button>
+                <input
+                  maxLength={150}
+                  aria-label={'Opción ' + 'ABCD'[j]}
+                  placeholder={'Opción ' + 'ABCD'[j]}
+                  value={s}
+                  onChange={(e) =>
+                    update(i, { ...q, options: q.options.map((v, k) => (k === j ? e.target.value : v)) })
+                  }
+                />
+                {q.answer === j && (
+                  <span className="correct-mark" title="Respuesta correcta">
+                    <Check size={17} strokeWidth={3} />
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
           <div className="answer-note">
             <Lightbulb size={20} />
             <input
-              placeholder={q.options.length ? 'Explicación opcional' : 'Criterio de evaluación'}
+              placeholder="Explicación opcional"
               maxLength={300}
               value={q.note}
               onChange={(e) => update(i, { ...q, note: e.target.value })}
@@ -173,6 +174,7 @@ export function Editor({
           </button>
         )}
         <button
+          disabled={saving}
           className="primary"
           onClick={() => {
             const result = bankSchema.safeParse(bank)
@@ -181,15 +183,18 @@ export function Editor({
               const i = result.error.issues[0].path[1]
               alert(
                 typeof i === 'number'
-                  ? 'Revisa la pregunta ' + (i + 1) + ' y sus opciones o criterio de evaluación.'
+                  ? 'Revisa la pregunta ' + (i + 1) + ' y sus cuatro opciones.'
                   : 'Escribe un título.',
               )
             }
           }}
         >
-          <Save size={17} /> Guardar en este dispositivo
+          <Save size={17} />{' '}
+          {saving ? 'Guardando…' : account ? 'Guardar en mi cuenta' : 'Guardar en este dispositivo'}
         </button>
-        <button onClick={cancel}>Cancelar</button>
+        <button disabled={saving} onClick={cancel}>
+          Cancelar
+        </button>
       </div>
     </section>
   )

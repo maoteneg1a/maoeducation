@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify'
 
 export async function registerRoutes(app: FastifyInstance) {
+  app.register(import('../../modules/play/community.routes'), { prefix: '/api/v1/community' })
   app.register(import('../../modules/mobile/mobile-policy.routes'), { prefix: '/api/v1' })
   app.register((await import('../../modules/stop-game/stop-game.routes')).default, { prefix: '/api/v1' })
   app.register((await import('../../modules/play/play.routes')).default, { prefix: '/api/v1' })
