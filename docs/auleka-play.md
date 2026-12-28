@@ -7,7 +7,8 @@ La ruta pública `/play` funciona sin cuenta. El docente elige un banco, una din
 1. En la computadora conectada al proyector, abrir `/play/pantalla`.
 2. En el celular, abrir `/play` en el mismo sitio, seleccionar un banco y pulsar **Elegir juego**. Elegir **Gran carrera**, indicar la cantidad de equipos y pulsar **Jugar**.
 3. Pulsar Conectar pantalla en el celular y escribir el código en la computadora. Ambos dispositivos deben alcanzar la misma aplicación y API. Una dirección de localhost solo sirve en la propia computadora.
-4. Marcar A, B, C o D por alumno o equipo. Se puede cambiar la opción o tocarla otra vez para borrarla. Al revelar se suman los puntos de cada acierto. Las respuestas en blanco quedan en cero. Se puede corregir el puntaje antes de avanzar.
+4. En el celular, elegir el equipo o alumno y tocar su respuesta A, B, C o D. Tocar la misma opción la borra. Usar **Siguiente pendiente** para pasar a otro participante o registrar las respuestas en la lista del docente. Si alguien no contestó, marcar **Sin respuesta** para asignar cero. **Revelar respuesta** se habilita al completar todos los registros.
+   Al revelar, se muestra la respuesta correcta en verde con ✓ y las opciones incorrectas elegidas en rojo con ✕. El proyector no recibe nombres de alumnos ni qué opción seleccionó cada uno. El docente puede corregir la letra antes de avanzar. Los puntos se recalculan sin sumarlos dos veces.
 5. Al terminar, pulsar Salir para cerrar la sala. Se puede iniciar otra dinámica con el mismo contenido.
 
 ## Contenido

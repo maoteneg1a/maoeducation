@@ -55,6 +55,20 @@ describe('Auleka Play', () => {
     const payload = { ...view, teams: Array.from({ length: count }, () => view.teams[0]) }
     expect((await app.inject({ url: '/play', method: 'POST', payload })).statusCode).toBe(400)
   })
+  it('shows only distinct incorrect options after revealing the answer', async () => {
+    const answer = { ...view, phase: 'answer', question: { ...question, answer: 3 }, wrongOptions: [0, 2] }
+    const response = await app.inject({ url: '/play', method: 'POST', payload: answer })
+    expect(response.statusCode).toBe(200)
+    expect((await app.inject('/play/' + response.json().code)).json()).toEqual(answer)
+    for (const payload of [
+      { ...view, wrongOptions: [1] },
+      { ...answer, wrongOptions: [3] },
+      { ...answer, wrongOptions: [1, 1] },
+      { ...answer, wrongOptions: ['Ana'] },
+    ]) {
+      expect((await app.inject({ url: '/play', method: 'POST', payload })).statusCode).toBe(400)
+    }
+  })
   it('rejects a leaked key or private note before reveal', async () => {
     for (const extra of [{ answer: 3 }, { note: '4' }, { bank: [] }]) {
       expect(
