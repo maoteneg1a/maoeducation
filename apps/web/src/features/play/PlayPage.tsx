@@ -1,7 +1,11 @@
+import { useLibrary, saveResource, type Library } from './community'
+import { apiPut } from '@/shared/lib/api-client'
+import { toast } from 'sonner'
+import { usePlaySound } from './PlaySound'
 import { useLayoutEffect, useMemo, useState } from 'react'
 import { Link, useParams, useLocation } from 'react-router-dom'
 import { Monitor, Plus, Gamepad2, Users, LibraryBig, Check } from 'lucide-react'
-import { Bank, empty, key, samples, savedBanks, topicBank } from './content'
+import { Bank, empty, key, samples, savedBanks } from './content'
 import { Board, Frame, Game, games, Projector, useScreen } from './display'
 import { Editor } from './Editor'
 import { useAuthStore } from '@/store/auth.store'
@@ -18,20 +22,40 @@ const choices = [
   { id: 'corners', description: 'Cada alumno elige su esquina y suma puntos.' },
 ] as const
 type Round = { used: number[]; phase: Frame['phase']; points: number; scores: number[]; awarded: number[] }
-function Teacher({ institutional = false }: { institutional?: boolean }) {
+function Teacher({ library }: { library?: Library }) {
+  const institutional = !!library
   const user = useAuthStore((s) => s.user)
+  const sound = usePlaySound(
+    library && {
+      sound: library.sound,
+      save: async (sound) => {
+        try {
+          await apiPut('community/sound', { sound })
+        } catch {
+          toast.error('El sonido cambió solo para esta sesión. No se pudo sincronizar.')
+        }
+      },
+    },
+  )
   const historyKey =
     'auleka.play.history.v1.' + (institutional ? user?.institutionId + '.' + user?.id : 'free')
   const { state } = useLocation()
   const [events, recognize] = useState<Recognition[]>([])
   const [recorded, mark] = useState(true)
-  const [topic, writeTopic] = useState('')
   const [onlyGroups, groupMode] = useState(false)
   const bankKey = institutional ? key + '.' + user?.institutionId + '.' + user?.id : key
-  const [saved, store] = useState(() => savedBanks(bankKey))
-  const [index, select] = useState(0)
+  const [local, store] = useState(() => savedBanks(bankKey))
+  const [cloud, setCloud] = useState(library?.banks ?? [])
+  const [saving, setSaving] = useState(false)
+  const saved = [...cloud.map((b) => b.content), ...local]
+  const [index, select] = useState(() => {
+    const pos = cloud.findIndex((b) => b.id === state?.bankId)
+    return pos === -1 ? 0 : samples.length + pos
+  })
   const [draft, edit] = useState<Bank | undefined>(() =>
-    institutional && typeof state?.playTopic === 'string' ? topicBank(state.playTopic) : undefined,
+    institutional && typeof state?.playTopic === 'string'
+      ? { title: state.playTopic.trim().slice(0, 90), items: [empty()] }
+      : undefined,
   )
   const [game, choose] = useState<Game>('race')
   const [quantity, size] = useState('')
@@ -62,6 +86,7 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
   const [answers, setAnswers] = useState<(number | undefined)[]>([])
   const [round, set] = useState<Round>()
   const bank = [...samples, ...saved][index]
+  const incomplete = bank.items.some((item) => !item.options.length)
   const q = round && bank.items[round.used[round.used.length - 1]]
   const results = round?.phase === 'end' ? events : undefined
   const view = useMemo<Frame | null>(
@@ -102,7 +127,8 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
     }
   }, [draft, round?.phase, round?.used.length])
   function start() {
-    if (!ready) return
+    if (!ready || incomplete) return
+    sound.play('start')
     recognize([])
     setAnswers([])
     const boxes = game === 'boxes'
@@ -118,8 +144,26 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
     return (
       <Editor
         initial={draft}
+        saving={saving}
+        account={institutional}
         cancel={() => edit(undefined)}
-        save={(value) => {
+        save={async (value) => {
+          if (library) {
+            const existing = draft === bank ? cloud[index - samples.length] : undefined
+            setSaving(true)
+            try {
+              const result = await saveResource(value, existing)
+              setCloud(existing ? cloud.map((b) => (b.id === existing.id ? result : b)) : [...cloud, result])
+              if (!existing) select(samples.length + cloud.length)
+              edit(undefined)
+              toast.success('Banco guardado en tu cuenta. Los cambios son privados.')
+            } catch {
+              toast.error('No se pudo guardar. Revisa tu conexión o si el banco cambió en otro dispositivo.')
+            } finally {
+              setSaving(false)
+            }
+            return
+          }
           const next = [...saved]
           const pos = index >= samples.length && draft === bank ? index - samples.length : next.length
           next[pos] = value
@@ -140,7 +184,8 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
     const respondents = individual ? players.map((m, i) => i + 1 + '. ' + m.name) : labels
     function reveal() {
       if (!round || !q || round.phase !== 'question') return
-      const awarded = q.options.length ? answers.flatMap((answer, i) => (answer === q.answer ? [i] : [])) : []
+      sound.play('reveal')
+      const awarded = answers.flatMap((answer, i) => (answer === q.answer ? [i] : []))
       set({
         ...round,
         phase: 'answer',
@@ -151,6 +196,7 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
     function advance() {
       if (!round || !view) return
       setAnswers([])
+      if (last) sound.play('finish')
       if (last)
         mark(
           remember(historyKey, {
@@ -174,6 +220,7 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
     return (
       <>
         <div className="spread">
+          {sound.control}
           {room ? (
             <span>
               En /play/pantalla usa <b>{room.code}</b>
@@ -201,14 +248,15 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
         )}
         <Board
           view={view}
-          open={(i) =>
+          open={(i) => {
+            sound.play('box')
             set({
               ...round,
               used: [...round.used, i],
               phase: 'question',
               points: (1 + Math.floor(Math.random() * 3)) * 100,
             })
-          }
+          }}
         />
         {roster && (
           <Participation
@@ -227,48 +275,45 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
             <details>
               <summary>Solo docente · Consultar respuesta</summary>
               <p>
-                {q.options.length > 0 && 'ABCD'[q.answer] + ' · ' + q.options[q.answer] + ' — '}
+                {'ABCD'[q.answer] + ' · ' + q.options[q.answer] + ' — '}
                 {q.note}
               </p>
             </details>
-            {!!q.options.length && (
-              <>
-                <h3>Respuestas · Solo docente</h3>
-                <p>
-                  Marca una opción por {individual ? 'alumno' : 'equipo'}. Al revelar, cada acierto suma{' '}
-                  {round.points} puntos. Toca otra vez para borrar.
-                </p>
-                <div className="play-answers">
-                  {respondents.map((name, i) => (
-                    <div key={i}>
-                      <b>{name}</b>
-                      <span>
-                        {q.options.map((option, j) => (
-                          <button
-                            key={j}
-                            title={option}
-                            aria-label={name + ' · ' + 'ABCD'[j]}
-                            aria-pressed={answers[i] === j}
-                            onClick={() => {
-                              const next = answers.slice()
-                              next[i] = answers[i] === j ? undefined : j
-                              setAnswers(next)
-                            }}
-                          >
-                            {'ABCD'[j]}
-                          </button>
-                        ))}
-                      </span>
-                    </div>
-                  ))}
+
+            <h3>Respuestas · Solo docente</h3>
+            <p>
+              Marca una opción por {individual ? 'alumno' : 'equipo'}. Al revelar, cada acierto suma{' '}
+              {round.points} puntos. Toca otra vez para borrar.
+            </p>
+            <div className="play-answers">
+              {respondents.map((name, i) => (
+                <div key={i}>
+                  <b>{name}</b>
+                  <span>
+                    {q.options.map((option, j) => (
+                      <button
+                        key={j}
+                        title={option}
+                        aria-label={name + ' · ' + 'ABCD'[j]}
+                        aria-pressed={answers[i] === j}
+                        onClick={() => {
+                          const next = answers.slice()
+                          next[i] = answers[i] === j ? undefined : j
+                          setAnswers(next)
+                        }}
+                      >
+                        {'ABCD'[j]}
+                      </button>
+                    ))}
+                  </span>
                 </div>
-                <p>
-                  {answers.filter((a) => a !== undefined).length} de {respondents.length} respuestas
-                </p>
-              </>
-            )}
+              ))}
+            </div>
+            <p>
+              {answers.filter((a) => a !== undefined).length} de {respondents.length} respuestas
+            </p>
             <button className="primary" onClick={reveal}>
-              {q.options.length ? 'Revelar respuesta' : 'Mostrar criterio'}
+              Revelar respuesta
             </button>
           </section>
         )}
@@ -277,11 +322,7 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
             <h3>
               {round.awarded.length} aciertos de {respondents.length}
             </h3>
-            <p>
-              {q?.options.length
-                ? 'Puntos asignados al revelar. Toca para corregir.'
-                : 'Marca quién cumplió el criterio.'}
-            </p>
+            <p>Puntos asignados al revelar. Toca para corregir.</p>
             <div className="play-review">
               {respondents.map((name, i) => {
                 const on = round.awarded.includes(i)
@@ -298,8 +339,8 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
                     }
                   >
                     {on ? '✓ ' : ''}
-                    {name} {q?.options.length ? '· ' + ('ABCD'[answers[i] ?? -1] ?? 'Sin respuesta') : ''} ·{' '}
-                    {on ? '+' + round.points : '0'} pts
+                    {name} · {'ABCD'[answers[i] ?? -1] ?? 'Sin respuesta'} · {on ? '+' + round.points : '0'}{' '}
+                    pts
                   </button>
                 )
               })}
@@ -471,6 +512,9 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
               {[...samples, ...saved].map((b, i) => (
                 <option key={i} value={i}>
                   {b.title} · {b.items.length}
+                  {library &&
+                    i >= samples.length &&
+                    (i < samples.length + cloud.length ? ' · Mi cuenta' : ' · Este dispositivo')}
                 </option>
               ))}
             </select>
@@ -480,19 +524,20 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
             <button disabled={loadingRoster} onClick={() => edit({ title: '', items: [empty()] })}>
               <Plus size={16} /> Crear o importar
             </button>
-            <details>
-              <summary>Generar retos orales por tema</summary>
-              <input
-                placeholder="Tema de la clase"
-                value={topic}
-                maxLength={90}
-                onChange={(e) => writeTopic(e.target.value)}
-              />
-              <button disabled={!topic.trim() || loadingRoster} onClick={() => edit(topicBank(topic))}>
-                Preparar cinco retos
-              </button>
-            </details>
-            <button className="primary" disabled={loadingRoster || !ready} onClick={start}>
+            {incomplete && (
+              <p role="status">
+                Este banco conserva preguntas sin opciones. En «Revisar y editar», completa las cuatro
+                opciones y marca la correcta antes de jugar.
+              </p>
+            )}
+            {library && index >= samples.length + cloud.length && (
+              <p>
+                Este banco está en este dispositivo. Para copiarlo a tu cuenta, abre «Revisar y editar» y
+                guárdalo.
+              </p>
+            )}
+            {sound.control}
+            <button className="primary" disabled={loadingRoster || !ready || incomplete} onClick={start}>
               Jugar · {games[game]} →
             </button>
             <p>
@@ -507,6 +552,16 @@ function Teacher({ institutional = false }: { institutional?: boolean }) {
   )
 }
 export function ClassPlayPage() {
+  const library = useLibrary()
+  const user = useAuthStore((s) => s.user)
+  if (library.isLoading) return <p>Cargando tus bancos…</p>
+  if (!library.data)
+    return (
+      <div>
+        No se pudo abrir tu biblioteca. <button onClick={() => library.refetch()}>Reintentar</button> ·{' '}
+        <Link to="/play">Jugar sin cuenta</Link>
+      </div>
+    )
   return (
     <section className="auleka-play embedded">
       <div className="shell">
@@ -514,6 +569,7 @@ export function ClassPlayPage() {
           <strong>
             Auleka <em>Play</em>
           </strong>
+          <Link to="/aula/community">Auleka Community</Link>
           <Link to="/play" target="_blank">
             Abrir Play independiente ↗
           </Link>
@@ -522,7 +578,7 @@ export function ClassPlayPage() {
             Proyector
           </a>
         </header>
-        <Teacher institutional />
+        <Teacher key={user?.institutionId + '/' + user?.id} library={library.data} />
       </div>
     </section>
   )

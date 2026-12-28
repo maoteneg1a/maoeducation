@@ -21,8 +21,7 @@ const frame = z
         text: z.string().max(300),
         options: z
           .array(z.string().max(150))
-          .max(4)
-          .refine((a) => a.length === 0 || a.length === 4),
+          .length(4),
         answer: z.number().int().min(0).max(3).optional(),
         note: z.string().max(300).optional(),
       })

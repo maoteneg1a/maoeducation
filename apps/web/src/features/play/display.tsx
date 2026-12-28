@@ -216,16 +216,10 @@ export function Board({ view: v, open }: { view: Frame; open?: (n: number) => vo
         q && (
           <>
             <small>
-              {v.game === 'corners' && q.options.length > 0 ? 'Ve a la esquina de tu respuesta · ' : ''}
+              {v.game === 'corners' ? 'Ve a la esquina de tu respuesta · ' : ''}
               {v.points} puntos
             </small>
             <h2>{q.text}</h2>
-            {!q.options.length && v.game === 'corners' && (
-              <p>
-                Elige cómo responder en tu esquina. A · Explica, B · Dibuja, C · Representa, D · Da un
-                ejemplo.
-              </p>
-            )}
             <div className="options">
               {q.options.map((s, i) => (
                 <div key={i} className={q.answer === undefined ? '' : q.answer === i ? 'right' : 'dim'}>
