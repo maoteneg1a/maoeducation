@@ -43,8 +43,8 @@ export default async function courseBoardRoutes(app: FastifyInstance) {
     const buffer = await file.toBuffer()
     return reply.code(201).send(await boards.uploadBoardEvidence(req.user.institutionId, actorOf(req.user), req.params.id, { filename: file.filename, mimetype: file.mimetype, buffer }, req.query.signed === 'true'))
   })
-  app.get<{ Params: { id: string } }>('/course-board-evidence/:id', { schema: { params } }, async (req, reply) => {
-    const file = await boards.boardFile(req.user.institutionId, actorOf(req.user), req.params.id)
+  app.get<{ Params: { id: string }; Querystring: { layout?: string } }>('/course-board-evidence/:id', { schema: { params } }, async (req, reply) => {
+    const file = await boards.boardFile(req.user.institutionId, actorOf(req.user), req.params.id, req.query.layout === 'current')
     const stream = file.buffer ?? await storage.getStream(file.storedName)
     if (!stream) throw new NotFoundError('El archivo no está disponible')
     reply.header('Content-Type', file.mimeType)

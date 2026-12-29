@@ -17,7 +17,7 @@ import { BoardConsolidated } from '../components/BoardConsolidated'
 
 function useOptions(yearId?: string) { return useQuery({ queryKey: ['course-boards', 'options', yearId], queryFn: () => api.getBoardOptions(yearId) }) }
 const date = (value: string) => new Intl.DateTimeFormat('es-EC', { timeZone: 'America/Guayaquil', dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
-function download(id: string, name: string) { return openProtectedFile(`course-board-evidence/${id}`, name, { download: true }).catch(() => toast.error('El documento quedó guardado. Descárgalo desde las evidencias de la junta')) }
+function download(id: string, name: string, currentLayout = false) { return openProtectedFile(`course-board-evidence/${id}${currentLayout ? '?layout=current' : ''}`, name, { download: true }).catch(() => toast.error('El documento quedó guardado. Descárgalo desde las evidencias de la junta')) }
 
 export function CourseBoardsPage() {
   const [yearId, setYearId] = useState('')
@@ -79,7 +79,7 @@ export function CourseBoardDetailPage() {
   useEffect(() => { if (board) setConclusions(board.conclusions) }, [board?.id, board?.conclusions])
   const refresh = () => qc.invalidateQueries({ queryKey: ['course-boards'] })
   const fail = (e: unknown) => toast.error(getErrorMessage(e))
-  const consolidated = useMutation({ mutationFn: () => api.consolidatedPdf(id), onSuccess: ({ id: fileId }) => { refresh(); download(fileId, 'consolidado.pdf') }, onError: fail })
+  const consolidated = useMutation({ mutationFn: () => api.consolidatedPdf(id), onSuccess: ({ id: fileId }) => { refresh(); download(fileId, 'consolidado.pdf', true) }, onError: fail })
   const close = useMutation({ mutationFn: async () => {
     const reviewedHash = board!.matrixHash
     const revision = await meetingForm.current?.saveIfNeeded() ?? board!.revision

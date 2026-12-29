@@ -164,3 +164,15 @@ export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: Board
     doc.end()
   })
 }
+
+export function renderArchivedMinutes(archive: {
+  matrix: BoardSnapshot
+  conclusions: string
+  reports?: Array<{ snapshot: BoardReportDocument }>
+}) {
+  return buildBoardPdf(archive.matrix, {
+    conclusions: archive.conclusions,
+    chairName: archive.matrix.chairName,
+    reports: archive.reports?.map(report => report.snapshot),
+  })
+}

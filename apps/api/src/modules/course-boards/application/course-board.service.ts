@@ -16,7 +16,7 @@ import { extractReportsFlow } from '../../../shared/domain/reports-flow'
 import { boardConfig, boardConfigSchema, reportInputSchema, type BoardConfig } from '../domain/course-board-config'
 import type { BoardSnapshot, BoardReportDocument } from '../domain/course-board.types'
 import { buildBoardSnapshot } from './course-board-snapshot'
-import { buildBoardPdf } from './course-board-pdf'
+import { buildBoardPdf, renderArchivedMinutes } from './course-board-pdf'
 
 const person = { id: true, profile: { select: { firstName: true, lastName: true } } } as const
 const name = (p: { firstName: string; lastName: string } | null) => p ? `${p.lastName} ${p.firstName}`.trim() : 'Sin nombre'
@@ -418,10 +418,16 @@ export async function uploadBoardEvidence(institutionId: string, actor: Actor, i
   return saveEvidence(institutionId, actor, board, { label: fileName.slice(0, 200), kind: 'UPLOAD', buffer: file.buffer, mimeType: file.mimetype, fileName, isSigned: signed })
 }
 
-export async function boardFile(institutionId: string, actor: Actor, id: string) {
+export async function boardFile(institutionId: string, actor: Actor, id: string, currentLayout = false) {
   const file = await prisma.courseBoardEvidence.findFirst({ where: { id, board: { institutionId } } })
   if (!file) throw new NotFoundError('Documento no encontrado')
   const { board } = await accessibleBoard(institutionId, actor, file.boardId)
+  if (currentLayout && file.kind === 'MINUTES') {
+    const archive = file.snapshot as unknown as Parameters<typeof renderArchivedMinutes>[0] | null
+    if (archive?.matrix && typeof archive.conclusions === 'string') {
+      return { ...file, buffer: await renderArchivedMinutes(archive) }
+    }
+  }
   const report = file.kind === 'REPORT' ? file.snapshot as unknown as BoardReportDocument | null : null
   if (report && report.pdfFormatVersion !== 2) {
     // Recompone el formato desde el texto archivado: no crea otro informe ni modifica el original.

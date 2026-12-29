@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import PDFDocument from 'pdfkit'
+import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_BOARD_CONFIG } from '../domain/course-board-config'
 import type { BoardSnapshot } from '../domain/course-board.types'
-import { buildBoardPdf } from './course-board-pdf'
+import { buildBoardPdf, renderArchivedMinutes } from './course-board-pdf'
 
 export const sampleBoard: BoardSnapshot = {
   institutionName: 'Institución de ejemplo', parallelName: 'Octavo A', yearName: '2026-2027', periodName: 'Primer período', tutorName: 'Pérez Ana', generatedAt: '2026-11-12T17:00:00Z', config: DEFAULT_BOARD_CONFIG,
@@ -39,4 +40,25 @@ describe('printable course board documents', () => {
     const pdf = await buildBoardPdf(preparatory)
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-')
   })
+})
+
+it('reprints archived minutes with ordered grades, behavior and original conclusions', async () => {
+  const names = ['Cívica y acompañamiento integral en el aula', 'Robótica', 'Lengua y Literatura']
+  const matrix = {
+    ...sampleBoard,
+    subjects: names.map((name, i) => ({ ...sampleBoard.subjects[i], name })),
+    rows: [{ ...sampleBoard.rows[0], behavior: 'A+' }],
+  }
+  const text = vi.spyOn(PDFDocument.prototype, 'text')
+  try {
+    await renderArchivedMinutes({ matrix, conclusions: 'Acuerdo original', reports: [] })
+    const calls = text.mock.calls.map(args => String(args[0]))
+    const start = calls.indexOf('Lengua y Literatura')
+    expect(calls.slice(start, start + 4)).toEqual([names[2], names[1], names[0], 'Comportamiento'])
+    expect(calls.slice(start + 6, start + 10)).toEqual(['8.00', '8.00 *', '0.00', 'A+'])
+    expect(calls).toContain('Acuerdo original')
+    expect(matrix.subjects.map(subject => subject.name)).toEqual(names)
+  } finally {
+    text.mockRestore()
+  }
 })
