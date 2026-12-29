@@ -14,7 +14,7 @@ const subjects = [
 
 export function subjectPosition(name: string) {
   const normalized = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f.]/g, '').trim().replace(/\s+/g, ' ')
-  if (/^acompanamiento\b/.test(normalized)) return subjects.length + 1
+  if (/^(civica y )?acompanamiento\b/.test(normalized)) return subjects.length + 1
   const index = subjects.findIndex(pattern => pattern.test(normalized))
   return index < 0 ? subjects.length : index
 }
