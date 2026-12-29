@@ -109,7 +109,7 @@ export function UploadReceiptDialog({ open, onClose, offer }: Props) {
         <DialogHeader>
           <DialogTitle>Enviar comprobante</DialogTitle>
           <DialogDescription>
-            Sube el comprobante {offer ? (offer.code === 'starter' ? 'de Starter' : 'de Pro') : 'de la transferencia'}. Revisamos el pago y activamos tu cuenta.
+            Sube el comprobante {offer ? (offer.code === 'first_year' ? 'del primer año de Auleka Docente' : 'de renovación de Auleka Docente') : 'de la transferencia'}. Revisamos el pago y activamos tu cuenta.
           </DialogDescription>
         </DialogHeader>
 

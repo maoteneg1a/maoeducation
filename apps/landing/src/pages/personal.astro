@@ -12,8 +12,8 @@ const whatsappUrl = `https://wa.me/?text=${shareText}`
 ---
 
 <Layout
-  title="Auleka Starter para docentes | Notas, Excel y juegos en clase"
-  description="Importa tu lista de Excel, genera boletines y gamifica tus clases con Auleka Play. Compara Starter y Pro para cargar notas en Educa Ecuador."
+  title="Auleka Docente | Notas, Excel y juegos en clase"
+  description="Importa tu lista de Excel, genera boletines y gamifica tus clases con Auleka Play. Prepara tus notas para Educa Ecuador con un solo plan anual."
 >
   <!-- Header -->
   <header class="sticky top-0 z-40 border-b border-slate-100 bg-white/90 backdrop-blur">
@@ -24,7 +24,7 @@ const whatsappUrl = `https://wa.me/?text=${shareText}`
       </a>
       <nav class="hidden items-center gap-7 text-sm font-medium text-slate-600 lg:flex">
         <a href="#como-funciona" class="hover:text-brand-blue">Cómo funciona</a>
-        <a href="#planes" class="hover:text-brand-blue">Planes</a>
+        <a href="#planes" class="hover:text-brand-blue">Plan anual</a>
         <a href="#funciones" class="hover:text-brand-blue">Funciones</a>
         <a href="/" class="hover:text-brand-blue">Para instituciones</a>
       </nav>
@@ -64,12 +64,12 @@ const whatsappUrl = `https://wa.me/?text=${shareText}`
           <p class="mt-5 max-w-lg text-lg leading-relaxed text-slate-600">
             Trae tu lista de Excel, registra las notas una vez y úsalas para generar boletines y preparar la carga a Educa Ecuador. ¿Toca repasar? Convierte tus preguntas en un juego por equipos.
           </p>
-          <p data-starter class="mt-6 text-xl font-bold text-slate-950">Starter · Plan anual docente</p>
+          <p data-docente class="mt-6 text-xl font-bold text-slate-950">Auleka Docente · Plan anual</p>
           <div class="mt-5 flex flex-wrap items-center gap-5">
             <a href={registerUrl} class="rounded-xl bg-brand-blue px-6 py-3.5 font-bold text-white shadow-lg shadow-blue-200 hover:bg-brand-blue-dark">Crear mi aula gratis →</a>
-            <a href="#planes" class="font-bold text-brand-blue hover:underline">Comparar planes ↓</a>
+            <a href="#planes" class="font-bold text-brand-blue hover:underline">Ver plan anual ↓</a>
           </div>
-          <p class="mt-4 text-sm text-slate-600">Prueba Pro 15 días. Luego tú decides si continúas.</p>
+          <p class="mt-4 text-sm text-slate-600">Prueba Auleka 15 días. Luego tú decides si continúas.</p>
         </div>
 
         <!-- Mockup -->
@@ -263,15 +263,11 @@ const whatsappUrl = `https://wa.me/?text=${shareText}`
           {[
             {
               q: '¿Cuánto cuesta después de los 15 días?',
-              a: 'Consulta los precios anuales de Starter y Pro en la sección de planes. Solo pagas si decides continuar.'
+              a: 'En el plan anual verás el valor del primer año y cuánto cuesta renovar desde el segundo. No hay cobros automáticos.'
             },
             {
-              q: '¿Puedo seguir jugando si ya guardé dos bancos este mes?',
-              a: 'Sí. Puedes jugar y editar los bancos que ya tienes. El cupo mensual de Starter se aplica a los bancos nuevos, incluidas las copias de Community.'
-            },
-            {
-              q: '¿Una materia en dos paralelos cuenta dos veces?',
-              a: 'Cuenta una vez. Starter permite activar dos materias distintas por año lectivo. Puedes revisar las notas sin gastar cupos. La materia se activa al confirmar la preparación del envío, incluso si después falla el conector.'
+              q: '¿Cuántas materias y bancos de preguntas puedo usar?',
+              a: 'Puedes preparar notas de todas tus materias en Educa Ecuador y guardar tantos bancos de preguntas como quieras en Play.'
             },
             {
               q: '¿Qué pasa si no pago?',

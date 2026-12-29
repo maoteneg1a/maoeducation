@@ -25,7 +25,7 @@ export default async function platformSubscriptionRoutes(app: FastifyInstance) {
   app.get('/platform/personal-pricing', owner, async () => repo.getPricing())
   app.put('/platform/personal-pricing', owner, async req => {
     const parsed = pricingSchema.safeParse(req.body)
-    if (!parsed.success) throw new BadRequestError('Revisa el orden de precios y los tres enlaces distintos de ppls.me')
+    if (!parsed.success) throw new BadRequestError('Revisa los precios de primer año y renovación y los dos enlaces distintos de ppls.me')
     const result = await repo.savePricing(parsed.data)
     req.log.info({ adminId: req.platformAdmin.sub }, 'Precios personales actualizados')
     return result

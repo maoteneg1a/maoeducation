@@ -1,4 +1,3 @@
-import { consumePlan, planUsage } from '../subscription/application/plan-usage'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
@@ -102,10 +101,8 @@ export default async function communityRoutes(app: FastifyInstance) {
         where: { institutionId_userId: owner(req) },
         select: { ...privateFields, banks: { select: bankFields, orderBy: { id: 'asc' } } },
       })
-      const usage = await planUsage(prisma, req.user.institutionId)
       return {
         ...(account ?? { publicId: null, displayName: '', subject: '', bio: '', visible: false, sound: true, banks: [] }),
-        quota: usage && { ...usage.play, limit: usage.playBanksPerMonth },
       }
     })
     privateApi.put('/profile', async (req) => {
@@ -139,13 +136,9 @@ export default async function communityRoutes(app: FastifyInstance) {
     privateApi.post('/banks', async (req) => {
       const content = parse(bank, req.body)
       const who = owner(req)
-      return prisma.$transaction(async tx => {
-        const usage = await consumePlan(tx, who.institutionId, { kind: 'bank' })
-        const created = await tx.playBank.create({
-          data: { content, author: { connectOrCreate: { where: { institutionId_userId: who }, create: who } } },
-          select: bankFields,
-        })
-        return { ...created, quota: usage && { ...usage.play, limit: usage.playBanksPerMonth } }
+      return prisma.playBank.create({
+        data: { content, author: { connectOrCreate: { where: { institutionId_userId: who }, create: who } } },
+        select: bankFields,
       })
     })
     privateApi.put('/banks/:id', async (req) => {

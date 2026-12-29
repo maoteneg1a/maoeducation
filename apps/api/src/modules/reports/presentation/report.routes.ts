@@ -1,4 +1,3 @@
-import { consumePlan, planUsage } from '../../subscription/application/plan-usage'
 import { buildAttendanceConsolidatedPdf } from '../application/services/attendance-consolidated-pdf.service'
 import { getAttendanceConsolidated, getAttendanceConsolidatedOptions } from '../application/services/attendance-consolidated.service'
 import { preparatoryTeacherScope } from '../../preparatoria/domain/preparatoria-scope'
@@ -221,11 +220,6 @@ export default async function reportRoutes(app: FastifyInstance) {
   )
 
   const reportAccess = [requirePermission('reports', 'read')]
-  app.get('/reports/educa-quota', { preHandler: reportAccess }, async req => {
-    const usage = await planUsage(prisma, req.user.institutionId)
-    return usage ? { limit: usage.educaSubjectsPerYear, subjects: usage.subjects } : { limit: null, subjects: {} }
-  })
-
   app.post<{ Body: GradesReportQuery }>('/reports/educa-export', {
     preHandler: reportAccess,
     schema: { body: {
@@ -247,9 +241,6 @@ export default async function reportRoutes(app: FastifyInstance) {
       return [{ dni: profile.dni, name: [profile.lastName, profile.firstName].join(' ').trim(), grade: Number(summary.total.toFixed(2)) }]
     })
     if (!grades.length) throw new BadRequestError('No hay promedios con identificación para enviar.')
-    await prisma.$transaction(tx => consumePlan(tx, institutionId, {
-      kind: 'educa', year: assignment.academicYearId, subject: assignment.subject.id,
-    }))
     return {
       format: 'auleka-educarecuador-grades', version: 1, exportedAt: new Date().toISOString(),
       gradeType: 'trimester_final_average', periodId: period.id, subject: assignment.subject.name,

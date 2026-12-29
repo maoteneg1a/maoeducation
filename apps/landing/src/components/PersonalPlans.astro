@@ -1,64 +1,49 @@
 ---
 const apiUrl = import.meta.env.PUBLIC_API_URL || 'https://api.auleka.com'
 const appUrl = import.meta.env.PUBLIC_APP_URL || 'https://app.auleka.com'
+const benefits = [
+  'Importa tus estudiantes desde Excel y organiza tus paralelos.',
+  'Registra notas y asistencia, genera boletines y descarga el consolidado.',
+  'Prepara la carga a Educa Ecuador para todas tus materias.',
+  'Crea bancos sin límite en Auleka Play y compártelos en Community.',
+]
 ---
-<section id="planes" class="scroll-mt-20 bg-slate-950 py-20 text-white">
-  <div class="mx-auto max-w-5xl px-5">
-    <h2 class="text-center font-display text-3xl font-bold md:text-4xl">Planes anuales para docentes</h2>
-    <p class="mt-4 text-center text-slate-300">Prueba Pro gratis durante 15 días. Después elige tu plan. Sin tarjeta ni cobros automáticos.</p>
-    <div class="mt-9 grid gap-6 md:grid-cols-2">
-      {['Starter','Pro'].map((name,i) => (
-        <article class:list={['flex flex-col rounded-3xl p-6 sm:p-8', i ? 'border border-slate-600 bg-slate-900' : 'bg-white text-slate-950 ring-4 ring-emerald-400']}>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h3 class="font-display text-2xl font-bold">{name}</h3>
-            {!i && <span class="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-900">Ideal para empezar</span>}
-          </div>
-          <p class="mt-3 text-sm">{i ? 'Para quienes cargan notas de varias materias.' : 'Para organizar tus clases y jugar con tus cursos.'}</p>
-          <p class="mt-5 font-display text-3xl font-bold tracking-tight" data-price>Plan anual</p>
-          {i ? <p id="promo" class="mt-2 text-sm leading-6 text-teal-200"></p> : <p data-monthly class="mt-2 text-sm font-semibold text-emerald-800"></p>}
-          <ul class="my-6 space-y-3 border-t border-slate-400/40 pt-5 text-sm leading-6">
-            {(i ? [
-              'Todo lo que incluye Starter.',
-              'Educa Ecuador para todas tus materias y paralelos.',
-              'Crea y guarda bancos de preguntas sin límite mensual.',
-            ] : [
-              'Importa tu nómina desde Excel y registra notas y asistencia.',
-              'Genera boletines y descarga el consolidado en Excel.',
-              'Juega todas las partidas que quieras. Guarda 2 bancos nuevos de Play al mes.',
-              'Activa 2 materias en Educa Ecuador por año lectivo, con todos sus paralelos y trimestres.',
-            ]).map(item => <li class="flex gap-3"><span aria-hidden="true" class:list={['font-bold',i ? 'text-teal-300' : 'text-emerald-700']}>✓</span>{item}</li>)}
-          </ul>
-          <div class="mt-auto">
-            <a class:list={['block rounded-xl p-3 text-center font-bold',i ? 'border border-slate-400 hover:bg-slate-800' : 'bg-blue-700 text-white hover:bg-blue-800']} href={appUrl+'/personal/register'}>{i ? 'Probar Pro gratis' : 'Crear mi aula gratis'} →</a>
-            <a data-pay hidden class="mt-4 text-center text-sm font-semibold underline" target="_blank" rel="noopener noreferrer">Ya tengo aula · Pagar {name} con PayPhone ↗</a>
-          </div>
-        </article>
-      ))}
+<section id="planes" class="scroll-mt-16 bg-slate-950 py-16 text-white">
+  <div class="mx-auto grid max-w-5xl items-center gap-10 px-5 md:grid-cols-[1.2fr_1fr]">
+    <div>
+      <p class="text-sm font-bold uppercase tracking-widest text-emerald-300">Un solo plan anual</p>
+      <h2 class="mt-3 font-display text-4xl font-bold tracking-tight">Auleka Docente</h2>
+      <p class="mt-4 text-lg leading-7 text-slate-300">Desde la primera lista de clase hasta el cierre del trimestre, usa las mismas herramientas durante la prueba y al activar tu año.</p>
+      <ul class="mt-6 space-y-4">
+        {benefits.map(item => <li class="flex gap-3"><span aria-hidden="true" class="font-bold text-emerald-300">✓</span>{item}</li>)}
+      </ul>
+      <p class="mt-5 text-sm text-slate-400">La inteligencia artificial tiene cupos independientes.</p>
     </div>
-    <p class="mt-6 text-center text-sm leading-6 text-slate-300">Crea tu aula antes de pagar. Verifica el importe en PayPhone y envía el comprobante con el número de transacción en <a href={appUrl+'/subscription'} class="font-bold text-white underline">Suscripción</a>. Activamos el plan tras verificar el pago. Si ya eres fundador, renueva desde tu cuenta para conservar tu tarifa.</p>
-    <p id="plans-error" class="mt-2 text-center" role="status"></p>
+    <div class="rounded-3xl bg-white p-6 text-slate-950 shadow-xl sm:p-8">
+      <p class="font-bold text-emerald-800">Tu primer año</p>
+      <p data-price class="mt-2 font-display text-4xl font-bold tracking-tight">Plan anual</p>
+      <p data-monthly class="mt-2 text-sm text-slate-600"></p>
+      <p data-renewal class="mt-4 text-sm font-semibold">Sin renovación automática.</p>
+      <a class="mt-6 block rounded-xl bg-blue-700 px-4 py-4 text-center font-bold text-white hover:bg-blue-800" href={appUrl+'/personal/register'}>Probar 15 días gratis →</a>
+      <p class="mt-3 text-center text-sm text-slate-600">Sin tarjeta. Tú decides si continúas.</p>
+      <div class="mt-5 border-t pt-5 text-sm leading-6">
+        <a class="font-bold text-blue-700 underline" href={appUrl+'/subscription'}>Ya tengo aula · Activar o renovar →</a>
+        <p class="mt-1 text-slate-600">En Suscripción encontrarás el enlace de PayPhone que te corresponde. Envía tu comprobante para que verifiquemos el pago.</p>
+      </div>
+      <p id="plans-error" class="mt-2 text-sm" role="status"></p>
+    </div>
   </div>
 </section>
 <script define:vars={{ apiUrl }}>
   fetch(apiUrl + '/api/v1/subscription/personal-offer').then(response => {
     if (!response.ok) throw new Error()
     return response.json()
-  }).then(({ starter, pro }) => {
+  }).then(({ firstPrice, renewalPrice }) => {
+    if (![firstPrice, renewalPrice].every(p => Number.isFinite(p) && p > 0)) throw new Error()
     const money = value => 'USD ' + value.toFixed(2).replace('.', ',')
-    const plans = [starter, pro]
-    if (!plans.every(p => Number.isFinite(p.price) && p.price > 0 && /^https:\/\/ppls\.me\/[A-Za-z0-9_-]+$/.test(p.paymentUrl))) throw new Error()
-    document.querySelectorAll('#planes [data-price]').forEach((el,i) => el.textContent = money(plans[i].price) + ' / año')
-    document.querySelector('[data-monthly]').textContent = 'Equivale a ' + money(starter.price / 12) + ' al mes en un solo pago anual.'
-    document.querySelectorAll('[data-starter]').forEach(el => el.textContent = 'Starter · ' + money(starter.price) + ' al año')
-    document.querySelectorAll('#planes [data-pay]').forEach((el,i) => {
-      el.href = plans[i].paymentUrl
-      el.hidden = false
-      el.style.display = 'block'
-    })
-    if (pro.code === 'founder') {
-      document.querySelector('#promo').textContent = 'Precio fundador para las primeras ' + pro.limit + ' aulas Pro aprobadas. Quedan ' + pro.remaining + ' cupos. Conservas la tarifa al renovar. Precio regular de ' + money(pro.regularPrice) + ' al año.'
-    } else {
-      document.querySelector('#promo').textContent = 'Un solo pago por todo el año.'
-    }
-  }).catch(() => document.querySelector('#plans-error').textContent = 'Consulta los precios vigentes en Suscripción dentro de tu aula.')
+    document.querySelector('#planes [data-price]').textContent = money(firstPrice)
+    document.querySelector('#planes [data-monthly]').textContent = 'Un pago anual, equivalente a ' + money(firstPrice / 12) + ' al mes.'
+    document.querySelector('#planes [data-renewal]').textContent = 'Desde el segundo año, ' + money(renewalPrice) + ' al año. Sin renovación automática.'
+    document.querySelectorAll('[data-docente]').forEach(el => el.textContent = money(firstPrice) + ' el primer año · Luego ' + money(renewalPrice) + ' al año')
+  }).catch(() => document.querySelector('#plans-error').textContent = 'Consulta el precio vigente en Suscripción dentro de tu aula.')
 </script>

@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { personalOffers, pricingSchema, readPricing } from '../../domain/personal-pricing'
+import { personalOffer, pricingSchema, readPricing } from '../../domain/personal-pricing'
 
 const db = vi.hoisted(() => ({
   platformSetting: { findUnique: vi.fn() },
   subscription: { findUnique: vi.fn(), update: vi.fn() },
-  subscriptionPayment: { groupBy: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
+  subscriptionPayment: { findFirst: vi.fn(), findUnique: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
   $transaction: vi.fn(), $queryRaw: vi.fn(),
 }))
 vi.mock('../../../../shared/infrastructure/database/prisma', () => ({ prisma: db }))
@@ -12,26 +12,28 @@ import { PrismaSubscriptionRepository } from './prisma-subscription.repository'
 
 const repo = new PrismaSubscriptionRepository()
 const file = { fileName: 'p.pdf', storedName: 's.pdf', fileSize: 5, mimeType: 'application/pdf' }
-const pricing = readPricing({ founderLimit: 100 })
-const dto = { offerCode: 'starter', currency: 'USD', amount: 9.99, providerTransactionId: ' tx1 ', paymentMethod: 'payphone' as const }
+const pricing = readPricing(null)
+const dto = { offerCode: 'first_year', currency: 'USD', amount: 9.99, providerTransactionId: ' tx1 ', paymentMethod: 'payphone' as const }
 
 beforeEach(() => {
   vi.resetAllMocks()
   db.$transaction.mockImplementation(fn => fn(db))
   db.platformSetting.findUnique.mockResolvedValue({ value: pricing })
-  db.subscriptionPayment.groupBy.mockResolvedValue([])
+  db.subscriptionPayment.findFirst.mockResolvedValue(null)
   db.subscription.findUnique.mockResolvedValue({ id: 's', institution: { settings: { accountType: 'personal' } } })
   db.subscriptionPayment.create.mockImplementation(async ({data}) => ({ ...data, createdAt: new Date() }))
 })
 
 describe('planes de aulas personales', () => {
-  it('ofrece la tarifa regular desde el aula 101 y conserva la fundadora', () => {
-    expect(personalOffers(pricing, 99).pro.price).toBe(19.99)
-    expect(personalOffers(pricing, 100).pro.price).toBe(29.99)
-    expect(personalOffers(pricing, 100, true).pro.price).toBe(19.99)
+  it('muestra el primer año sin contar pruebas, pagos pendientes ni rechazados', async () => {
+    expect(await repo.getOffer('i')).toEqual(personalOffer(pricing, false))
+    expect(db.subscriptionPayment.findFirst).toHaveBeenCalledWith({
+      where: { institutionId: 'i', status: 'approved' }, select: { id: true },
+    })
+    expect(personalOffer(pricing, false)).toMatchObject({ price: 9.99, renewalPrice: 19.99, paymentUrl: pricing.firstUrl })
   })
   it('impide enlaces ajenos, repetidos o importes con fracciones de centavo', () => {
-    for (const bad of [{ starterUrl: 'https://ppls.me.evil/1' }, { starterUrl: pricing.regularUrl }, { starterPrice: 1.001 }]) {
+    for (const bad of [{ firstUrl: 'https://ppls.me.evil/1' }, { firstUrl: pricing.renewalUrl }, { firstPrice: 1.001 }]) {
       expect(pricingSchema.safeParse({ ...pricing, ...bad }).success).toBe(false)
     }
   })
@@ -42,24 +44,35 @@ describe('planes de aulas personales', () => {
     expect(db.platformSetting.findUnique).not.toHaveBeenCalled()
   })
   it('valida precios en el servidor y normaliza el número', async () => {
-    await expect(repo.submitPayment('i', 'a', { ...dto, offerCode: 'founder' }, file)).rejects.toThrow('oferta')
+    await expect(repo.submitPayment('i', 'a', { ...dto, offerCode: 'renewal' }, file)).rejects.toThrow('oferta')
     await expect(repo.submitPayment('i', 'a', { ...dto, providerTransactionId: '' }, file)).rejects.toThrow('transacción')
-    expect(await repo.submitPayment('i', 'a', dto, file)).toMatchObject({ personalOfferCode: 'starter', providerTransactionId: 'TX1' })
+    expect(await repo.submitPayment('i', 'a', dto, file)).toMatchObject({ personalOfferCode: 'first_year', providerTransactionId: 'TX1' })
   })
-  it('cuenta aulas personales únicas y respeta el precio y enlace originales', async () => {
-    db.subscriptionPayment.groupBy.mockResolvedValue([{ institutionId: 'i' }])
-    db.subscriptionPayment.findFirst.mockResolvedValue({ amount: 14.99, personalOfferUrl: 'https://ppls.me/old' })
-    expect((await repo.getOffers('i')).pro).toMatchObject({ price: 14.99, paymentUrl: 'https://ppls.me/old', remaining: 99 })
-    expect(db.subscriptionPayment.groupBy).toHaveBeenCalledWith({
-      by: ['institutionId'], where: { status: 'approved', personalOfferCode: 'founder',
-        institution: { settings: { path: ['accountType'], equals: 'personal' } } },
-    })
+  it('exige renovación tras el primer pago aunque haya vencido el año', async () => {
+    db.subscriptionPayment.findFirst.mockResolvedValue({ id: 'old' })
+    expect(await repo.getOffer('i')).toMatchObject({ code: 'renewal', price: 19.99, paymentUrl: pricing.renewalUrl })
+    await expect(repo.submitPayment('i', 'a', dto, file)).rejects.toThrow('oferta')
+    await expect(repo.submitPayment('i', 'a', { ...dto, offerCode: 'renewal' }, file)).rejects.toThrow('oferta')
+    expect(db.subscriptionPayment.create).not.toHaveBeenCalled()
+    const receipt = await repo.submitPayment('i', 'a', { ...dto, offerCode: 'renewal', amount: 19.99 }, file)
+    expect(receipt.personalOfferCode).toBe('renewal')
   })
-  it('verifica el último cupo dentro de la transacción de aprobación', async () => {
-    db.subscriptionPayment.findUnique.mockResolvedValue({ institutionId: 'i', status: 'pending', personalOfferCode: 'founder', amount: 19.99 })
-    db.platformSetting.findUnique.mockResolvedValue({ value: { ...pricing, founderLimit: 0 } })
-    await expect(repo.approvePayment('id','owner',{ expiresAt: '2029-01-01' })).rejects.toThrow('Cupos')
-    expect(db.$queryRaw).toHaveBeenCalled()
+  it('respeta los dos precios y enlaces configurados por el propietario', async () => {
+    const value = { firstPrice: 7, renewalPrice: 15, firstUrl: 'https://ppls.me/first', renewalUrl: 'https://ppls.me/renew' }
+    db.platformSetting.findUnique.mockResolvedValue({ value })
+    expect(await repo.getOffer('i')).toMatchObject({ price: 7, paymentUrl: value.firstUrl })
+    db.subscriptionPayment.findFirst.mockResolvedValue({ id: 'prior' })
+    expect(await repo.getOffer('i')).toMatchObject({ price: 15, paymentUrl: value.renewalUrl })
+  })
+  it('activa Docente al aprobar y rechaza cambios en el importe', async () => {
+    db.subscriptionPayment.findUnique.mockResolvedValue({ institutionId: 'i', status: 'pending', personalOfferCode: 'first_year', amount: 9.99 })
+    db.subscriptionPayment.updateMany.mockResolvedValue({ count: 1 })
+    const expiresAt = '2029-01-01'
+    await expect(repo.approvePayment('id','owner',{ expiresAt, amount: 19.99 })).rejects.toThrow('monto')
     expect(db.subscription.update).not.toHaveBeenCalled()
+    await repo.approvePayment('id','owner',{ expiresAt })
+    expect(db.subscription.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ plan: 'paid', personalTier: 'docente' }),
+    }))
   })
 })

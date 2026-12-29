@@ -63,7 +63,8 @@ export function SubscriptionPage() {
   if (isLoading) return <LoadingSpinner />
 
   const status = data?.status ?? null
-  const offers = data?.offers
+  const offer = data?.offer
+  const money = (amount: number) => 'USD ' + amount.toFixed(2).replace('.', ',')
 
   return (
     <div className="space-y-6">
@@ -115,7 +116,7 @@ export function SubscriptionPage() {
               </dl>
             </div>
 
-            {!offers && status.state !== 'suspended' && (
+            {!offer && status.state !== 'suspended' && (
               <Button onClick={() => setUploadOpen(true)}>
                 <Upload className="mr-2 h-4 w-4" />
                 Enviar comprobante
@@ -132,41 +133,39 @@ export function SubscriptionPage() {
         </Card>
       )}
 
-      {offers && status?.state !== 'suspended' && (
-        <section className="space-y-4">
-          <h2 className="text-lg font-semibold">Planes personales · Pago anual sin renovación automática</h2>
-          {data?.payments.some(p => p.status === 'pending') ? (
-            <Card className="p-5">Estamos revisando tu comprobante. No necesitas pagar otra vez.</Card>
-          ) : (
-            <div className="grid gap-4 lg:grid-cols-2">
-              {[offers.starter, offers.pro].map(offer => {
-                const starter = offer.code === 'starter'
-                const current = status?.state === 'active' && data?.personalTier === (starter ? 'starter' : 'pro')
-                const downgrade = starter && status?.state === 'active' && data?.personalTier === 'pro'
-                return (
-                  <Card key={offer.code} className={cn('flex flex-col gap-3 p-6', !starter && 'border-blue-300 bg-blue-50')}>
-                    <h3 className="text-xl font-bold">{starter ? 'Starter' : 'Pro'} {current && <Badge>Plan actual</Badge>}</h3>
-                    <p className="text-3xl font-bold">USD {offer.price.toFixed(2)} <span className="text-base font-normal">/ año</span></p>
-                    <p>{starter ? 'Notas, asistencia y boletines. Educa Ecuador para 2 materias por año lectivo y 2 bancos nuevos de Play al mes.' : 'Todo Starter, sin límite de materias en Educa Ecuador ni de bancos nuevos en Play.'}</p>
-                    {offer.code === 'founder' && <p className="text-sm font-semibold text-blue-800">
-                      {offers.pro.isFounder ? 'Conservas tu tarifa fundadora al renovar.' :
-                        <>Precio fundador para las primeras {offers.pro.limit} aulas Pro aprobadas. Quedan {offers.pro.remaining} cupos. Luego USD {offers.pro.regularPrice.toFixed(2)} al año.</>}
-                    </p>}
-                    {downgrade ? <p>Disponible al vencer Pro.</p> : (
-                      <div className="mt-auto flex flex-wrap gap-2 pt-3">
-                        <Button asChild><a href={offer.paymentUrl} target="_blank" rel="noopener noreferrer">
-                          <CreditCard className="mr-2 h-4 w-4" />{current ? 'Renovar' : 'Pagar'} con PayPhone
-                        </a></Button>
-                        <Button variant="outline" onClick={() => { select(offer); setUploadOpen(true) }}>Enviar comprobante</Button>
-                      </div>
-                    )}
-                  </Card>
-                )
-              })}
-            </div>
-          )}
-          <p className="text-sm text-muted-foreground">Después de pagar, envía el comprobante y el número de transacción del plan elegido. Activamos el año cuando verificamos el pago.</p>
-        </section>
+      {offer && status?.state !== 'suspended' && (
+        <Card className="grid gap-6 overflow-hidden border-blue-200 p-5 sm:p-7 lg:grid-cols-[1.2fr_1fr]">
+          <div>
+            <Badge variant="outline" className="bg-emerald-50 text-emerald-800">Plan anual personal</Badge>
+            <h2 className="mt-3 text-2xl font-bold">Auleka Docente</h2>
+            <ul className="mt-4 space-y-3 text-sm leading-6">
+              {[
+                'Importa tu lista de Excel y registra notas y asistencia.',
+                'Genera boletines y descarga el consolidado con un clic.',
+                'Carga promedios de todas tus materias en Educa Ecuador.',
+                'Crea bancos sin límite en Play y comparte con Auleka Community.',
+              ].map(item => <li className="flex gap-2" key={item}>
+                <CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-emerald-600" />{item}
+              </li>)}
+            </ul>
+          </div>
+          <div className="space-y-3 rounded-xl bg-blue-50 p-5">
+            <p className="text-sm font-semibold text-blue-800">{offer.code === 'first_year' ? 'Tu primer año' : 'Renovación anual'}</p>
+            <p className="text-3xl font-bold">{money(offer.price)}</p>
+            <p className="text-sm">{offer.code === 'first_year' && <>Después, {money(offer.renewalPrice)} al año. </>}Sin renovación automática.</p>
+            {data?.payments.some(p => p.status === 'pending') ? (
+              <p role="status" className="font-semibold">Estamos revisando tu comprobante. No necesitas pagar otra vez.</p>
+            ) : (
+              <>
+                <Button className="w-full" asChild><a href={offer.paymentUrl} target="_blank" rel="noopener noreferrer">
+                  <CreditCard className="mr-2 h-4 w-4" />{offer.code === 'first_year' ? 'Pagar' : 'Renovar'} con PayPhone
+                </a></Button>
+                <p className="text-sm">Después de pagar, envía tu comprobante y número de transacción. Activamos el año al verificar el pago.</p>
+                <Button variant="outline" className="w-full" onClick={() => { select(offer); setUploadOpen(true) }}>Enviar comprobante</Button>
+              </>
+            )}
+          </div>
+        </Card>
       )}
 
       <div className="space-y-3">
@@ -202,7 +201,7 @@ export function SubscriptionPage() {
                       </Badge>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      {p.personalOfferCode && (p.personalOfferCode === 'starter' ? 'Starter · ' : p.personalOfferCode === 'founder' ? 'Pro fundador · ' : 'Pro · ')}
+                      {p.personalOfferCode && (p.personalOfferCode === 'renewal' ? 'Renovación · ' : 'Primer año · ')}
                       Enviado el {formatDate(p.createdAt)}
                       {p.reference && ` · ${p.reference}`}
                       {p.uploaderName && ` · ${p.uploaderName}`}

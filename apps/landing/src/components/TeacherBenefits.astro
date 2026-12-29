@@ -7,7 +7,7 @@ const benefits = [
 ---
 <section id="funciones" class="scroll-mt-16 bg-slate-50 py-14">
   <div class="mx-auto max-w-6xl px-5">
-    <h2 class="font-display text-3xl font-bold tracking-tight text-slate-950">Tres formas de ganar tiempo con Starter</h2>
+    <h2 class="font-display text-3xl font-bold tracking-tight text-slate-950">Tres formas de ganar tiempo con Auleka</h2>
     <div class="mt-8 grid gap-8 md:grid-cols-3">
       {benefits.map(([num,label,title,copy,href], i) => (
         <article class="border-t border-slate-300 pt-5">
@@ -17,7 +17,7 @@ const benefits = [
           </div>
           <h3 class="mt-4 font-display text-xl font-bold text-slate-950">{title}</h3>
           <p class="mt-2 leading-7 text-slate-600">{copy}</p>
-          <a href={href} class="mt-4 inline-block font-semibold text-blue-700 hover:underline">{['Ver qué incluye Starter','Probar una pregunta','Ver cómo cargar notas'][i]} →</a>
+          <a href={href} class="mt-4 inline-block font-semibold text-blue-700 hover:underline">{['Ver qué incluye el plan','Probar una pregunta','Ver cómo cargar notas'][i]} →</a>
         </article>
       ))}
     </div>
