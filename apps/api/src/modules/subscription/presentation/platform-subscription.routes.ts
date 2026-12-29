@@ -1,3 +1,4 @@
+import { pricingSchema } from '../domain/personal-pricing'
 import { FastifyInstance } from 'fastify'
 import { platformAuthMiddleware, requirePlatformRole } from '../../../shared/infrastructure/middleware/platform-auth.middleware'
 import { storage } from '../../../shared/infrastructure/services/storage.service'
@@ -19,6 +20,16 @@ const PAYMENT_STATUSES: PaymentStatus[] = ['pending', 'approved', 'rejected']
 export default async function platformSubscriptionRoutes(app: FastifyInstance) {
   // Suscripciones y pagos: owner o billing.
   const protectedOpts = { preHandler: [platformAuthMiddleware, requirePlatformRole('billing')] }
+
+  const owner = { preHandler: [platformAuthMiddleware, requirePlatformRole('owner')] }
+  app.get('/platform/personal-pricing', owner, async () => repo.getPricing())
+  app.put('/platform/personal-pricing', owner, async req => {
+    const parsed = pricingSchema.safeParse(req.body)
+    if (!parsed.success) throw new BadRequestError('Revisa el orden de precios y los tres enlaces distintos de ppls.me')
+    const result = await repo.savePricing(parsed.data)
+    req.log.info({ adminId: req.platformAdmin.sub }, 'Precios personales actualizados')
+    return result
+  })
 
   /** Una fila por institución, con estado derivado y comprobantes pendientes. */
   app.get('/platform/subscriptions', protectedOpts, async (_req, reply) => {

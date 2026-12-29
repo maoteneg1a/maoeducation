@@ -61,6 +61,7 @@ export interface GradingConfig {
   formativeReinforcement: FormativeReinforcementConfig
   pedagogicRecovery: PedagogicRecoveryConfig
   activityGradeReinforcement: ActivityGradeReinforcementConfig
+  educaRequiresRenewal?: boolean
   educarEcuadorExportEnabled: boolean
 }
 

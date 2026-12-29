@@ -1,0 +1,17 @@
+---
+import { guides } from '../data/docentes'
+import TeachingPreview from './TeachingPreview.astro'
+---
+{guides.map((guide,i) => (
+  <section id={guide.slug} class:list={['scroll-mt-16 py-16 md:py-24', i ? 'bg-blue-50' : 'bg-white']}>
+    <div class="mx-auto grid max-w-6xl items-center gap-10 px-5 lg:grid-cols-2 lg:gap-20">
+      <div class:list={[i && 'lg:order-last']}>
+        <p class="text-sm font-bold uppercase tracking-widest text-brand-blue">{guide.name}</p>
+        <h2 class="mt-4 font-display text-3xl font-bold tracking-tight text-slate-950 md:text-4xl">{guide.heading}</h2>
+        <p class="mt-5 text-lg leading-8 text-slate-700">{guide.intro}</p>
+        <a class="mt-6 inline-flex rounded-xl bg-brand-blue px-5 py-3 font-semibold text-white hover:bg-blue-800" href={'/'+guide.slug}>{guide.link} →</a>
+      </div>
+      <TeachingPreview play={!i} />
+    </div>
+  </section>
+))}

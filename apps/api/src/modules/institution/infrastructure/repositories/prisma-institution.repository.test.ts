@@ -72,3 +72,18 @@ describe('administrator period grading percentages', () => {
     expect(db.$transaction).not.toHaveBeenCalled()
   })
 })
+
+describe('acceso personal a Educa Ecuador', () => {
+  it.each([
+    ['personal','paid','starter',true],
+    ['personal','paid','pro',true],
+    ['personal','trial',null,true],
+    ['institution','paid',null,true],
+  ] as const)('respeta el tipo de cuenta %s y plan %s/%s', async (accountType, plan, personalTier, enabled) => {
+    db.institution.findUnique.mockResolvedValue({
+      settings: { accountType, gradingConfig: { educarEcuadorExportEnabled: true } },
+      subscription: { plan, personalTier, startsAt: new Date(), expiresAt: new Date(Date.now()+86400000), graceDays: 0, suspendedAt: null },
+    })
+    expect((await repo.getGradingConfig('school')).educarEcuadorExportEnabled).toBe(enabled)
+  })
+})

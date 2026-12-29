@@ -1,3 +1,4 @@
+import { PersonalPricing } from './PersonalPricing'
 import { useEffect, useState } from 'react'
 import { CalendarClock, CheckCircle2, FileText, Inbox, Lock, Unlock } from 'lucide-react'
 import { Card } from '@/shared/components/ui/card'
@@ -176,6 +177,17 @@ function ReviewDialog({ payment, onClose }: { payment: PendingPayment | null; on
                   {payment.transferredAt ? formatDate(payment.transferredAt) : '—'}
                 </dd>
               </div>
+              {payment.personalOfferCode && <>
+              <div className="font-semibold">Plan {payment.personalOfferCode === 'starter' ? 'Starter' : payment.personalOfferCode === 'founder' ? 'Pro fundador' : 'Pro'}</div>
+              <div className="flex gap-1.5">
+                <dt>Método:</dt>
+                <dd className="font-medium text-slate-700">{payment.paymentMethod === 'payphone' ? 'PayPhone' : 'Transferencia bancaria'}</dd>
+              </div>
+              <div className="flex gap-1.5">
+                <dt>N.º transacción:</dt>
+                <dd className="font-mono font-semibold text-slate-800">{payment.providerTransactionId ?? '—'}</dd>
+              </div>
+              </>}
               <div className="flex gap-1.5">
                 <dt>Referencia:</dt>
                 <dd className="font-medium text-slate-700">{payment.reference ?? '—'}</dd>
@@ -208,6 +220,7 @@ function ReviewDialog({ payment, onClose }: { payment: PendingPayment | null; on
                 type="number"
                 min="0"
                 step="0.01"
+                readOnly={!!payment.personalOfferCode}
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
               />
@@ -348,6 +361,7 @@ export function SubscriptionsPage() {
 
   return (
     <div className="space-y-8">
+      <PersonalPricing />
       {/* Bandeja de revisión */}
       <section className="space-y-3">
         <div className="flex items-center gap-2">

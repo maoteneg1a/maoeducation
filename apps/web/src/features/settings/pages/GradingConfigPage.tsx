@@ -88,7 +88,7 @@ export function GradingConfigPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Integración con Educar Ecuador</CardTitle>
+          <CardTitle>Integración con Educa Ecuador</CardTitle>
           <CardDescription>
             Controla si los docentes pueden preparar el promedio final del trimestre para cargarlo en el portal oficial.
           </CardDescription>
@@ -98,13 +98,14 @@ export function GradingConfigPage() {
             <input
               type="checkbox"
               className="mt-0.5 h-4 w-4"
+              disabled={cfg.educaRequiresRenewal}
               checked={cfg.educarEcuadorExportEnabled ?? true}
               onChange={(event) => setCfg({ ...cfg, educarEcuadorExportEnabled: event.target.checked })}
             />
             <span>
               <strong>Habilitar el módulo “Educa Ecuador”</strong>
               <span className="mt-1 block text-xs text-muted-foreground">
-                Si se desactiva, el menú y la carga al portal oficial dejan de estar disponibles para toda la institución.
+                {cfg.educaRequiresRenewal ? 'Renueva tu plan para reactivar el conector.' : 'Si se desactiva, el menú y la carga al portal oficial dejan de estar disponibles para toda la institución.'}
               </span>
             </span>
           </label>

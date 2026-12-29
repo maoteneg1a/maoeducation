@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CheckCircle2, Clock, FileText, Lock, Upload, XCircle } from 'lucide-react'
+import { CheckCircle2, Clock, CreditCard, FileText, Lock, Upload, XCircle } from 'lucide-react'
 import { Card } from '@/shared/components/ui/card'
 import { Button } from '@/shared/components/ui/button'
 import { Badge } from '@/shared/components/ui/badge'
@@ -8,7 +8,7 @@ import { EmptyState } from '@/shared/components/feedback/empty-state'
 import { cn } from '@/shared/lib/utils'
 import { useSubscriptionDetail } from '../hooks/useSubscription'
 import { UploadReceiptDialog } from '../components/UploadReceiptDialog'
-import { subscriptionApi, type PaymentStatus, type SubscriptionStatus } from '../api/subscription.api'
+import { subscriptionApi, type PersonalOffer, type PaymentStatus, type SubscriptionStatus } from '../api/subscription.api'
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString('es-EC', { day: 'numeric', month: 'long', year: 'numeric' })
@@ -50,6 +50,7 @@ const PAYMENT_STYLES: Record<PaymentStatus, string> = {
 
 export function SubscriptionPage() {
   const { data, isLoading } = useSubscriptionDetail()
+  const [selection, select] = useState<PersonalOffer>()
   const [uploadOpen, setUploadOpen] = useState(false)
 
   const openReceipt = async (paymentId: string) => {
@@ -62,6 +63,7 @@ export function SubscriptionPage() {
   if (isLoading) return <LoadingSpinner />
 
   const status = data?.status ?? null
+  const offers = data?.offers
 
   return (
     <div className="space-y-6">
@@ -88,11 +90,11 @@ export function SubscriptionPage() {
                 <span className="text-xs font-semibold uppercase tracking-wide opacity-70">
                   Estado
                 </span>
-                <Badge className="border bg-white/70">{STATE_LABELS[status.state]}</Badge>
+                <Badge variant="outline" className="border bg-white text-slate-900">{STATE_LABELS[status.state]}</Badge>
               </div>
 
               <p className="text-2xl font-semibold leading-tight">
-                {status.readOnly
+                {status.state === 'suspended' ? 'Contacta con soporte' : status.readOnly
                   ? 'Renueva para reactivar tu cuenta'
                   : status.daysRemaining > 0
                     ? `${status.daysRemaining} ${status.daysRemaining === 1 ? 'día' : 'días'} restantes`
@@ -113,7 +115,7 @@ export function SubscriptionPage() {
               </dl>
             </div>
 
-            {status.state !== 'suspended' && (
+            {!offers && status.state !== 'suspended' && (
               <Button onClick={() => setUploadOpen(true)}>
                 <Upload className="mr-2 h-4 w-4" />
                 Enviar comprobante
@@ -123,11 +125,48 @@ export function SubscriptionPage() {
 
           {status.state === 'readonly' && (
             <p className="mt-4 rounded-md bg-white/60 px-3 py-2 text-sm">
-              Las funcionalidades de la plataforma están bloqueadas. Envía el
+              Puedes consultar y exportar tus datos. Para volver a editar, envía el
               comprobante de pago para que el superadministrador reactive tu cuenta.
             </p>
           )}
         </Card>
+      )}
+
+      {offers && status?.state !== 'suspended' && (
+        <section className="space-y-4">
+          <h2 className="text-lg font-semibold">Planes personales · Pago anual sin renovación automática</h2>
+          {data?.payments.some(p => p.status === 'pending') ? (
+            <Card className="p-5">Estamos revisando tu comprobante. No necesitas pagar otra vez.</Card>
+          ) : (
+            <div className="grid gap-4 lg:grid-cols-2">
+              {[offers.starter, offers.pro].map(offer => {
+                const starter = offer.code === 'starter'
+                const current = status?.state === 'active' && data?.personalTier === (starter ? 'starter' : 'pro')
+                const downgrade = starter && status?.state === 'active' && data?.personalTier === 'pro'
+                return (
+                  <Card key={offer.code} className={cn('flex flex-col gap-3 p-6', !starter && 'border-blue-300 bg-blue-50')}>
+                    <h3 className="text-xl font-bold">{starter ? 'Starter' : 'Pro'} {current && <Badge>Plan actual</Badge>}</h3>
+                    <p className="text-3xl font-bold">USD {offer.price.toFixed(2)} <span className="text-base font-normal">/ año</span></p>
+                    <p>{starter ? 'Notas, asistencia y boletines. Educa Ecuador para 2 materias por año lectivo y 2 bancos nuevos de Play al mes.' : 'Todo Starter, sin límite de materias en Educa Ecuador ni de bancos nuevos en Play.'}</p>
+                    {offer.code === 'founder' && <p className="text-sm font-semibold text-blue-800">
+                      {offers.pro.isFounder ? 'Conservas tu tarifa fundadora al renovar.' :
+                        <>Precio fundador para las primeras {offers.pro.limit} aulas Pro aprobadas. Quedan {offers.pro.remaining} cupos. Luego USD {offers.pro.regularPrice.toFixed(2)} al año.</>}
+                    </p>}
+                    {downgrade ? <p>Disponible al vencer Pro.</p> : (
+                      <div className="mt-auto flex flex-wrap gap-2 pt-3">
+                        <Button asChild><a href={offer.paymentUrl} target="_blank" rel="noopener noreferrer">
+                          <CreditCard className="mr-2 h-4 w-4" />{current ? 'Renovar' : 'Pagar'} con PayPhone
+                        </a></Button>
+                        <Button variant="outline" onClick={() => { select(offer); setUploadOpen(true) }}>Enviar comprobante</Button>
+                      </div>
+                    )}
+                  </Card>
+                )
+              })}
+            </div>
+          )}
+          <p className="text-sm text-muted-foreground">Después de pagar, envía el comprobante y el número de transacción del plan elegido. Activamos el año cuando verificamos el pago.</p>
+        </section>
       )}
 
       <div className="space-y-3">
@@ -140,7 +179,7 @@ export function SubscriptionPage() {
             <EmptyState
               icon={FileText}
               title="Todavía no enviaste comprobantes"
-              description="Cuando hagas la transferencia, sube la captura aquí para que activemos tu cuenta."
+              description="Cuando hagas el pago, sube la captura aquí para que activemos tu cuenta."
             />
           </Card>
         ) : (
@@ -163,6 +202,7 @@ export function SubscriptionPage() {
                       </Badge>
                     </div>
                     <p className="text-xs text-muted-foreground">
+                      {p.personalOfferCode && (p.personalOfferCode === 'starter' ? 'Starter · ' : p.personalOfferCode === 'founder' ? 'Pro fundador · ' : 'Pro · ')}
                       Enviado el {formatDate(p.createdAt)}
                       {p.reference && ` · ${p.reference}`}
                       {p.uploaderName && ` · ${p.uploaderName}`}
@@ -184,7 +224,7 @@ export function SubscriptionPage() {
         )}
       </div>
 
-      <UploadReceiptDialog open={uploadOpen} onClose={() => setUploadOpen(false)} />
+      {uploadOpen && <UploadReceiptDialog open onClose={() => setUploadOpen(false)} offer={selection} />}
     </div>
   )
 }

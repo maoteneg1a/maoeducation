@@ -136,7 +136,6 @@ export const NAV_SECTIONS: NavSection[] = [
         path: '/educa-ecuador',
         permission: 'reports:read',
         module: 'reports',
-        hideForPersonal: true,
       },
       {
         label: 'Juntas de curso',
@@ -414,7 +413,7 @@ export function useVisibleNavSections(): NavSection[] {
     (isPersonalAccount || !item.showOnlyForPersonal) &&
     (item.path !== '/course-boards' || boardAccess.data?.canAccess === true) &&
     (item.path !== '/dece' || deceContext.data?.visible === true) &&
-    (item.path !== '/educa-ecuador' || gradingConfig.data?.educarEcuadorExportEnabled === true) &&
+    (item.path !== '/educa-ecuador' || gradingConfig.data?.educaRequiresRenewal || gradingConfig.data?.educarEcuadorExportEnabled === true) &&
     (!item.permission || hasPermission(item.permission)) &&
     (!item.anyPermissions || item.anyPermissions.some(hasPermission)) &&
     (!item.roles || hasAnyRole(...item.roles)) &&

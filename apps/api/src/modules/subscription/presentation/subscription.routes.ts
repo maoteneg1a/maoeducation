@@ -28,6 +28,10 @@ const ALLOWED_RECEIPT_MIME = [
 const MAX_RECEIPT_BYTES = 8 * 1024 * 1024
 
 export default async function subscriptionRoutes(app: FastifyInstance) {
+  app.get('/subscription/personal-offer', async (_req, reply) => {
+    return reply.header('Cache-Control', 'no-store').send(await repo.getOffers())
+  })
+
   /**
    * Estado de la suscripción. Lo lee CUALQUIER usuario autenticado porque es lo
    * que alimenta el banner global — un docente también tiene que enterarse de
@@ -89,9 +93,12 @@ export default async function subscriptionRoutes(app: FastifyInstance) {
         currency: text('currency') ?? 'USD',
         transferredAt: text('transferredAt'),
         reference: text('reference'),
+        paymentMethod: text('paymentMethod') === 'payphone' ? 'payphone'
+          : text('paymentMethod') === 'bank_transfer' ? 'bank_transfer' : undefined,
+        offerCode: text('offerCode'),
+        providerTransactionId: text('providerTransactionId') ?? '',
         notes: text('notes'),
       }
-
       const ext = path.extname(data.filename).toLowerCase()
       const storedName = `${crypto.randomUUID()}${ext}`
       await storage.save(receiptKey(storedName), buf, data.mimetype)
@@ -101,6 +108,9 @@ export default async function subscriptionRoutes(app: FastifyInstance) {
         storedName,
         mimeType: data.mimetype,
         fileSize: buf.length,
+      }).catch(async error => {
+        await storage.remove(receiptKey(storedName)).catch(err => req.log.error(err))
+        throw error
       })
 
       return reply.status(201).send(payment)

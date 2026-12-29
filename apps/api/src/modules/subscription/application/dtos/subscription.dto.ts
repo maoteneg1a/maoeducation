@@ -9,6 +9,9 @@ export interface SubscriptionPaymentDto {
   currency: string
   transferredAt: string | null
   reference: string | null
+  personalOfferCode: string | null
+  paymentMethod: 'payphone' | 'bank_transfer'
+  providerTransactionId: string | null
   notes: string | null
   fileName: string
   mimeType: string
@@ -31,6 +34,8 @@ export interface SubscriptionDetailDto {
   status: SubscriptionStatus | null
   notes: string | null
   payments: SubscriptionPaymentDto[]
+  offers: ReturnType<typeof import('../../domain/personal-pricing').personalOffers> | null
+  personalTier: string | null
 }
 
 export interface SubmitPaymentDto {
@@ -38,6 +43,9 @@ export interface SubmitPaymentDto {
   currency?: string
   transferredAt?: string
   reference?: string
+  paymentMethod?: 'payphone' | 'bank_transfer'
+  providerTransactionId?: string
+  offerCode?: string
   notes?: string
 }
 

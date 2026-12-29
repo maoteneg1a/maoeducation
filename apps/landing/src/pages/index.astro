@@ -1,4 +1,7 @@
 ---
+import PersonalPlans from '../components/PersonalPlans.astro'
+import TeacherBenefits from '../components/TeacherBenefits.astro'
+import TeachingTools from '../components/TeachingTools.astro'
 import Layout from '../layouts/Layout.astro'
 import Header from '../components/Header.astro'
 import Hero from '../components/Hero.astro'
@@ -12,10 +15,13 @@ import FinalCTA from '../components/FinalCTA.astro'
 import Footer from '../components/Footer.astro'
 ---
 
-<Layout>
+<Layout description="Gestiona notas, asistencia y boletines en Ecuador. Crea juegos por equipos con Auleka Play y carga promedios en Educa Ecuador con el conector de Auleka.">
   <Header />
   <main>
     <Hero />
+    <TeacherBenefits />
+    <PersonalPlans />
+    <TeachingTools />
     <TrustSection />
     <RoleStories />
     <Features />
