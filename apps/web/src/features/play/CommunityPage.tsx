@@ -316,8 +316,8 @@ export function PublicProfile() {
     try {
       const saved = await saveResource(bank)
       navigate('/aula/play', { state: { bankId: saved.id } })
-    } catch {
-      toast.error('No se pudo guardar la copia. Revisa tu sesión.')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo guardar la copia. Revisa tu sesión.')
     } finally {
       lock(false)
     }

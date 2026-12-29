@@ -35,7 +35,8 @@ function contentFor(status: SubscriptionStatus | null): BannerContent | null {
     return {
       tone: 'danger',
       icon: Lock,
-      message: 'Tu período gratuito terminó. Activa tu suscripción para continuar usando la plataforma.',
+      message: status.state === 'suspended' ? 'Cuenta suspendida. Contacta con soporte.'
+        : 'Tu aula está en modo consulta. Renueva para volver a registrar cambios.',
       cta: 'Activar cuenta',
       dismissible: false,
     }
@@ -47,7 +48,7 @@ function contentFor(status: SubscriptionStatus | null): BannerContent | null {
       message: status.daysRemaining > 0
         ? `Te quedan ${days(status.daysRemaining)} de prueba gratuita. Tu acceso vence el ${formatDate(status.expiresAt)}.`
         : `Tu prueba gratuita vence hoy (${formatDate(status.expiresAt)}).`,
-      cta: 'Ver suscripción',
+      cta: 'Ver planes y precios',
       dismissible: true,
     }
   }

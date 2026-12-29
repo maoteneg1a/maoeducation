@@ -186,7 +186,7 @@ export default async function personalRoutes(app: FastifyInstance) {
             },
           })
           // Las cuentas personales tienen 15 días completos de prueba y no
-          // usan tolerancia: al vencer pasan directamente al bloqueo de pago.
+          // usan tolerancia: al vencer pasan directamente a modo consulta.
           const trialStart = new Date()
           await tx.subscription.update({
             where: { institutionId: result.institutionId },

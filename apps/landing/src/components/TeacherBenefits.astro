@@ -1,0 +1,25 @@
+---
+const benefits = [
+  ['01', 'Excel', 'Carga la lista una sola vez', 'Importa tu nómina y revisa los nombres antes de guardar. Cuando tengas listo el consolidado, descárgalo en Excel con un clic.', '#planes'],
+  ['02', 'Gamificación', 'Haz del repaso una carrera', 'Proyecta tus preguntas, dirige el juego desde el celular y deja que Auleka Play lleve el marcador. Reutiliza el banco con otro curso.', '#auleka-play'],
+  ['03', 'Educa Ecuador', 'Evita copiar nota por nota', 'Envía los promedios del trimestre al conector. Revisa las coincidencias por cédula y confirma las notas antes de guardarlas en el portal.', '#educa-ecuador'],
+]
+---
+<section id="funciones" class="scroll-mt-16 bg-slate-50 py-14">
+  <div class="mx-auto max-w-6xl px-5">
+    <h2 class="font-display text-3xl font-bold tracking-tight text-slate-950">Tres formas de ganar tiempo con Starter</h2>
+    <div class="mt-8 grid gap-8 md:grid-cols-3">
+      {benefits.map(([num,label,title,copy,href], i) => (
+        <article class="border-t border-slate-300 pt-5">
+          <div class="flex items-center gap-3 text-sm font-bold">
+            <span class:list={['rounded-lg px-2.5 py-2', ['bg-emerald-100 text-emerald-800','bg-violet-100 text-violet-800','bg-blue-100 text-blue-800'][i]]}>{num}</span>
+            {label}
+          </div>
+          <h3 class="mt-4 font-display text-xl font-bold text-slate-950">{title}</h3>
+          <p class="mt-2 leading-7 text-slate-600">{copy}</p>
+          <a href={href} class="mt-4 inline-block font-semibold text-blue-700 hover:underline">{['Ver qué incluye Starter','Probar una pregunta','Ver cómo cargar notas'][i]} →</a>
+        </article>
+      ))}
+    </div>
+  </div>
+</section>

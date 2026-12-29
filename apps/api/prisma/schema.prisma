@@ -2409,6 +2409,8 @@ model VerificationToken {
 // mantiene funcionando a las instituciones que ya existían antes de este módulo:
 // se les crea la suscripción a mano cuando corresponda.
 model Subscription {
+  personalUsage Json @default("{}") @map("personal_usage")
+  personalTier String? @map("personal_tier") @db.VarChar(16)
   id            String    @id @default(uuid())
   institutionId String    @unique @map("institution_id")
   /// trial | paid — qué clase de período es el vigente.
@@ -2447,6 +2449,12 @@ model SubscriptionPayment {
   transferredAt  DateTime? @map("transferred_at")
   /// Banco y/o número de comprobante, como lo escribe el cliente.
   reference      String?   @db.VarChar(160)
+  /// payphone | bank_transfer
+  paymentMethod  String    @default("bank_transfer") @map("payment_method") @db.VarChar(30)
+  /// Identificador visible en PayPhone o en el comprobante bancario.
+  providerTransactionId String? @unique @map("provider_transaction_id") @db.VarChar(120)
+  personalOfferUrl String? @map("personal_offer_url") @db.VarChar(250)
+  personalOfferCode String? @map("personal_offer_code") @db.VarChar(16)
   notes          String?   @db.Text
 
   // Captura del comprobante (mismo patrón que incident_attachments)
@@ -2470,6 +2478,7 @@ model SubscriptionPayment {
 
   @@index([status, createdAt])
   @@index([institutionId, createdAt])
+  @@index([personalOfferCode, status, institutionId], map: "personal_offer_status_idx")
   @@map("subscription_payments")
 }
 

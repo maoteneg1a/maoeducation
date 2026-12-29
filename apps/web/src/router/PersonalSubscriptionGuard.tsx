@@ -11,9 +11,10 @@ export function PersonalSubscriptionGuard({ children }: { children: React.ReactN
   if (!isPersonal) return <>{children}</>
   if (subscription.isLoading) return <PageLoader />
 
-  if (subscription.data?.status?.readOnly && location.pathname !== '/subscription') {
-    return <Navigate to="/subscription" replace state={{ subscriptionExpired: true }} />
+  if (subscription.data?.status?.state === 'suspended' && location.pathname !== '/subscription') {
+    return <Navigate to="/subscription" replace />
   }
-
+  // El servidor bloquea únicamente escrituras al vencer. La navegación queda
+  // disponible para consultar y exportar los datos del docente.
   return <>{children}</>
 }

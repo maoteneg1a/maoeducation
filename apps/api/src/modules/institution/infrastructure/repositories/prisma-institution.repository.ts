@@ -1,3 +1,4 @@
+import { computeSubscriptionStatus, type SubscriptionPeriod } from '../../../subscription/domain/subscription-state'
 import { validateFormativePolicy } from '../../../../shared/domain/formative-reinforcement'
 import { validPeriodWeights } from '../../../../shared/domain/grade-math'
 import { Prisma } from '@prisma/client'
@@ -124,6 +125,11 @@ function extractPlanningModel(settings: unknown): PlanningModel {
   return (s.planningModel as PlanningModel | undefined) ?? 'destrezas'
 }
 
+const gradingAccessSelect = {
+  settings: true,
+  subscription: { select: { plan: true, startsAt: true, expiresAt: true, graceDays: true, suspendedAt: true } },
+} as const
+
 export class PrismaInstitutionRepository {
   async getSettings(institutionId: string): Promise<InstitutionSettingsDto> {
     const inst = await prisma.institution.findUnique({
@@ -173,13 +179,23 @@ export class PrismaInstitutionRepository {
     }
   }
 
+  private gradingAccess(inst: { settings: Prisma.JsonValue; subscription: SubscriptionPeriod | null }) {
+    const config = extractGradingConfig(inst.settings)
+    const sub = inst.subscription
+    if (sub && (inst.settings as { accountType?: string } | null)?.accountType === 'personal' &&
+        computeSubscriptionStatus(sub).readOnly) {
+      return { ...config, educarEcuadorExportEnabled: false, educaRequiresRenewal: true }
+    }
+    return config
+  }
+
   async getGradingConfig(institutionId: string): Promise<GradingConfig> {
     const inst = await prisma.institution.findUnique({
       where: { id: institutionId },
-      select: { settings: true },
+      select: gradingAccessSelect,
     })
     if (!inst) throw new NotFoundError('Institución no encontrada')
-    return extractGradingConfig(inst.settings)
+    return this.gradingAccess(inst)
   }
 
   async updateGradingConfig(
@@ -191,7 +207,7 @@ export class PrismaInstitutionRepository {
     }
     const inst = await prisma.institution.findUnique({
       where: { id: institutionId },
-      select: { settings: true },
+      select: gradingAccessSelect,
     })
     if (!inst) throw new NotFoundError('Institución no encontrada')
 
@@ -216,7 +232,9 @@ export class PrismaInstitutionRepository {
         ...(dto.activityGradeReinforcement ?? {}),
       },
       educarEcuadorExportEnabled:
-        dto.educarEcuadorExportEnabled ?? current.educarEcuadorExportEnabled,
+        'educaRequiresRenewal' in this.gradingAccess(inst)
+          ? current.educarEcuadorExportEnabled
+          : dto.educarEcuadorExportEnabled ?? current.educarEcuadorExportEnabled,
     }
 
     const policyError = validateFormativePolicy(next.formativeReinforcement, next.gradingScaleMax)
@@ -239,10 +257,10 @@ export class PrismaInstitutionRepository {
         where: { id: institutionId },
         // Conserva claves no tipadas (p. ej. qualitativeValueScale) que no forman parte de GradingConfig
         data: { settings: { ...currentSettings, gradingConfig: { ...((currentSettings.gradingConfig ?? {}) as object), ...next } } as unknown as Prisma.InputJsonValue },
-        select: { settings: true },
+        select: gradingAccessSelect,
       })
     })
-    return extractGradingConfig(updated.settings)
+    return this.gradingAccess(updated)
   }
 
   async getMicrocurricularTemplate(institutionId: string): Promise<MicrocurricularTemplateConfig> {

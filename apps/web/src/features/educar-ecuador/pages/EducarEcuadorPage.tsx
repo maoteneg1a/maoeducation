@@ -1,3 +1,4 @@
+import { apiGet, apiPost } from '@/shared/lib/api-client'
 import * as React from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ExternalLink, Eye, Puzzle, Send, ShieldCheck } from 'lucide-react'
@@ -38,6 +39,11 @@ function sendToConnector(payload: object) {
 
 export function EducarEcuadorPage() {
   const config = useGradingConfig()
+  const quota = useQuery({
+    queryKey: ['educa-quota'],
+    queryFn: () => apiGet<{ limit: number | null; subjects: Record<string, string[]> }>('reports/educa-quota'),
+    staleTime: 0,
+  })
   const defaults = useTeacherDefaults()
   const [assignmentId, setAssignmentId] = React.useState('')
   const [periodId, setPeriodId] = React.useState('')
@@ -57,11 +63,22 @@ export function EducarEcuadorPage() {
   })
 
   if (config.isLoading || defaults.assignmentsPending) return <PageLoader />
+  if (config.data?.educaRequiresRenewal) {
+    return <div className="space-y-4">
+      <h1 className="text-2xl font-bold">Renueva para usar Educa Ecuador</h1>
+      <p>Prepara los promedios del trimestre y revisa las coincidencias antes de cargar tus notas.</p>
+      <a className="inline-block font-semibold text-blue-700 underline" href="/subscription">Ver planes</a>
+    </div>
+  }
   if (!(config.data?.educarEcuadorExportEnabled ?? true)) {
     return <EmptyState icon={ShieldCheck} title="Integración deshabilitada" description="La regla general de la institución no permite la carga a Educa Ecuador." />
   }
 
   const selected = defaults.assignments.find((item) => item.id === assignmentId)
+  const limit = quota.data?.limit
+  const used = selected ? quota.data?.subjects[selected.academicYearId] ?? [] : []
+  const newSubject = !!selected && !!limit && !used.includes(selected.subjectId)
+  const blocked = newSubject && !!limit && used.length >= limit
   const ready = report.data?.students.filter((row) => row.student.profile.dni && row.summary.total != null) ?? []
   const missingDni = report.data?.students.filter((row) => !row.student.profile.dni && row.summary.total != null).length ?? 0
   const missingGrade = report.data?.students.filter((row) => row.student.profile.dni && row.summary.total == null).length ?? 0
@@ -71,35 +88,24 @@ export function EducarEcuadorPage() {
       toast.error('Selecciona una materia con promedios y cédulas disponibles')
       return
     }
-    const level = selected.parallel?.level.name ?? selected.parallelName ?? ''
-    const parallel = selected.parallel?.name ?? selected.parallelName ?? ''
-    const payload = {
-      format: 'auleka-educarecuador-grades',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      gradeType: 'trimester_final_average',
-      periodId,
-      subject: selected.subject?.name ?? selected.subjectName ?? '',
-      level,
-      parallel,
-      academicYear: selected.academicYear?.name ?? defaults.activeYear?.name ?? '',
-      grades: ready.map((row) => ({
-        dni: row.student.profile.dni,
-        name: `${row.student.profile.lastName} ${row.student.profile.firstName}`.trim(),
-        grade: Number(row.summary.total!.toFixed(2)),
-      })),
-    }
+    if (!quota.data || blocked) return
+    if (newSubject && !window.confirm(
+      '¿Activar ' + (selected.subject?.name ?? selected.subjectName) + ' en Educa Ecuador? Usarás el cupo ' +
+      (used.length + 1) + ' de ' + limit + ' hasta terminar el año lectivo. Se activa al preparar el envío aunque el conector no esté instalado.'
+    )) return
     const portal = window.open('about:blank', '_blank')
     setSending(true)
     try {
+      const payload = await apiPost<{ grades: unknown[] }>('reports/educa-export', { courseAssignmentId: assignmentId, periodId })
       await sendToConnector(payload)
-      toast.success(`${ready.length} promedios enviados al conector`)
+      toast.success(`${payload.grades.length} promedios enviados al conector`)
       if (portal) portal.location.href = EDUCAR_ECUADOR_URL
       else window.open(EDUCAR_ECUADOR_URL, '_blank', 'noopener,noreferrer')
     } catch (error) {
       portal?.close()
       toast.error(getErrorMessage(error))
     } finally {
+      void quota.refetch()
       setSending(false)
     }
   }
@@ -110,6 +116,13 @@ export function EducarEcuadorPage() {
       <p className="mt-1 text-sm text-muted-foreground">Prepara y carga en el portal oficial los promedios de las materias de tu distributivo.</p>
     </div>
 
+    {quota.isError && <p role="alert">No se pudo comprobar tu plan. <button className="underline" onClick={() => void quota.refetch()}>Reintentar</button></p>}
+    {!!limit && <div className="rounded-xl bg-blue-50 p-4 text-sm text-blue-950">
+      <strong>Starter · {used.length} de {limit} materias activadas este año lectivo</strong>
+      <p>{blocked ? 'Selecciona una materia ya activada o pasa a Pro.' : 'Cada materia incluye todos sus paralelos y trimestres. Consultar notas no usa cupos.'}</p>
+      {used.length > 0 && <p>Activas · {Array.from(new Set(defaults.assignments.filter(a => used.includes(a.subjectId)).map(a => a.subject?.name ?? a.subjectName))).join(', ')}</p>}
+      <a className="font-semibold underline" href="/subscription">Ver Pro sin límite de materias</a>
+    </div>}
     <Card>
       <CardHeader><CardTitle>1. Selecciona la materia y el período</CardTitle><CardDescription>Los docentes ven sus propias asignaciones; las autoridades pueden seleccionar cualquiera.</CardDescription></CardHeader>
       <CardContent className="space-y-4">
@@ -158,7 +171,7 @@ export function EducarEcuadorPage() {
       <CardHeader><CardTitle>2. Continúa en Educa Ecuador</CardTitle><CardDescription>El conector recibe los promedios y abre el portal. Allí debes abrir la misma materia, grado, paralelo y período.</CardDescription></CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => void continueToPortal()} disabled={!report.data || ready.length === 0 || sending}><ExternalLink className="h-4 w-4" />{sending ? 'Enviando…' : 'Enviar y abrir Educa Ecuador'}</Button>
+          <Button onClick={() => void continueToPortal()} disabled={!quota.data || blocked || !report.data || ready.length === 0 || sending}><ExternalLink className="h-4 w-4" />{sending ? 'Enviando…' : 'Enviar y abrir Educa Ecuador'}</Button>
           <Button variant="outline" asChild><a href={EXTENSION_STORE_URL} target="_blank" rel="noreferrer"><Puzzle className="h-4 w-4" />Instalar conector</a></Button>
         </div>
         <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">

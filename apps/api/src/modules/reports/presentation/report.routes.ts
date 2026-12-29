@@ -1,3 +1,4 @@
+import { consumePlan, planUsage } from '../../subscription/application/plan-usage'
 import { buildAttendanceConsolidatedPdf } from '../application/services/attendance-consolidated-pdf.service'
 import { getAttendanceConsolidated, getAttendanceConsolidatedOptions } from '../application/services/attendance-consolidated.service'
 import { preparatoryTeacherScope } from '../../preparatoria/domain/preparatoria-scope'
@@ -15,7 +16,7 @@ import { PrismaInstitutionRepository } from '../../institution/infrastructure/re
 import { buildBulletinPdf, buildBulletinsPdf, type BulletinPdfData } from '../application/services/bulletin-pdf.service'
 import { assertParallelInScope } from '../../../shared/infrastructure/services/teacher-scope.service'
 import { STUDENT_ENROLLMENT_ORDER } from '../../../shared/infrastructure/services/enrollment-query'
-import { ForbiddenError, NotFoundError } from '../../../shared/domain/errors/app.errors'
+import { BadRequestError, ForbiddenError, NotFoundError } from '../../../shared/domain/errors/app.errors'
 import { authMiddleware } from '../../../shared/infrastructure/middleware/auth.middleware'
 import { requirePermission } from '../../../shared/infrastructure/middleware/rbac.middleware'
 import { prisma } from '../../../shared/infrastructure/database/prisma'
@@ -218,6 +219,43 @@ export default async function reportRoutes(app: FastifyInstance) {
     { preHandler: [requirePermission('grades', 'write')] },
     async (req, reply) => reply.send(await saveRecommendations(req.user.institutionId, actorOf(req.user), req.body)),
   )
+
+  const reportAccess = [requirePermission('reports', 'read')]
+  app.get('/reports/educa-quota', { preHandler: reportAccess }, async req => {
+    const usage = await planUsage(prisma, req.user.institutionId)
+    return usage ? { limit: usage.educaSubjectsPerYear, subjects: usage.subjects } : { limit: null, subjects: {} }
+  })
+
+  app.post<{ Body: GradesReportQuery }>('/reports/educa-export', {
+    preHandler: reportAccess,
+    schema: { body: {
+      type: 'object', required: ['courseAssignmentId', 'periodId'],
+      properties: { courseAssignmentId: { type: 'string', minLength: 1 }, periodId: { type: 'string', minLength: 1 } },
+    } },
+  }, async req => {
+    const { institutionId, sub, roles } = req.user
+    const config = await institutionRepo.getGradingConfig(institutionId)
+    if (!config.educarEcuadorExportEnabled) throw new ForbiddenError('El conector está deshabilitado.')
+    const { assignment, students } = await repo.getGradesReport(institutionId, req.body, { userId: sub, roles })
+    const period = await prisma.academicPeriod.findFirst({
+      where: { id: req.body.periodId, academicYearId: assignment.academicYearId }, select: { id: true },
+    })
+    if (!period) throw new BadRequestError('El período no corresponde al año de la materia.')
+    const grades = students.flatMap(({ student, summary }) => {
+      const profile = student.profile
+      if (!profile?.dni?.trim() || summary.total == null) return []
+      return [{ dni: profile.dni, name: [profile.lastName, profile.firstName].join(' ').trim(), grade: Number(summary.total.toFixed(2)) }]
+    })
+    if (!grades.length) throw new BadRequestError('No hay promedios con identificación para enviar.')
+    await prisma.$transaction(tx => consumePlan(tx, institutionId, {
+      kind: 'educa', year: assignment.academicYearId, subject: assignment.subject.id,
+    }))
+    return {
+      format: 'auleka-educarecuador-grades', version: 1, exportedAt: new Date().toISOString(),
+      gradeType: 'trimester_final_average', periodId: period.id, subject: assignment.subject.name,
+      level: assignment.parallel.level.name, parallel: assignment.parallel.name, academicYear: assignment.academicYear.name, grades,
+    }
+  })
 
   app.get<{ Querystring: GradesReportQuery }>(
     '/reports/grades',

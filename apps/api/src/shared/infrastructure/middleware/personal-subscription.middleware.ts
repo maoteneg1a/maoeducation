@@ -3,6 +3,7 @@ import { prisma } from '../database/prisma'
 import { tokenService } from '../services/token.service'
 import { computeSubscriptionStatus } from '../../../modules/subscription/domain/subscription-state'
 import { SubscriptionInactiveError } from '../../domain/errors/app.errors'
+import { MUTATING_METHODS } from '../../../modules/subscription/domain/write-guard-policy'
 
 const EXEMPT_PREFIXES = [
   '/api/v1/auth',
@@ -25,9 +26,9 @@ function isExempt(pathname: string): boolean {
 }
 
 /**
- * Bloquea toda la API tenant de una cuenta personal vencida. La verificación
- * es server-side para que escribir una URL o llamar la API directamente no
- * eluda el bloqueo visual de la aplicación.
+ * Bloquea las escrituras de una cuenta personal vencida. Consultar y exportar
+ * siguen disponibles para que el docente nunca pierda acceso a sus datos.
+ * Una suspensión manual sigue bloqueando toda la cuenta.
  */
 export async function personalSubscriptionMiddleware(
   req: FastifyRequest,
@@ -62,7 +63,8 @@ export async function personalSubscriptionMiddleware(
 
   if (!institution?.subscription) return
 
-  if (computeSubscriptionStatus(institution.subscription).readOnly) {
+  const status = computeSubscriptionStatus(institution.subscription)
+  if (status.state === 'suspended' || (status.readOnly && MUTATING_METHODS.has(req.method))) {
     throw new SubscriptionInactiveError()
   }
 }
