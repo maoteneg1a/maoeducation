@@ -1,3 +1,4 @@
+import { orderedConsolidated } from './consolidated-order'
 import { drawBoardReport } from './board-report-pdf'
 import { boardPdfText, documentStyle, installBoardWatermark } from './board-pdf-style'
 import { drawMeetingContent } from './meeting-pdf'
@@ -7,7 +8,7 @@ import { toQualitativeCode } from '../../../shared/domain/grade-math'
 
 export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: BoardReportDocument; conclusions?: string; chairName?: string; reports?: BoardReportDocument[] } = {}): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const paperSize = !options.report && (snapshot.subjects.length > 11 || snapshot.rows.length > 27) ? 'A3' : 'A4'
+    const paperSize = !options.report && (snapshot.subjects.length + 1 > 11 || snapshot.rows.length > 27) ? 'A3' : 'A4'
     const doc = new PDFDocument({ size: paperSize, layout: options.report ? 'portrait' : 'landscape', margin: 34, bufferPages: true })
     const chunks: Buffer[] = []
     doc.on('data', (chunk) => chunks.push(chunk))
@@ -47,13 +48,14 @@ export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: Board
       drawBoardReport(doc, snapshot, options.report)
     } else {
       // Una sola matriz: nunca separa las materias en bloques.
-      const subjects = snapshot.subjects
+      const subjects = orderedConsolidated(snapshot).subjects
+      const headings = [...subjects.map(subject => subject.name), 'Comportamiento']
       const table = () => {
         const nameWidth = 190, numberWidth = 24, tableWidth = doc.page.width - 68
-        const colWidth = (tableWidth - nameWidth - numberWidth) / Math.max(subjects.length, 1)
+        const colWidth = (tableWidth - nameWidth - numberWidth) / headings.length
         const fontSize = colWidth < 45 ? 7 : 8
         doc.font('Helvetica-Bold').fontSize(fontSize)
-        const headingHeight = Math.max(22, ...subjects.map((subject) => doc.heightOfString(subject.name, { width: colWidth - 6 }))) + 8
+        const headingHeight = Math.max(22, ...headings.map((heading) => doc.heightOfString(heading, { width: colWidth - 6 }))) + 8
         doc.font('Helvetica').fontSize(fontSize)
         const heights = snapshot.rows.map((row) => Math.max(14, doc.heightOfString(row.name, { width: nameWidth - 8 }) + 5))
         function tableHeader() {
@@ -63,7 +65,7 @@ export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: Board
           doc.save().fillColor(style.tableHeaderBackground).rect(34, y - 3, tableWidth, headingHeight).fill().restore()
           doc.text('N.º', 37, y, { width: numberWidth - 4, height: headingHeight - 4 })
           doc.text('Apellidos y nombres', 34 + numberWidth + 3, y, { width: nameWidth - 6, height: headingHeight - 4 })
-          subjects.forEach((subject, i) => doc.text(subject.name, 34 + numberWidth + nameWidth + i * colWidth + 3, y, { width: colWidth - 6, height: headingHeight - 4, align: 'center' }))
+          headings.forEach((heading, i) => doc.text(heading, 34 + numberWidth + nameWidth + i * colWidth + 3, y, { width: colWidth - 6, height: headingHeight - 4, align: 'center' }))
           doc.x = 34; doc.y = y + headingHeight
         }
         tableHeader()
@@ -80,6 +82,7 @@ export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: Board
               : grade?.display ?? '—'
             doc.text(`${gradeDisplay}${grade?.partial ? ' *' : ''}`, 34 + numberWidth + nameWidth + i * colWidth + 3, y, { width: colWidth - 6, align: 'center' })
           })
+          doc.text(row.behavior || '—', 34 + numberWidth + nameWidth + subjects.length * colWidth + 3, y, { width: colWidth - 6, align: 'center' })
           doc.moveTo(34, y + height - 3).lineTo(doc.page.width - 34, y + height - 3).strokeColor(style.borderColor).lineWidth(0.3).stroke()
           doc.x = 34; doc.y = y + height
         })

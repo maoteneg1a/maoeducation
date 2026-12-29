@@ -1,3 +1,4 @@
+import { orderedConsolidated } from '../../course-boards/application/consolidated-order'
 import { buildAttendanceConsolidatedPdf } from '../application/services/attendance-consolidated-pdf.service'
 import { getAttendanceConsolidated, getAttendanceConsolidatedOptions } from '../application/services/attendance-consolidated.service'
 import { preparatoryTeacherScope } from '../../preparatoria/domain/preparatoria-scope'
@@ -276,7 +277,8 @@ export default async function reportRoutes(app: FastifyInstance) {
     if (!isAuthority(actorOf(req.user)) && parallel.tutorId !== req.user.sub) throw new ForbiddenError('Solo el tutor o una autoridad puede consultar el consolidado del curso')
     const period = await prisma.academicPeriod.findFirst({ where: { id: req.query.periodId, academicYearId: parallel.academicYearId } })
     if (!period) throw new NotFoundError('Período no encontrado')
-    return prisma.$transaction((db) => buildBoardSnapshot(db, req.user.institutionId, parallel.id, period.id), { timeout: 30000 })
+    const matrix = await prisma.$transaction((db) => buildBoardSnapshot(db, req.user.institutionId, parallel.id, period.id), { timeout: 30000 })
+    return orderedConsolidated(matrix)
   })
 
   app.get<{ Querystring: { parallelId: string; periodId: string } }>('/reports/consolidated/pdf', async (req, reply) => {
