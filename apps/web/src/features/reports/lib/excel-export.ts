@@ -15,7 +15,7 @@ function download(sheets: Array<{ name: string; rows: Array<Array<string | numbe
 
 /** Consolidado por curso: una fila por estudiante y una columna por materia. */
 export function exportAcademicConsolidated(matrix: BoardData['matrix']) {
-  const header = ['#', 'Estudiante', 'Cédula', ...matrix.subjects.map((subject) => subject.name)]
+  const header = ['#', 'Estudiante', 'Cédula', ...matrix.subjects.map((subject) => subject.name), 'Comportamiento']
   const rows = matrix.rows.map((row, index) => [
     index + 1,
     row.name,
@@ -24,9 +24,10 @@ export function exportAcademicConsolidated(matrix: BoardData['matrix']) {
       const grade = row.grades.find((item) => item.assignmentId === subject.id)
       return grade?.qualitativeCode ?? grade?.value ?? null
     }),
+    row.behavior || '—',
   ])
   download(
-    [{ name: 'Consolidado', rows: [
+    [{ name: 'Consolidado', widths: header.map((label, i) => i === 1 ? 36 : Math.max(12, label.length + 2)), rows: [
       [matrix.institutionName],
       [`${matrix.parallelName} · ${matrix.periodName} · ${matrix.yearName}`],
       [],

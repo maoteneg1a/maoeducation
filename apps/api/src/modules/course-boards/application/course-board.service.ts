@@ -1,3 +1,4 @@
+import { orderedConsolidated } from './consolidated-order'
 import { invitationState, scheduleText } from '../domain/invitation-history'
 import { z } from 'zod'
 import { assertMeetingReady, readMeeting, meetingDetailsSchema } from '../domain/meeting-details'
@@ -172,7 +173,7 @@ export async function boardDetail(institutionId: string, actor: Actor, id: strin
     gradesHash: gradesHash(matrix), notesConfirmed, canConfirmGrades: board.status === 'OPEN' && isTutor && !notesConfirmed,
     isTutor: parallel.tutorId === actor.userId, isSecretary, secretaryId, secretaryName: secretary ? name(secretary.profile) : null, isAuthority: broad(actor),
     ownAssignmentIds: parallel.courseAssignments.filter((a) => a.teacherId === actor.userId).map((a) => a.id),
-    matrix, matrixHash: matrixHash(matrix),
+    matrix: orderedConsolidated(matrix), matrixHash: matrixHash(matrix),
     evidence: evidence.map((f) => ({ id: f.id, kind: f.kind, label: f.label, fileName: f.fileName, mimeType: f.mimeType, isSigned: f.isSigned, createdAt: f.createdAt, authorName: name(f.uploader.profile), document: f.kind === 'REPORT' ? f.snapshot : null })),
     uploadSettings: { maxSizeMb: Math.min(flow.attachments.maxSizeMb, 10), allowedMime: flow.attachments.allowedMime.filter((m) => ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(m)) },
   }
