@@ -29,7 +29,8 @@ const MAX_RECEIPT_BYTES = 8 * 1024 * 1024
 
 export default async function subscriptionRoutes(app: FastifyInstance) {
   app.get('/subscription/personal-offer', async (_req, reply) => {
-    return reply.header('Cache-Control', 'no-store').send(await repo.getOffers())
+    const { firstPrice, renewalPrice } = await repo.getPricing()
+    return reply.header('Cache-Control', 'no-store').send({ firstPrice, renewalPrice })
   })
 
   /**

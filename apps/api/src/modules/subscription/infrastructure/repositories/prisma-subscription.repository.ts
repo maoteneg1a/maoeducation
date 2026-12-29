@@ -1,6 +1,6 @@
 import type { Prisma, SubscriptionPayment } from '@prisma/client'
 import { prisma } from '../../../../shared/infrastructure/database/prisma'
-import { personalOffers, readPricing, type Pricing } from '../../domain/personal-pricing'
+import { personalOffer, readPricing, type Pricing } from '../../domain/personal-pricing'
 import { BadRequestError, ConflictError, NotFoundError } from '../../../../shared/domain/errors/app.errors'
 import {
   computeSubscriptionStatus,
@@ -65,42 +65,25 @@ export function addDays(from: Date, days: number): Date {
 
 export class PrismaSubscriptionRepository {
   async getPricing(db: Prisma.TransactionClient = prisma) {
-    const row = await db.platformSetting.findUnique({ where: { key: 'personalPricing' } })
+    const row = await db.platformSetting.findUnique({ where: { key: 'teacherAnnualPricing' } })
     return readPricing(row?.value)
   }
 
   async savePricing(value: Pricing) {
     await prisma.platformSetting.upsert({
-      where: { key: 'personalPricing' },
-      create: { key: 'personalPricing', value },
+      where: { key: 'teacherAnnualPricing' },
+      create: { key: 'teacherAnnualPricing', value },
       update: { value },
     })
     return value
   }
 
-  async getOffers(institutionId?: string, db: Prisma.TransactionClient = prisma) {
-    const pricing = await this.getPricing(db)
-    const founders = await db.subscriptionPayment.groupBy({
-      by: ['institutionId'],
-      where: {
-        status: 'approved', personalOfferCode: 'founder',
-        institution: { settings: { path: ['accountType'], equals: 'personal' } },
-      },
+  async getOffer(institutionId: string, db: Prisma.TransactionClient = prisma) {
+    const previous = await db.subscriptionPayment.findFirst({
+      where: { institutionId, status: 'approved' },
+      select: { id: true },
     })
-    const isFounder = founders.some(f => f.institutionId === institutionId)
-    if (isFounder && institutionId) {
-      const original = await db.subscriptionPayment.findFirst({
-        where: { institutionId, status: 'approved', personalOfferCode: 'founder' },
-        orderBy: { reviewedAt: 'asc' },
-        select: { amount: true, personalOfferUrl: true },
-      })
-      // Permite corregir el enlace actual sin cambiar la tarifa histórica.
-      if (original?.amount && original.personalOfferUrl && Number(original.amount) !== pricing.founderPrice) {
-        pricing.founderPrice = Number(original.amount)
-        pricing.founderUrl = original.personalOfferUrl
-      }
-    }
-    return personalOffers(pricing, founders.length, isFounder)
+    return personalOffer(await this.getPricing(db), !!previous)
   }
 
   /**
@@ -129,15 +112,14 @@ export class PrismaSubscriptionRepository {
         },
       },
     })
-    if (!sub) return { status: null, notes: null, payments: [], offers: null, personalTier: null }
+    if (!sub) return { status: null, notes: null, payments: [], offer: null }
     const settings = (sub.institution.settings ?? {}) as Record<string, unknown>
-    const offers = settings.accountType === 'personal' ? await this.getOffers(institutionId) : null
+    const offer = settings.accountType === 'personal' ? await this.getOffer(institutionId) : null
     return {
       status: computeSubscriptionStatus(sub),
       notes: sub.notes,
       payments: sub.payments.map(toPaymentDto),
-      offers,
-      personalTier: offers ? sub.personalTier : null,
+      offer,
     }
   }
 
@@ -164,62 +146,62 @@ export class PrismaSubscriptionRepository {
     dto: SubmitPaymentDto,
     file: ReceiptFileDto,
   ): Promise<SubscriptionPaymentDto> {
-    const sub = await prisma.subscription.findUnique({
-      where: { institutionId },
-      select: { id: true, personalTier: true, expiresAt: true, suspendedAt: true, institution: { select: { settings: true } } },
-    })
-    if (!sub) {
-      throw new NotFoundError('Esta institución no tiene una suscripción activa que renovar')
-    }
+    return prisma.$transaction(async tx => {
+      // La aprobación actualiza esta misma fila. Releer el historial tras tomar el bloqueo.
+      await tx.$queryRaw`SELECT id FROM subscriptions WHERE institution_id = ${institutionId} FOR UPDATE`
+      const sub = await tx.subscription.findUnique({
+        where: { institutionId },
+        select: { id: true, suspendedAt: true, institution: { select: { settings: true } } },
+      })
+      if (!sub) {
+        throw new NotFoundError('Esta institución no tiene una suscripción activa que renovar')
+      }
 
-    const personal = (sub.institution.settings as { accountType?: string } | null)?.accountType === 'personal'
-    let transactionId: string | null = null
-    let code: string | null = null
-    let personalOfferUrl: string | null = null
-    if (personal) {
-      if (sub.suspendedAt) throw new ConflictError('Cuenta suspendida')
-      const offers = await this.getOffers(institutionId)
-      const offer = dto.offerCode === 'starter' ? offers.starter : offers.pro
-      if (sub.personalTier === 'pro' && sub.expiresAt > new Date() && offer.code === 'starter') {
-        throw new ConflictError('Tu plan Pro sigue vigente')
+      const personal = (sub.institution.settings as { accountType?: string } | null)?.accountType === 'personal'
+      let transactionId: string | null = null
+      let code: string | null = null
+      let personalOfferUrl: string | null = null
+      if (personal) {
+        if (sub.suspendedAt) throw new ConflictError('Cuenta suspendida')
+        const offer = await this.getOffer(institutionId, tx)
+        if (offer.code !== dto.offerCode || dto.currency !== 'USD' || dto.amount !== offer.price) {
+          throw new BadRequestError('La oferta cambió. Actualiza la página o contacta a soporte si ya pagaste.')
+        }
+        code = offer.code
+        personalOfferUrl = offer.paymentUrl
+        transactionId = dto.providerTransactionId?.trim().toUpperCase() ?? ''
+        if (!transactionId || transactionId.length > 120 || !dto.paymentMethod) {
+          throw new BadRequestError('Revisa el método y número de transacción')
+        }
       }
-      if (offer.code !== dto.offerCode || dto.currency !== 'USD' || dto.amount !== offer.price) {
-        throw new BadRequestError('La oferta cambió. Actualiza la página o contacta a soporte si ya pagaste.')
-      }
-      code = offer.code
-      personalOfferUrl = offer.paymentUrl
-      transactionId = dto.providerTransactionId?.trim().toUpperCase() ?? ''
-      if (!transactionId || transactionId.length > 120 || !dto.paymentMethod) {
-        throw new BadRequestError('Revisa el método y número de transacción')
-      }
-    }
 
-    const payment = await prisma.subscriptionPayment.create({
-      data: {
-        subscriptionId: sub.id,
-        institutionId,
-        status: 'pending',
-        amount: dto.amount ?? null,
-        currency: dto.currency ?? 'USD',
-        transferredAt: dto.transferredAt ? new Date(dto.transferredAt) : null,
-        reference: dto.reference ?? null,
-        paymentMethod: personal ? dto.paymentMethod : 'bank_transfer',
-        personalOfferCode: code,
-        personalOfferUrl,
-        providerTransactionId: transactionId,
-        notes: dto.notes ?? null,
-        fileName: file.fileName,
-        storedName: file.storedName,
-        mimeType: file.mimeType,
-        fileSize: file.fileSize,
-        uploadedBy: userId,
-      },
-      include: { uploader: { include: { profile: true } } },
-    }).catch(error => {
-      if (error.code === 'P2002') throw new ConflictError('Ya hay un comprobante pendiente o una transacción registrada')
-      throw error
+      const payment = await tx.subscriptionPayment.create({
+        data: {
+          subscriptionId: sub.id,
+          institutionId,
+          status: 'pending',
+          amount: dto.amount ?? null,
+          currency: dto.currency ?? 'USD',
+          transferredAt: dto.transferredAt ? new Date(dto.transferredAt) : null,
+          reference: dto.reference ?? null,
+          paymentMethod: personal ? dto.paymentMethod : 'bank_transfer',
+          personalOfferCode: code,
+          personalOfferUrl,
+          providerTransactionId: transactionId,
+          notes: dto.notes ?? null,
+          fileName: file.fileName,
+          storedName: file.storedName,
+          mimeType: file.mimeType,
+          fileSize: file.fileSize,
+          uploadedBy: userId,
+        },
+        include: { uploader: { include: { profile: true } } },
+      }).catch(error => {
+        if (error.code === 'P2002') throw new ConflictError('Ya hay un comprobante pendiente o una transacción registrada')
+        throw error
+      })
+      return toPaymentDto(payment)
     })
-    return toPaymentDto(payment)
   }
 
   // ─── Panel de superadmin ──────────────────────────────────────────────────
@@ -320,12 +302,6 @@ export class PrismaSubscriptionRepository {
       if (code && dto.amount != null && dto.amount !== Number(payment.amount)) {
         throw new BadRequestError('El monto debe coincidir con el plan enviado')
       }
-      if (code === 'founder') {
-        // Serializa las decisiones sobre el último cupo y permite las renovaciones.
-        await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(734129)`
-        const offers = await this.getOffers(payment.institutionId, tx)
-        if (offers.pro.code !== 'founder') throw new ConflictError('Cupos agotados. Revisa el pago con el docente.')
-      }
       // Condición sobre status: dos aprobaciones simultáneas no pueden pasar ambas.
       const updated = await tx.subscriptionPayment.updateMany({
         where: { id: paymentId, status: 'pending' },
@@ -342,7 +318,7 @@ export class PrismaSubscriptionRepository {
         where: { id: payment.subscriptionId },
         data: {
           plan: 'paid',
-          personalTier: code ? (code === 'starter' ? 'starter' : 'pro') : undefined,
+          personalTier: code ? 'docente' : undefined,
           expiresAt: new Date(dto.expiresAt),
           suspendedAt: null,
         },

@@ -178,7 +178,7 @@ function ReviewDialog({ payment, onClose }: { payment: PendingPayment | null; on
                 </dd>
               </div>
               {payment.personalOfferCode && <>
-              <div className="font-semibold">Plan {payment.personalOfferCode === 'starter' ? 'Starter' : payment.personalOfferCode === 'founder' ? 'Pro fundador' : 'Pro'}</div>
+              <div className="font-semibold">Auleka Docente · {payment.personalOfferCode === 'renewal' ? 'Renovación' : 'Primer año'}</div>
               <div className="flex gap-1.5">
                 <dt>Método:</dt>
                 <dd className="font-medium text-slate-700">{payment.paymentMethod === 'payphone' ? 'PayPhone' : 'Transferencia bancaria'}</dd>

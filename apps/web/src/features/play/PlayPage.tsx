@@ -54,7 +54,6 @@ function Teacher({ library, embedded = false }: { library?: Library; embedded?: 
   const onlyGroups = step === 'groups'
   const bankKey = institutional ? key + '.' + user?.institutionId + '.' + user?.id : key
   const [local, store] = useState(() => savedBanks(bankKey))
-  const [quota, setQuota] = useState(library?.quota)
   const [cloud, setCloud] = useState(library?.banks ?? [])
   const [guestBanks] = useState(() => (library ? savedBanks() : []))
   const [refreshing, setRefreshing] = useState(false)
@@ -161,7 +160,6 @@ function Teacher({ library, embedded = false }: { library?: Library; embedded?: 
       } else if (position >= cloud.length) {
         select(index + latest.banks.length - cloud.length)
       }
-      setQuota(latest.quota)
       setCloud(latest.banks)
       toast.success('Bancos de tu cuenta actualizados.')
     } catch {
@@ -198,7 +196,6 @@ function Teacher({ library, embedded = false }: { library?: Library; embedded?: 
             setSaving(true)
             try {
               const result = await saveResource(value, existing)
-              if (!existing) setQuota(result.quota)
               setCloud(existing ? cloud.map((b) => (b.id === existing.id ? result : b)) : [...cloud, result])
               if (!existing) select(samples.length + cloud.length)
               edit(undefined)
@@ -490,7 +487,6 @@ function Teacher({ library, embedded = false }: { library?: Library; embedded?: 
           <h3>
             <LibraryBig size={20} /> Banco de preguntas
           </h3>
-          {quota && <p>Starter · {quota.count} de {quota.limit} bancos nuevos este mes. Editar o jugar no usa cupos. <a href="/subscription">Ver Pro</a></p>}
           {library ? (
             <div className="spread">
               <p>Mi cuenta · {cloud.length} bancos privados o compartidos</p>

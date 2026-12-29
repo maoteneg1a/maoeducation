@@ -48,7 +48,7 @@ function contentFor(status: SubscriptionStatus | null): BannerContent | null {
       message: status.daysRemaining > 0
         ? `Te quedan ${days(status.daysRemaining)} de prueba gratuita. Tu acceso vence el ${formatDate(status.expiresAt)}.`
         : `Tu prueba gratuita vence hoy (${formatDate(status.expiresAt)}).`,
-      cta: 'Ver planes y precios',
+      cta: 'Ver plan anual',
       dismissible: true,
     }
   }

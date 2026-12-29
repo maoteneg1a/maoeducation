@@ -41,15 +41,12 @@ export interface SubscriptionDetail {
   status: SubscriptionStatus | null
   notes: string | null
   payments: SubscriptionPayment[]
-  personalTier: 'starter' | 'pro' | null
-  offers: {
-    starter: PersonalOffer
-    pro: PersonalOffer & { regularPrice: number; remaining: number; limit: number; isFounder: boolean }
-  } | null
+  offer: PersonalOffer | null
 }
 
 export interface PersonalOffer {
-  code: 'starter' | 'founder' | 'regular'
+  code: 'first_year' | 'renewal'
+  renewalPrice: number
   price: number
   paymentUrl: string
 }

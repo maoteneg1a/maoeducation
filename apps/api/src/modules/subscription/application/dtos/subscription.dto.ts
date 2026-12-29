@@ -34,8 +34,7 @@ export interface SubscriptionDetailDto {
   status: SubscriptionStatus | null
   notes: string | null
   payments: SubscriptionPaymentDto[]
-  offers: ReturnType<typeof import('../../domain/personal-pricing').personalOffers> | null
-  personalTier: string | null
+  offer: ReturnType<typeof import('../../domain/personal-pricing').personalOffer> | null
 }
 
 export interface SubmitPaymentDto {
