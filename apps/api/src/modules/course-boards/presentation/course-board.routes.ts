@@ -33,7 +33,59 @@ export default async function courseBoardRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string; kind: 'CALL' | 'ATTENDANCE' | 'MINUTES' } }>('/course-boards/:id/documents/:kind', {
     schema: { params: { type: 'object', required: ['id', 'kind'], properties: { id: { type: 'string', minLength: 1 }, kind: { type: 'string', enum: ['CALL', 'ATTENDANCE', 'MINUTES'] } } } },
   }, async (req) => boards.emitMeetingDocument(req.user.institutionId, actorOf(req.user), req.params.id, req.params.kind))
-  app.post<{ Params: { id: string } }>('/course-boards/:id/reopen', { schema: { params } }, async (req) => { await boards.reopenBoard(req.user.institutionId, actorOf(req.user), req.params.id); return { ok: true } })
+  const reasonAction = {
+    schema: {
+      params,
+      body: {
+        type: 'object',
+        required: ['revision', 'reason'],
+        additionalProperties: false,
+        properties: {
+          revision: { type: 'integer', minimum: 0 },
+          reason: { type: 'string', minLength: 5, maxLength: 500 },
+        },
+      },
+    },
+  }
+  type ReasonRequest = { Params: { id: string }; Body: { revision: number; reason: string } }
+  app.post<ReasonRequest>('/course-boards/:id/reopen', reasonAction, async (req) => {
+    await boards.reopenBoard(
+      req.user.institutionId,
+      actorOf(req.user),
+      req.params.id,
+      req.body.reason,
+      req.body.revision,
+    )
+    return { ok: true }
+  })
+  app.post<ReasonRequest>('/course-boards/:id/authorize-correction', reasonAction, async (req) =>
+    boards.authorizeCorrection(
+      req.user.institutionId,
+      actorOf(req.user),
+      req.params.id,
+      req.body.reason,
+      req.body.revision,
+    ),
+  )
+  app.post<{ Params: { id: string }; Body: { revision: number; development: string; conclusions: string } }>(
+    '/course-boards/:id/correct-minutes',
+    {
+      schema: {
+        params,
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['revision', 'development', 'conclusions'],
+          properties: {
+            revision: { type: 'integer', minimum: 0 },
+            development: { type: 'string', maxLength: 12000 },
+            conclusions: { type: 'string', minLength: 5, maxLength: 12000 },
+          },
+        },
+      },
+    },
+    async (req) => boards.correctMinutes(req.user.institutionId, actorOf(req.user), req.params.id, req.body),
+  )
   app.put<{ Params: { id: string }; Body: { chairId: string } }>('/course-boards/:id/chair', {
     schema: { params, body: { type: 'object', additionalProperties: false, required: ['chairId'], properties: { chairId: { type: 'string', minLength: 1 } } } },
   }, async (req) => { await boards.assignBoardChair(req.user.institutionId, actorOf(req.user), req.params.id, req.body.chairId); return { ok: true } })

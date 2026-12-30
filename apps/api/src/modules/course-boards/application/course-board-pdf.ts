@@ -6,7 +6,7 @@ import PDFDocument from 'pdfkit'
 import type { BoardSnapshot, BoardReportDocument } from '../domain/course-board.types'
 import { toQualitativeCode } from '../../../shared/domain/grade-math'
 
-export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: BoardReportDocument; conclusions?: string; chairName?: string; reports?: BoardReportDocument[] } = {}): Promise<Buffer> {
+export function buildBoardPdf(snapshot: BoardSnapshot, options: { version?:number; correctedAt?:string; report?: BoardReportDocument; conclusions?: string; chairName?: string; reports?: BoardReportDocument[] } = {}): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const paperSize = !options.report && (snapshot.subjects.length + 1 > 11 || snapshot.rows.length > 27) ? 'A3' : 'A4'
     const doc = new PDFDocument({ size: paperSize, layout: options.report ? 'portrait' : 'landscape', margin: 34, bufferPages: true })
@@ -16,10 +16,10 @@ export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: Board
     doc.on('end', () => resolve(Buffer.concat(chunks)))
     const style = documentStyle(snapshot)
     const qualitativeReporting = snapshot.qualitativeReporting
-    const averageRangeColor = (value: number | null) => {
+    const averageRangeColor = (value: number | null, bands = qualitativeReporting?.scale as Array<{min:number}> | undefined) => {
       if (value == null) return '#E2E8F0'
-      const scale = qualitativeReporting?.scale?.length
-        ? [...qualitativeReporting.scale].sort((a, b) => b.min - a.min)
+      const scale = bands?.length
+        ? [...bands].sort((a, b) => b.min - a.min)
         : [{ min: 7 }, { min: 5 }, { min: 0 }]
       const index = scale.findIndex((band, bandIndex) => value >= band.min && (bandIndex === 0 || value < scale[bandIndex - 1].min))
       if (index <= 0) return '#DCFCE7'
@@ -107,11 +107,12 @@ export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: Board
             .filter((value): value is number => value != null)
           const average = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null
           const numeric = average == null ? '—' : average.toFixed(2)
+          const bands = subject.isQualitative && qualitativeReporting?.subjectScale || qualitativeReporting?.scale
           const qualitative = qualitativeReporting?.enabled && average != null
-            ? toQualitativeCode(average, qualitativeReporting.scale)
+            ? toQualitativeCode(Number(numeric), bands ?? [])
             : null
           const cellX = 34 + numberWidth + nameWidth + i * colWidth
-          doc.save().fillColor(averageRangeColor(average)).rect(cellX, averageY - 2, colWidth, averageHeight).fill().restore()
+          doc.save().fillColor(averageRangeColor(average, bands)).rect(cellX, averageY - 2, colWidth, averageHeight).fill().restore()
           doc.fillColor('#172033').text(qualitative ? `${qualitative}  ${numeric}` : numeric, cellX + 3, averageY + 4, { width: colWidth - 6, align: 'center' })
         })
         doc.x = 34; doc.y = averageY + averageHeight
@@ -125,10 +126,12 @@ export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: Board
           doc.y = legendY + legendHeight
         } else if (qualitativeReporting?.enabled) {
           const legend = qualitativeReporting.scale.map((band) => `${band.code}: ${band.label} (${band.min.toFixed(2)}–${band.max.toFixed(2)})`).concat(`${qualitativeReporting.notEvaluatedCode}: ${qualitativeReporting.notEvaluatedLabel}`).join(' · ')
+          const extra = qualitativeReporting.subjectScale
+            ? '\n' + snapshot.subjects.filter(s=>s.isQualitative).map(s=>s.name).join(' / ') + ' · ' + qualitativeReporting.subjectScale.map(b=>b.code+' ('+b.min.toFixed(2)+'–'+b.max.toFixed(2)+')').join(' · ') : ''
           const legendY = doc.y + 4
-          const legendHeight = Math.max(20, doc.font('Helvetica-Bold').fontSize(7).heightOfString(`ESCALA CUALITATIVA · ${legend}`, { width: tableWidth - 16 }) + 10)
+          const legendHeight = Math.max(20, doc.font('Helvetica-Bold').fontSize(7).heightOfString(`ESCALA CUALITATIVA · ${legend}${extra}`, { width: tableWidth - 16 }) + 10)
           doc.save().fillColor(style.headerBackground).roundedRect(34, legendY, tableWidth, legendHeight, 4).fill().restore()
-          doc.fillColor(style.textColor).text(`ESCALA CUALITATIVA · ${legend}`, 42, legendY + 5, { width: tableWidth - 16, align: 'center' })
+          doc.fillColor(style.textColor).text(`ESCALA CUALITATIVA · ${legend}${extra}`, 42, legendY + 5, { width: tableWidth - 16, align: 'center' })
           doc.y = legendY + legendHeight
         }
         return 0
@@ -156,7 +159,7 @@ export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: Board
       const bottomMargin = doc.page.margins.bottom
       doc.page.margins.bottom = 0
       doc.font('Helvetica').fontSize(7).fillColor('#555555').text(
-        `Emitido: ${new Intl.DateTimeFormat('es-EC', { timeZone: 'America/Guayaquil', dateStyle: 'short', timeStyle: 'short' }).format(new Date(snapshot.generatedAt))} · Página ${i + 1} de ${range.count}`,
+        `${options.version ? "Acta v"+options.version+(options.correctedAt?" corregida":"")+" · " : ""}Emitido: ${new Intl.DateTimeFormat('es-EC', { timeZone: 'America/Guayaquil', dateStyle: 'short', timeStyle: 'short' }).format(new Date(options.correctedAt ?? snapshot.generatedAt))} · Página ${i + 1} de ${range.count}`,
         34, doc.page.height - 32, { width: doc.page.width - 68, lineBreak: false, align: 'center' },
       )
       doc.page.margins.bottom = bottomMargin
@@ -168,10 +171,12 @@ export function buildBoardPdf(snapshot: BoardSnapshot, options: { report?: Board
 export function renderArchivedMinutes(archive: {
   matrix: BoardSnapshot
   conclusions: string
+  version?: number
+  correctedAt?: string
   reports?: Array<{ snapshot: BoardReportDocument }>
 }) {
   return buildBoardPdf(archive.matrix, {
-    conclusions: archive.conclusions,
+    version: archive.version, correctedAt: archive.correctedAt, conclusions: archive.conclusions,
     chairName: archive.matrix.chairName,
     reports: archive.reports?.map(report => report.snapshot),
   })

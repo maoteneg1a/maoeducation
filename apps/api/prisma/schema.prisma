@@ -2929,6 +2929,7 @@ model FormativeReinforcementResult {
 
 // Una carpeta de evidencias por paralelo y período; los documentos emitidos son inmutables.
 model CourseBoard {
+  minutesAuthorization Json? @map("minutes_authorization")
   invitation Announcement?
   meeting Json @default("{}")
   id String @id @default(uuid())

@@ -10,7 +10,6 @@ import {
   computePeriodSummary,
   applyRecovery,
   activityKind,
-  toQualitativeCode,
   periodTotal,
   periodWeightedContributions,
   effectiveActivityScore,
@@ -24,7 +23,7 @@ import type {
   BulletinOptionsQuery,
   BulletinReportQuery,
 } from '../application/dtos/report.dto'
-import { DEFAULT_QUALITATIVE_REPORTING_POLICY, qualitativeReportCode, usesQualitativeReporting, type QualitativeReportingPolicy } from '../../../shared/domain/qualitative-reporting'
+import { DEFAULT_QUALITATIVE_REPORTING_POLICY, subjectReportCode, usesQualitativeReporting, type QualitativeReportingPolicy } from '../../../shared/domain/qualitative-reporting'
 
 // Fallback si la institución no tiene configurada la escala de valor cualitativo.
 export const DEFAULT_QUALITATIVE_VALUE_SCALE: QualitativeBand[] = [
@@ -819,7 +818,7 @@ export class PrismaReportRepository {
         ?.gradingConfig?.qualitativeValueScale ?? DEFAULT_QUALITATIVE_VALUE_SCALE
     const reportingPolicy = (institution?.settings as { gradingConfig?: { qualitativeReporting?: QualitativeReportingPolicy } } | null)?.gradingConfig?.qualitativeReporting ?? DEFAULT_QUALITATIVE_REPORTING_POLICY
     const qualitativeByLevel = usesQualitativeReporting(reportingPolicy, parallel.level)
-    const effectiveQualitativeScale: QualitativeBand[] = qualitativeByLevel && reportingPolicy ? reportingPolicy.scale : qualitativeValueScale
+    const levelPolicy = qualitativeByLevel ? reportingPolicy : undefined
 
     const canonical = await computePeriodGrades(institutionId, { assignmentIds, periodIds, studentIds: [query.studentId], gradingScaleMax })
     const subjects = assignments.map((assignment) => {
@@ -846,9 +845,7 @@ export class PrismaReportRepository {
           examenAvg: s.examenAvg,
           proyectoAvg: s.proyectoAvg,
           total: effectiveTotal,
-          code: qualitativeByLevel && reportingPolicy
-            ? qualitativeReportCode(effectiveTotal, reportingPolicy)
-            : isQualitative ? toQualitativeCode(effectiveTotal, effectiveQualitativeScale) : null,
+          code: subjectReportCode(effectiveTotal, assignment.subject.isQualitative, qualitativeValueScale, levelPolicy),
         }
       })
 
@@ -864,9 +861,7 @@ export class PrismaReportRepository {
           : '',
         periodGrades,
         finalAverage,
-        finalCode: qualitativeByLevel && reportingPolicy
-          ? qualitativeReportCode(finalAverage, reportingPolicy)
-          : isQualitative ? toQualitativeCode(finalAverage, effectiveQualitativeScale) : null,
+        finalCode: subjectReportCode(finalAverage, assignment.subject.isQualitative, qualitativeValueScale, levelPolicy),
         supletorio: supletorioByAssignment.get(assignment.id) ?? null,
         promFinal: finalAverage,
       }
@@ -958,7 +953,9 @@ export class PrismaReportRepository {
       gradingColumns: bulletinGradeColumns(subjects.filter((subject) => !subject.isQualitative)),
       subjects: academicSubjects,
       qualitativeSubjects,
-      qualitativeValueScale: effectiveQualitativeScale,
+      qualitativeValueScale: levelPolicy
+        ? [...levelPolicy.scale, ...(assignments.some(a => a.subject.isQualitative) ? qualitativeValueScale : [])]
+        : qualitativeValueScale,
       qualitativeReporting: qualitativeByLevel && reportingPolicy ? reportingPolicy : null,
       attendanceByPeriod,
       behaviorByPeriod,

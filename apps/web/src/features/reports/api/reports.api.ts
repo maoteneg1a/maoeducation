@@ -201,6 +201,7 @@ export interface StudentBulletinData {
   gradingColumns?: BulletinGradeColumn[]
   subjects: BulletinSubject[]
   qualitativeSubjects?: BulletinSubject[]
+  qualitativeReporting?: { scale: Array<{ min: number; max: number; code: string; label: string }> } | null
   qualitativeValueScale?: Array<{ min: number; max: number; code: string }>
   attendanceByPeriod: Array<{
     periodId: string

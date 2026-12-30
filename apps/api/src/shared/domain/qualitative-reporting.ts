@@ -33,3 +33,14 @@ export function usesQualitativeReporting(policy: QualitativeReportingPolicy | un
 export function qualitativeReportCode(value: number | null, policy: QualitativeReportingPolicy): string {
   return value == null ? policy.notEvaluatedCode : toQualitativeCode(value, policy.scale) ?? policy.notEvaluatedCode
 }
+
+// La escala propia de una asignatura tiene prioridad sobre la general del grado.
+export function subjectReportCode(
+  score: number | null,
+  qualitativeSubject: boolean,
+  valueScale: QualitativeBand[],
+  levelPolicy?: QualitativeReportingPolicy,
+) {
+  if (!qualitativeSubject) return levelPolicy ? qualitativeReportCode(score, levelPolicy) : null
+  return toQualitativeCode(score, valueScale) ?? levelPolicy?.notEvaluatedCode ?? null
+}

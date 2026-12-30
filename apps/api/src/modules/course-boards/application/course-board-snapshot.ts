@@ -1,9 +1,9 @@
 import type { Prisma } from '@prisma/client'
 import { computePeriodGrades } from '../../../shared/infrastructure/services/period-grades.service'
-import { applyRecovery, toQualitativeCode, type QualitativeBand } from '../../../shared/domain/grade-math'
+import { applyRecovery, type QualitativeBand } from '../../../shared/domain/grade-math'
 import { formatScore, resolveAgreement } from '../../../shared/domain/agreement-rules'
 import { DEFAULT_QUALITATIVE_VALUE_SCALE } from '../../reports/infrastructure/prisma-report.repository'
-import { DEFAULT_QUALITATIVE_REPORTING_POLICY, qualitativeReportCode, usesQualitativeReporting, type QualitativeReportingPolicy } from '../../../shared/domain/qualitative-reporting'
+import { DEFAULT_QUALITATIVE_REPORTING_POLICY, subjectReportCode, usesQualitativeReporting, type QualitativeReportingPolicy } from '../../../shared/domain/qualitative-reporting'
 import { boardConfig } from '../domain/course-board-config'
 import type { BoardSnapshot } from '../domain/course-board.types'
 import { isPreparatoryLevel } from '../../preparatoria/domain/preparatoria-policy'
@@ -30,6 +30,7 @@ export async function buildBoardSnapshot(db: Prisma.TransactionClient, instituti
   const settings = institution.settings as { gradingConfig?: { gradingScaleMax?: number; qualitativeValueScale?: QualitativeBand[]; pedagogicRecovery?: { mode?: 'replace_if_higher' | 'average' }; qualitativeReporting?: QualitativeReportingPolicy } }
   const grading = settings.gradingConfig ?? {}
   const reportPolicy = grading.qualitativeReporting ?? DEFAULT_QUALITATIVE_REPORTING_POLICY
+  const subjectScale = grading.qualitativeValueScale ?? DEFAULT_QUALITATIVE_VALUE_SCALE
   const qualitativeByLevel = usesQualitativeReporting(reportPolicy, parallel.level)
   const studentIds = enrollments.map((e) => e.student.id)
   const assignmentIds = assignments.map((a) => a.id)
@@ -61,6 +62,7 @@ export async function buildBoardSnapshot(db: Prisma.TransactionClient, instituti
     preparatoryIndicators: preparatory?.indicators ?? undefined,
     qualitativeReporting: {
       enabled: qualitativeByLevel,
+      ...(qualitativeByLevel && assignments.some(a=>a.subject.isQualitative) ? {subjectScale} : {}),
       scale: reportPolicy?.scale ?? [],
       notEvaluatedCode: reportPolicy?.notEvaluatedCode ?? 'NE',
       notEvaluatedLabel: reportPolicy?.notEvaluatedLabel ?? 'No evaluado',
@@ -82,9 +84,7 @@ export async function buildBoardSnapshot(db: Prisma.TransactionClient, instituti
             || (a.examWeight - (a.projectWeight ?? a.examWeight / 2) > 0 && s.examenAvg == null)
             || ((a.projectWeight ?? a.examWeight / 2) > 0 && s.proyectoAvg == null)))
           const numericDisplay = formatScore(value, rules?.decimals)
-          const qualitativeCode = qualitativeByLevel && reportPolicy
-            ? qualitativeReportCode(value, reportPolicy)
-            : a.subject.isQualitative ? toQualitativeCode(value, grading.qualitativeValueScale ?? DEFAULT_QUALITATIVE_VALUE_SCALE) ?? null : null
+          const qualitativeCode = subjectReportCode(value, a.subject.isQualitative, subjectScale, qualitativeByLevel ? reportPolicy : undefined)
           const display = qualitativeByLevel ? `${numericDisplay} · ${qualitativeCode}` : qualitativeCode ?? numericDisplay
           return { assignmentId: a.id, value, display, numericDisplay, qualitativeCode, partial }
         }),

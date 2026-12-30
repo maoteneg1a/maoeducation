@@ -37,11 +37,13 @@ export interface BoardData {
     evaluationMode?: 'numeric' | 'preparatory'
     preparatoryScale?: Array<{ code: string; label: string }>
     preparatoryIndicators?: Array<{ key: string; code: string; text: string; ambitId: string }>
-    qualitativeReporting?: { enabled: boolean; scale: Array<{ min: number; max: number; code: string; label: string }>; notEvaluatedCode: string; notEvaluatedLabel: string }
+    qualitativeReporting?: { subjectScale?: Array<{ min: number; max: number; code: string }>; enabled: boolean; scale: Array<{ min: number; max: number; code: string; label: string }>; notEvaluatedCode: string; notEvaluatedLabel: string }
     subjects: Array<{ id: string; name: string; teacherId: string; teacherName: string; isQualitative: boolean }>
     rows: Array<{ id: string; name: string; dni: string | null; grades: Array<{ assignmentId: string; value: number | null; display: string; numericDisplay?: string; qualitativeCode?: string | null; qualitativeCounts?: Record<string, number>; qualitativeDetails?: Array<{ itemKey: string; code: string | null }>; missingCount?: number; partial: boolean }>; absences: number; late: number; incidents: number; reinforcement: number; behavior: string | null; observation: string | null }>
   }
-  evidence: Array<{ id: string; kind: string; label: string; fileName: string; mimeType: string; isSigned: boolean; createdAt: string; authorName: string; document: BoardReport | null }>
+  authorization: { reason: string; expiresAt: string; authorizedName: string; secretaryId: string } | null
+  history: Array<{ id: string; action: string; author: string; reason: string | null; createdAt: string }>
+  evidence: Array<{ version: number | null; current: boolean; id: string; kind: string; label: string; fileName: string; mimeType: string; isSigned: boolean; createdAt: string; authorName: string; document: BoardReport | null }>
   uploadSettings: { maxSizeMb: number; allowedMime: string[] }
 }
 export const getBoardOptions = (yearId?: string) => apiGet<BoardOptions>('course-boards/options', yearId ? { yearId } : undefined)
@@ -51,7 +53,10 @@ export const saveBoardConfig = (config: BoardConfig) => apiPut<BoardConfig>('cou
 export const consolidatedPdf = (id: string) => apiPost<{ id: string }>(`course-boards/${id}/consolidated`, {})
 export const generateBoardReport = (id: string, data: { typeKey: string; courseAssignmentId?: string; situation: string; actions: string; recommendations: string }) => apiPost<{ id: string }>(`course-boards/${id}/reports`, data)
 export const closeBoard = (id: string, conclusions: string, revision: number, matrixHash: string) => apiPost<{ id: string }>(`course-boards/${id}/close`, { conclusions, revision, matrixHash })
-export const reopenBoard = (id: string) => apiPost(`course-boards/${id}/reopen`, {})
+export const manageMinutes = (id:string, action:'reopen'|'authorize-correction', reason:string, revision:number) =>
+  apiPost(`course-boards/${id}/${action}`, {reason,revision})
+export const correctMinutes = (id:string, revision:number, development:string, conclusions:string) =>
+  apiPost<{id:string}>(`course-boards/${id}/correct-minutes`,{revision,development,conclusions})
 export const setBoardChair = (id: string, chairId: string) => apiPut(`course-boards/${id}/chair`, { chairId })
 export async function uploadBoardEvidence(id: string, file: File, signed: boolean) {
   const body = new FormData(); body.append('file', file)
