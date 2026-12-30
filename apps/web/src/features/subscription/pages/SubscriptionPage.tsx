@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/store/auth.store'
 import { useState } from 'react'
 import { CheckCircle2, Clock, CreditCard, FileText, Lock, Upload, XCircle } from 'lucide-react'
 import { Card } from '@/shared/components/ui/card'
@@ -49,6 +50,7 @@ const PAYMENT_STYLES: Record<PaymentStatus, string> = {
 }
 
 export function SubscriptionPage() {
+  const simple = useAuthStore(s => s.user?.institution?.simpleCountry)
   const { data, isLoading } = useSubscriptionDetail()
   const [selection, select] = useState<PersonalOffer>()
   const [uploadOpen, setUploadOpen] = useState(false)
@@ -139,12 +141,17 @@ export function SubscriptionPage() {
             <Badge variant="outline" className="bg-emerald-50 text-emerald-800">Plan anual personal</Badge>
             <h2 className="mt-3 text-2xl font-bold">Auleka Docente</h2>
             <ul className="mt-4 space-y-3 text-sm leading-6">
-              {[
+              {(simple ? [
+                'Crea cursos con tus propios períodos y materias.',
+                'Pega una lista de nombres sin documentos de identidad.',
+                'Registra asistencia y notas, y descarga el resumen de tu curso.',
+                'Organiza juegos de preguntas con Auleka Play.',
+              ] : [
                 'Importa tu lista de Excel y registra notas y asistencia.',
                 'Genera boletines y descarga el consolidado con un clic.',
                 'Carga promedios de todas tus materias en Educa Ecuador.',
                 'Crea bancos sin límite en Play y comparte con Auleka Community.',
-              ].map(item => <li className="flex gap-2" key={item}>
+              ]).map(item => <li className="flex gap-2" key={item}>
                 <CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-emerald-600" />{item}
               </li>)}
             </ul>

@@ -17,6 +17,7 @@ datasource db {
 // ============================================================
 
 model Institution {
+  simpleCourses SimpleCourse[]
   communityProfiles CommunityProfile[]
   courseBoards CourseBoard[]
   preparatoryPrograms PreparatoryProgram[]
@@ -3092,4 +3093,30 @@ model PlayBank {
   @@index([institutionId, userId])
   @@index([institutionId, publishedAt])
   @@map("play_banks")
+}
+
+model SimpleCourse {
+  id String @id @default(uuid())
+  institutionId String @map("institution_id")
+  ownerId String @map("owner_id")
+  config Json
+  revision Int @default(1)
+  createdAt DateTime @default(now()) @map("created_at")
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  entries SimpleEntry[]
+  @@index([institutionId, ownerId])
+  @@map("simple_courses")
+}
+
+model SimpleEntry {
+  id String @id @default(uuid())
+  courseId String @map("course_id")
+  period Int
+  subject Int
+  day String @db.VarChar(10)
+  activity String @db.VarChar(120)
+  marks Json
+  course SimpleCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  @@unique([courseId, period, subject, day, activity])
+  @@map("simple_entries")
 }
