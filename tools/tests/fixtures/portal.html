@@ -1,0 +1,120 @@
+<!doctype html><meta charset="utf-8"><title>Portal simulado</title>
+<div id="app"></div><pre id="out">PENDIENTE</pre>
+<script>
+// Imita Calificación Ordinaria: lista paginada, pestañas, tabla paginada y respuestas demoradas.
+let listener
+const stored = {}
+window.chrome = {
+  runtime: { sendMessage() {}, onMessage: { addListener(fn) { listener = fn } } },
+  storage: { local: { async set(value) { Object.assign(stored, value) } } },
+}
+const people = (prefix, count) => Array.from({ length: count }, (_, i) => ({ dni: `${prefix}${String(i).padStart(3, '0')}`, name: `ALUMNO ${prefix} ${i}` }))
+const course = (subject, grade, parallel, prefix, extra = {}) => ({ subject, grade, parallel, shift: 'VESPERTINA', tab: 1, people: people(prefix, 7), server: {}, saves: 0, ...extra })
+const L = 'ANIMACIÓN A LA LECTURA', EGB = 'DE EDUCACION GENERAL BASICA'
+const courses = [
+  course(L, `8VO ${EGB}`, 'A', '0108000'),
+  course(L, `8VO ${EGB}`, 'B', '0108100', { loseFirst: 3 }),
+  course(L, `9NO ${EGB}`, 'A', '0109000', { tab: 2 }),
+  course(L, `9NO ${EGB}`, 'B', '0109999'),
+  course('MÚSICA', `10MO ${EGB}`, 'A', '0110000'),
+  course('MÚSICA', `10MO ${EGB}`, 'A', '0110000'),
+  course(L, `10MO ${EGB}`, 'A', '0110500'),
+  course('INGLÉS', `10MO ${EGB}`, 'A', '0110500', { failRead: 1 }),
+  course(L, '1RO DE BACHILLERATO', 'A', '0111000'),
+]
+const app = document.querySelector('#app')
+// Las lecturas al servidor se comprueban por su estado, como en el portal real.
+const reads = []
+performance.getEntriesByType = () => reads
+const SIZE = 5, DELAY = 900
+let view = { list: true, page: 0 }
+const go = (next) => setTimeout(() => { view = next; render() }, DELAY)
+const el = (tag, text, props = {}) => Object.assign(document.createElement(tag), { textContent: text ?? '' }, props)
+function table(headers, rows) {
+  const node = el('table'), head = el('tr')
+  head.append(...headers.map((name) => el('th', name)))
+  node.append(head)
+  for (const cells of rows) {
+    const row = el('tr')
+    row.append(...cells.map((cell) => { const td = el('td'); td.append(cell); return td }))
+    node.append(row)
+  }
+  return node
+}
+function pager(total) {
+  const box = el('div')
+  box.append(
+    el('button', 'Anterior', { disabled: view.page === 0, onclick: () => go({ ...view, page: view.page - 1 }) }),
+    el('span', `Página ${view.page + 1} de ${total}`),
+    el('button', 'Siguiente', { disabled: view.page === total - 1, onclick: () => go({ ...view, page: view.page + 1 }) }))
+  return box
+}
+function dialog(title) {
+  const popup = el('div', '', { className: 'swal2-popup' })
+  popup.append(el('h2', title, { className: 'swal2-title' }), el('button', 'Aceptar', { className: 'swal2-confirm', onclick: () => {
+    popup.classList.add('swal2-hide')
+    setTimeout(() => popup.remove(), 150)
+  } }))
+  document.body.append(popup)
+}
+function render() {
+  app.replaceChildren()
+  const from = view.page * SIZE
+  if (view.list) {
+    app.append(el('h3', 'Calificación Ordinaria'), table(['#', 'ASIGNATURA', 'GRADO', 'PARALELO', 'JORNADA', 'ACCIÓN'],
+      courses.slice(from, from + SIZE).map((c, i) => [String(from + i + 1), c.subject, c.grade, c.parallel, c.shift,
+        el('button', '', { innerHTML: '<i>·</i>', onmousedown: () => {
+          c.opens = (c.opens ?? 0) + 1
+          reads.push({ name: '/private/listarMatriculaNotasAsignatura', startTime: performance.now(), responseStatus: c.opens === c.failRead ? 500 : 200 })
+          go({ course: c, tab: c.tab, page: 0, local: { ...c.server } })
+        } })])), pager(Math.ceil(courses.length / SIZE)))
+    return
+  }
+  const { course: c, tab, local } = view
+  const tabs = el('ul')
+  tabs.append(...['TRIMESTRE 1', 'TRIMESTRE 2', 'TRIMESTRE 3', 'SUPLETORIO', 'NOTA FINAL'].map((name, i) => {
+    const li = el('li'); li.append(el('a', name, { onclick: () => go({ ...view, tab: i + 1, page: 0 }) })); return li
+  }))
+  app.append(el('h3', `${c.subject} - ${c.grade}`), tabs, el('h4', `TRIMESTRE ${tab}`),
+    table(['#', 'IDENTIFICACIÓN', 'NOMBRE ESTUDIANTES', 'CALIFICACIÓN', 'ACCIÓN'], c.people.slice(from, from + SIZE).map((p, i) => {
+      const key = `${tab}:${p.dni}`
+      const input = el('input', '', { type: 'text', max: '10', value: local[key] ?? '', oninput: (e) => { local[key] = e.target.value } })
+      return [String(from + i + 1), p.dni, p.name, input, el('button', 'Guardar', { onclick: () => {
+        c.saves += 1
+        const lost = c.saves === c.loseFirst
+        // Mientras guarda, las filas muestran por un momento notas que no son suyas.
+        app.querySelectorAll('input').forEach((field, position) => { field.value = String(7 + position / 4) })
+        setTimeout(() => {
+          // La pantalla conserva la nota aunque el servidor la haya perdido.
+          if (!lost) c.server[key] = local[key]
+          render()
+          dialog('Datos Guardados')
+        }, 2500)
+      } })]
+    })), pager(Math.ceil(c.people.length / SIZE)), el('button', '← Volver', { innerHTML: '<i></i> Volver', onclick: () => go({ list: true, page: 0 }) }))
+}
+render()
+</script>
+<script src="../../educarecuador-connector/content.js"></script>
+<script>
+const payload = (subject, level, parallel, prefix) => ({ subject, level, parallel, periodNumber: 1, grades: people(prefix, 7).map((p, i) => ({ ...p, grade: 7 + i / 4 })) })
+const batch = { format: 'auleka-educarecuador-batch', version: 1, exportedAt: 'x', items: [
+  payload('Animación a la Lectura', '8vo de Básica', 'A-V', '0108000'),
+  payload('Animación a la Lectura', '8vo de Básica', 'B', '0108100'),
+  payload('Animación a la Lectura', 'Noveno', 'A', '0109000'),
+  payload('Animación a la Lectura', '9no', 'B', '0109100'),
+  payload('Música', '10mo', 'A', '0110000'),
+  payload('Animación a la Lectura', '10mo', 'A - V', '0110500'),
+  payload('Animación a la Lectura', '1ro', 'A', '0111000'),
+  payload('Animación a la Lectura', '8vo', 'A-M', '0108000'),
+  payload('Inglés', '10mo', 'A', '0110500'),
+] }
+const send = (type) => new Promise((resolve) => listener({ type, payload: batch }, null, resolve))
+;(async () => {
+  const short = (r) => r.subjects?.map((s) => ({ ok: s.ok, skipped: !!s.skipped, error: s.error, same: s.unchanged?.length, pending: s.matches?.length, attempts: s.attempts })) ?? r
+  const preview = short(await send('AULEKA_PREVIEW'))
+  const savesAfterPreview = courses.reduce((sum, c) => sum + c.saves, 0)
+  const applied = short(await send('AULEKA_APPLY'))
+  document.querySelector('#out').textContent = `RESULTADO${JSON.stringify({ preview, savesAfterPreview, applied, server: courses.map((c) => c.server), saves: courses.map((c) => c.saves) })}FIN`
+})()
+</script>
