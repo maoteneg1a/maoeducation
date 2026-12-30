@@ -14,7 +14,6 @@ export interface AuthInstitution {
   modules: string[] | null
   /** 'personal' para cuentas de profesor autoregistradas, null para instituciones normales. */
   accountType: string | null
-  simpleCountry?: string
   /** Para cuentas personales: si ya completó el wizard de /personal/setup. */
   setupComplete: boolean
   /** Para cuentas personales: si planifica en modo multigrado (switch en /settings/mis-grados). */

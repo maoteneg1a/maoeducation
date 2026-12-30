@@ -1,9 +1,8 @@
-import { isSimple } from '../../../modules/simple-classroom/classroom'
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import { prisma } from '../database/prisma'
 import { tokenService } from '../services/token.service'
 import { computeSubscriptionStatus } from '../../../modules/subscription/domain/subscription-state'
-import { ForbiddenError, SubscriptionInactiveError } from '../../domain/errors/app.errors'
+import { SubscriptionInactiveError } from '../../domain/errors/app.errors'
 import { MUTATING_METHODS } from '../../../modules/subscription/domain/write-guard-policy'
 
 const EXEMPT_PREFIXES = [
@@ -62,9 +61,6 @@ export async function personalSubscriptionMiddleware(
   const settings = (institution?.settings ?? {}) as Record<string, unknown>
   if (settings.accountType !== 'personal') return
 
-  if (isSimple(settings) && !/^\/api\/v1\/(simple|play|community|mobile)(\/|$)/.test(pathname)) {
-    throw new ForbiddenError('Esta función no está disponible en Aula simple.')
-  }
   if (!institution?.subscription) return
 
   const status = computeSubscriptionStatus(institution.subscription)
