@@ -25,6 +25,7 @@ export interface BoardReport {
   labels: { situation: string; actions: string; recommendations: string }
 }
 export interface BoardData {
+  currentScale?: boolean
   gradesHash: string; notesConfirmed: boolean; canConfirmGrades: boolean; canReopen: boolean
   id: string; yearId: string; status: string; revision: number; matrixHash: string; closedAt: string | null; conclusions: string
   hasDraft: boolean

@@ -147,6 +147,34 @@ suite('course boards with PostgreSQL', () => {
     expect(grades.find(g => g.assignmentId === otherAssignmentId)).toMatchObject({ value: 7, qualitativeCode: 'B-' })
     expect(grades.find(g => g.assignmentId === assignmentId)).toMatchObject({ value: 8, qualitativeCode: 'A' })
   })
+  it('uses the current unified scale on closed grades without replacing the archived matrix or PDF', async () => {
+    const parallel = await db.parallel.findUniqueOrThrow({ where: { id: parallelId } })
+    await db.level.update({ where: { id: parallel.levelId }, data: { code: '2B', subnivel: 'elemental' } })
+    const detail = await confirm()
+    const file = await boards.closeBoard(school, secretary, boardId, 'Acuerdos originales', detail.revision, detail.matrixHash)
+    const original = await boards.boardFile(school, authority, file.id)
+    const bytes = stored.get(original.storedName)
+    const before = await boards.boardDetail(school, tutor, boardId)
+    await db.manualInsumoAverage.update({ where: { id: manualId }, data: { score: 9 } })
+    const qualitativeReporting = {
+      enabled: true, applyToAllSubjects: true, levelCodes: ['2B'], sublevels: ['elemental'],
+      scale: [{ min: 8, max: 8.99, code: 'B+', label: 'Alcanzado' }, { min: 9, max: 9.99, code: 'A-', label: 'Alcanzado' }],
+      notEvaluatedCode: 'NE', notEvaluatedLabel: 'No evaluado',
+    }
+    await db.institution.update({ where: { id: school }, data: { settings: { gradingConfig: { qualitativeReporting } } } })
+    const view = await boards.boardDetail(school, tutor, boardId)
+    expect(view).toMatchObject({ currentScale: true, notesConfirmed: true, gradesHash: before.gradesHash, revision: before.revision })
+    const grades = view.matrix.rows.find(row => row.id === studentId)!.grades
+    expect(grades).toHaveLength(2)
+    for (const grade of grades) expect(grade).toMatchObject({ value: 8, qualitativeCode: 'B+', display: '8.00 · B+' })
+    expect(view.matrix.qualitativeReporting?.subjectScale).toBeUndefined()
+    const copy = await boards.boardFile(school, authority, file.id, true)
+    expect(copy.buffer?.subarray(0, 5).toString()).toBe('%PDF-')
+    expect((await boards.boardFile(school, authority, file.id)).snapshot).toEqual(original.snapshot)
+    expect(stored.get(original.storedName)).toEqual(bytes)
+    const closed = await db.courseBoard.findUniqueOrThrow({ where: { id: boardId } })
+    expect(closed.snapshot).toEqual((original.snapshot as { matrix: unknown }).matrix)
+  })
   it('lets secretariat close only after tutor confirmation and freezes the reviewed matrix', async () => {
     const unconfirmed = await boards.boardDetail(school, secretary, boardId)
     await expect(boards.closeBoard(school, secretary, boardId, 'Acuerdos del curso', unconfirmed.revision, unconfirmed.matrixHash)).rejects.toMatchObject({ statusCode: 409 })

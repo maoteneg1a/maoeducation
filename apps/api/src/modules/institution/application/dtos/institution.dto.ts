@@ -26,6 +26,7 @@ export interface QualitativeLevel {
 }
 
 export interface QualitativeReportingConfig {
+  applyToAllSubjects?: boolean
   enabled: boolean
   /** Subniveles completos que usan valoración cualitativa en boletines. */
   sublevels: Array<'inicial' | 'preparatoria' | 'elemental' | 'media' | 'superior' | 'bgu'>

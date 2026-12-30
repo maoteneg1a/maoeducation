@@ -16,6 +16,7 @@ export interface QualitativeLevel {
   label: string
 }
 export interface QualitativeReportingConfig {
+  applyToAllSubjects?: boolean
   enabled: boolean
   sublevels: Array<'inicial' | 'preparatoria' | 'elemental' | 'media' | 'superior' | 'bgu'>
   levelCodes: string[]

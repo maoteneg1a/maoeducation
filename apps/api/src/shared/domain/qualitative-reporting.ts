@@ -1,8 +1,10 @@
 import { toQualitativeCode, type QualitativeBand } from './grade-math'
+import { applyDecimals, type AgreementRules } from './agreement-rules'
 import { findGradeByCode } from './grade-catalog'
 
 export type ReportingSublevel = 'inicial' | 'preparatoria' | 'elemental' | 'media' | 'superior' | 'bgu'
 export interface QualitativeReportingPolicy {
+  applyToAllSubjects?: boolean
   enabled: boolean
   sublevels: ReportingSublevel[]
   levelCodes: string[]
@@ -34,13 +36,19 @@ export function qualitativeReportCode(value: number | null, policy: QualitativeR
   return value == null ? policy.notEvaluatedCode : toQualitativeCode(value, policy.scale) ?? policy.notEvaluatedCode
 }
 
-// La escala propia de una asignatura tiene prioridad sobre la general del grado.
+// La escala propia se conserva salvo que el nivel tenga una escala única para todas las materias.
 export function subjectReportCode(
   score: number | null,
   qualitativeSubject: boolean,
   valueScale: QualitativeBand[],
   levelPolicy?: QualitativeReportingPolicy,
+  decimals?: AgreementRules['decimals'],
 ) {
+  if (levelPolicy?.applyToAllSubjects === true) {
+    // Evita huecos entre rangos cuando el promedio contiene más de dos decimales.
+    const value = applyDecimals(score, { places: 2, method: decimals?.method ?? 'round' })
+    return qualitativeReportCode(value, levelPolicy)
+  }
   if (!qualitativeSubject) return levelPolicy ? qualitativeReportCode(score, levelPolicy) : null
   return toQualitativeCode(score, valueScale) ?? levelPolicy?.notEvaluatedCode ?? null
 }

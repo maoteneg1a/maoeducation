@@ -133,6 +133,20 @@ export function GradingConfigPage() {
               ))}
             </div>
           </div>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={cfg.qualitativeReporting.applyToAllSubjects === true}
+              onChange={(event) => setCfg({
+                ...cfg,
+                qualitativeReporting: { ...cfg.qualitativeReporting, applyToAllSubjects: event.target.checked },
+              })}
+            />
+            <span>Usar esta escala en todas las asignaturas de los niveles seleccionados
+              <span className="block text-xs text-muted-foreground">Incluye Animación a la lectura y Cívica. Las notas numéricas se conservan.</span>
+            </span>
+          </label>
           <div className="max-w-md">
             <Label>Códigos de nivel adicionales</Label>
             <Input className="mt-1" value={cfg.qualitativeReporting.levelCodes.join(', ')} onChange={(e) => setCfg({ ...cfg, qualitativeReporting: { ...cfg.qualitativeReporting, levelCodes: e.target.value.split(',').map((item) => item.trim().toUpperCase()).filter(Boolean) } })} placeholder="Ej.: 2B, 3B, 4B" />

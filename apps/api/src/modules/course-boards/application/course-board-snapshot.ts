@@ -62,7 +62,7 @@ export async function buildBoardSnapshot(db: Prisma.TransactionClient, instituti
     preparatoryIndicators: preparatory?.indicators ?? undefined,
     qualitativeReporting: {
       enabled: qualitativeByLevel,
-      ...(qualitativeByLevel && assignments.some(a=>a.subject.isQualitative) ? {subjectScale} : {}),
+      ...(qualitativeByLevel && reportPolicy.applyToAllSubjects !== true && assignments.some(a => a.subject.isQualitative) ? {subjectScale} : {}),
       scale: reportPolicy?.scale ?? [],
       notEvaluatedCode: reportPolicy?.notEvaluatedCode ?? 'NE',
       notEvaluatedLabel: reportPolicy?.notEvaluatedLabel ?? 'No evaluado',
@@ -84,7 +84,7 @@ export async function buildBoardSnapshot(db: Prisma.TransactionClient, instituti
             || (a.examWeight - (a.projectWeight ?? a.examWeight / 2) > 0 && s.examenAvg == null)
             || ((a.projectWeight ?? a.examWeight / 2) > 0 && s.proyectoAvg == null)))
           const numericDisplay = formatScore(value, rules?.decimals)
-          const qualitativeCode = subjectReportCode(value, a.subject.isQualitative, subjectScale, qualitativeByLevel ? reportPolicy : undefined)
+          const qualitativeCode = subjectReportCode(value, a.subject.isQualitative, subjectScale, qualitativeByLevel ? reportPolicy : undefined, rules?.decimals)
           const display = qualitativeByLevel ? `${numericDisplay} · ${qualitativeCode}` : qualitativeCode ?? numericDisplay
           return { assignmentId: a.id, value, display, numericDisplay, qualitativeCode, partial }
         }),
@@ -96,5 +96,36 @@ export async function buildBoardSnapshot(db: Prisma.TransactionClient, instituti
         behavior: b?.code ?? null, observation: b?.notes ?? null,
       }
     }).sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }) || a.id.localeCompare(b.id)),
+  }
+}
+
+// Solo para consulta. El cierre y sus firmas se validan contra la matriz archivada.
+export function closedBoardView(
+  archived: BoardSnapshot,
+  settings: unknown,
+  parallel: { academicYearId: string; level: { code: string; subnivel: string | null } },
+): BoardSnapshot {
+  const policy = (settings as { gradingConfig?: { qualitativeReporting?: QualitativeReportingPolicy } } | null)
+    ?.gradingConfig?.qualitativeReporting
+  if (archived.evaluationMode === 'preparatory' || policy?.applyToAllSubjects !== true ||
+      !usesQualitativeReporting(policy, parallel.level)) return archived
+
+  const decimals = resolveAgreement(settings, parallel.academicYearId)?.decimals
+  return {
+    ...archived,
+    qualitativeReporting: {
+      enabled: true,
+      scale: policy.scale,
+      notEvaluatedCode: policy.notEvaluatedCode,
+      notEvaluatedLabel: policy.notEvaluatedLabel,
+    },
+    rows: archived.rows.map(row => ({
+      ...row,
+      grades: row.grades.map(grade => {
+        const numericDisplay = grade.numericDisplay ?? formatScore(grade.value, decimals)
+        const qualitativeCode = subjectReportCode(grade.value, false, [], policy, decimals)
+        return { ...grade, numericDisplay, qualitativeCode, display: `${numericDisplay} · ${qualitativeCode}` }
+      }),
+    })),
   }
 }

@@ -15,7 +15,7 @@ import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '.
 import { extractReportsFlow } from '../../../shared/domain/reports-flow'
 import { boardConfig, boardConfigSchema, reportInputSchema, type BoardConfig } from '../domain/course-board-config'
 import type { BoardSnapshot, BoardReportDocument } from '../domain/course-board.types'
-import { buildBoardSnapshot } from './course-board-snapshot'
+import { buildBoardSnapshot, closedBoardView } from './course-board-snapshot'
 import { buildBoardPdf, renderArchivedMinutes } from './course-board-pdf'
 
 const person = { id: true, profile: { select: { firstName: true, lastName: true } } } as const
@@ -37,7 +37,7 @@ function chairWhere(institutionId: string): Prisma.UserWhereInput {
 async function context(institutionId: string, actor: Actor, parallelId: string, periodId: string, secretaryId?: string) {
   const parallel = await prisma.parallel.findFirst({
     where: { id: parallelId, institutionId, ...accessWhere(actor, secretaryId === actor.userId ? [parallelId] : []) },
-    include: { tutor: { select: person }, academicYear: true, courseAssignments: { where: { institutionId, isActive: true }, select: { id: true, teacherId: true, teacher: { select: person }, subject: { select: { name: true } } } } },
+    include: { level: { select: { code: true, subnivel: true } }, tutor: { select: person }, academicYear: true, courseAssignments: { where: { institutionId, isActive: true }, select: { id: true, teacherId: true, teacher: { select: person }, subject: { select: { name: true } } } } },
   })
   if (!parallel) throw new NotFoundError('Curso no encontrado o sin acceso')
   const period = await prisma.academicPeriod.findFirst({ where: { id: periodId, academicYearId: parallel.academicYearId } })
@@ -327,6 +327,9 @@ export async function boardDetail(institutionId: string, actor: Actor, id: strin
       })
     : []
   const notesConfirmed = confirmedGrades(evidence, matrix, parallel.tutorId)
+  const view = board.status === 'CLOSED' && board.snapshot
+    ? closedBoardView(matrix, institution.settings, parallel)
+    : matrix
   const meeting = readMeeting(board.meeting)
   return {
     id: board.id, yearId: parallel.academicYearId, status: board.status, revision: board.revision, closedAt: board.closedAt, conclusions: board.conclusions,
@@ -338,7 +341,7 @@ export async function boardDetail(institutionId: string, actor: Actor, id: strin
     gradesHash: gradesHash(matrix), notesConfirmed, canConfirmGrades: board.status === 'OPEN' && isTutor && !notesConfirmed,
     isTutor: parallel.tutorId === actor.userId, isSecretary, secretaryId, secretaryName: secretary ? name(secretary.profile) : null, isAuthority: broad(actor),
     ownAssignmentIds: parallel.courseAssignments.filter((a) => a.teacherId === actor.userId).map((a) => a.id),
-    matrix: orderedConsolidated(matrix), matrixHash: matrixHash(matrix),
+    matrix: orderedConsolidated(view), currentScale: view !== matrix, matrixHash: matrixHash(matrix),
     authorization: authorization && (isAuthority(actor) || isSecretary) ? authorization : null,
     history: history.map(h=>({id:h.id,action:h.action,createdAt:h.createdAt,author:name(actors.find(a=>a.id===h.userId)?.profile??null),
       reason:(h.newValue as {reason?:string}|null)?.reason??null})),
@@ -641,11 +644,13 @@ export async function uploadBoardEvidence(institutionId: string, actor: Actor, i
 export async function boardFile(institutionId: string, actor: Actor, id: string, currentLayout = false) {
   const file = await prisma.courseBoardEvidence.findFirst({ where: { id, board: { institutionId } } })
   if (!file) throw new NotFoundError('Documento no encontrado')
-  const { board } = await accessibleBoard(institutionId, actor, file.boardId)
+  const { board, parallel } = await accessibleBoard(institutionId, actor, file.boardId)
   if (currentLayout && file.kind === 'MINUTES') {
     const archive = file.snapshot as unknown as Parameters<typeof renderArchivedMinutes>[0] | null
     if (archive?.matrix && typeof archive.conclusions === 'string') {
-      return { ...file, buffer: await renderArchivedMinutes(archive) }
+      const matrix = closedBoardView(archive.matrix, board.institution.settings, parallel)
+      const buffer = await renderArchivedMinutes({ ...archive, matrix }, matrix !== archive.matrix)
+      return { ...file, buffer }
     }
   }
   const report = file.kind === 'REPORT' ? file.snapshot as unknown as BoardReportDocument | null : null
