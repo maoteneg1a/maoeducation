@@ -15,6 +15,7 @@ window.addEventListener('message', async (event) => {
   if (message?.type !== 'AULEKA_EDUCAR_ECUADOR_PREPARE' || typeof message.requestId !== 'string') return
   try {
     if (!validPayload(message.payload)) throw new Error('Los promedios preparados por Auleka no son válidos')
+    await chrome.storage.local.remove('aulekaEducarEcuadorResult')
     await chrome.storage.local.set({ [PAYLOAD_KEY]: { payload: message.payload, savedAt: Date.now() } })
     window.postMessage({ type: 'AULEKA_EDUCAR_ECUADOR_READY', requestId: message.requestId, ok: true }, event.origin)
   } catch (error) {
