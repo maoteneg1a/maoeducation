@@ -13,10 +13,13 @@ Conector controlado para cargar calificaciones sin compartir las credenciales de
 
 1. En AULEKA abre **Reportes académicos → Consolidado de calificaciones**, selecciona grado y trimestre y pulsa **Subir a Educar Ecuador**.
 2. Selecciona la materia y continúa. Los promedios se transfieren directamente a la extensión; no se descarga ningún archivo.
-3. Inicia sesión en Educar Ecuador y abre esa misma materia y trimestre.
-4. Abre la extensión y pulsa **Previsualizar coincidencias**. No escribe nada: muestra con nombre las notas distintas, bloqueadas y no encontradas, y los estudiantes del portal que no vienen de AULEKA.
-5. Pulsa **Cargar notas confirmadas**. El conector guarda cada nota en su fila, vuelve a recorrer todas las páginas para comparar y repite solo las que no quedaron, hasta tres intentos. No cierres ni cambies la pestaña del portal; si se cierra el popup, al reabrirlo se ve el resultado.
-6. Recarga el portal, abre la misma materia y pulsa **Previsualizar coincidencias** para confirmar lo que quedó en el servidor.
+3. Inicia sesión en Educar Ecuador. El conector abre **Calificación Ordinaria**, busca la materia y compara sin escribir. El avance aparece en un panel dentro del portal.
+4. Revisa el resumen y pulsa **Cargar**. El conector espera la respuesta del portal en cada nota, sale, vuelve a entrar y compara con lo guardado; repite solo lo que no quedó. No cierres ni cambies la pestaña. **Detener** para entre una nota y otra.
+5. Al terminar, el panel dice qué coincide y qué falta. **Terminar** borra los datos preparados.
+
+Si el panel no aparece, abre la materia y usa los botones de la extensión: **Previsualizar coincidencias** y **Cargar notas confirmadas**. En ese caso recarga el portal y compara otra vez para confirmar lo que quedó en el servidor.
+
+El aviso «Datos Guardados» del portal no basta como prueba: puede aparecer aunque el guardado haya fallado. Por eso se vuelve a leer del servidor.
 
 ### Letras, Inicial y Preparatoria
 
@@ -26,11 +29,9 @@ Inicial y Preparatoria no se cargan. Según el manual del Ministerio (Sierra-Ama
 
 ### Todas las materias
 
-1. En AULEKA abre **Educa Ecuador**, elige el período y pulsa **Enviar todas mis materias**.
-2. En el portal abre la lista **Calificación Ordinaria** y, en la extensión, pulsa **Previsualizar coincidencias**: entra en cada materia y compara sin escribir.
-3. Pulsa **Cargar notas confirmadas**. Al terminar cada materia, el conector sale, vuelve a entrar y compara otra vez.
+En AULEKA abre **Educa Ecuador**, elige el período y pulsa **Enviar todas mis materias**. El resto es igual: iniciar sesión, revisar y pulsar **Cargar**.
 
-Una materia se omite, con su motivo, si no hay una única fila con el mismo nombre, grado y paralelo, si no se confirma el trimestre o si la mayoría de los estudiantes no coincide. Para detener el proceso, recarga la pestaña del portal.
+Una materia se omite, con su motivo, si no hay una única fila con el mismo nombre, grado y paralelo, si no se confirma el trimestre o si la mayoría de los estudiantes no coincide.
 
 Los estudiantes se buscan por cédula, nunca por posición. Si a la cédula solo le falta el cero inicial, se acepta únicamente cuando también coincide el nombre completo.
 

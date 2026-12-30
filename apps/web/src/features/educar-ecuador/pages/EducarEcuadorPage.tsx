@@ -192,7 +192,7 @@ export function EducarEcuadorPage() {
     </Card>
 
     <Card>
-      <CardHeader><CardTitle>2. Continúa en Educa Ecuador</CardTitle><CardDescription>El conector recibe los promedios y abre el portal. Allí debes abrir la misma materia, grado, paralelo y período.</CardDescription></CardHeader>
+      <CardHeader><CardTitle>2. Continúa en Educa Ecuador</CardTitle><CardDescription>El conector recibe los promedios y abre el portal. Tú inicias sesión; él busca la materia y compara.</CardDescription></CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => void continueToPortal()} disabled={!report.data || ready.length === 0 || sending}><ExternalLink className="h-4 w-4" />{sending && !batchProgress ? 'Enviando…' : 'Enviar y abrir Educa Ecuador'}</Button>
@@ -200,12 +200,11 @@ export function EducarEcuadorPage() {
           <Button variant="outline" asChild><a href={EXTENSION_STORE_URL} target="_blank" rel="noreferrer"><Puzzle className="h-4 w-4" />Instalar conector</a></Button>
         </div>
         <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
-          <li>En Educa Ecuador abre la misma materia, grado, paralelo y período. Si enviaste todas, abre la lista de Calificación Ordinaria.</li>
-          <li>Abre el Conector AULEKA y pulsa <strong>Previsualizar coincidencias</strong>.</li>
-          <li>Revisa encontrados, bloqueados y ausentes.</li>
-          <li>Pulsa <strong>Cargar notas confirmadas</strong>, revisa la tabla y guarda en el portal oficial.</li>
+          <li>Inicia sesión en Educa Ecuador. La comparación empieza sola y no escribe nada.</li>
+          <li>Revisa el resumen que aparece en la misma página y pulsa <strong>Cargar</strong>.</li>
+          <li>Deja la pestaña a la vista. Al terminar verás qué notas quedaron guardadas y cuáles faltan.</li>
         </ol>
-        <p className="rounded-md bg-muted p-3 text-xs text-muted-foreground">AULEKA no solicita ni almacena tu contraseña de Educa Ecuador. La carga requiere revisión y confirmación del docente.</p>
+        <p className="rounded-md bg-muted p-3 text-xs text-muted-foreground">Si no aparece el panel de Auleka en el portal, actualiza el conector. AULEKA no solicita ni almacena tu contraseña de Educa Ecuador. La carga requiere revisión y confirmación del docente.</p>
       </CardContent>
     </Card>
   </div>

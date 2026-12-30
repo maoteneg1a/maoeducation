@@ -4,9 +4,17 @@
 // Imita Calificación Ordinaria: lista paginada, pestañas, tabla paginada y respuestas demoradas.
 let listener
 const stored = {}
+const auto = location.search === '?auto'
 window.chrome = {
   runtime: { sendMessage() {}, onMessage: { addListener(fn) { listener = fn } } },
-  storage: { local: { async set(value) { Object.assign(stored, value) } } },
+  storage: {
+    local: {
+      async get() { return structuredClone(stored) },
+      async set(value) { Object.assign(stored, structuredClone(value)) },
+      async remove(keys) { for (const key of [keys].flat()) delete stored[key] },
+    },
+    onChanged: { addListener() {} },
+  },
 }
 const people = (prefix, count) => Array.from({ length: count }, (_, i) => ({ dni: `${prefix}${String(i).padStart(3, '0')}`, name: `ALUMNO ${prefix} ${i}` }))
 const course = (subject, grade, parallel, prefix, extra = {}) => ({ subject, grade, parallel, shift: 'VESPERTINA', tab: 1, people: people(prefix, 7), server: {}, saves: 0, ...extra })
@@ -93,11 +101,16 @@ function render() {
       } })]
     })), pager(Math.ceil(c.people.length / SIZE)), el('button', '← Volver', { innerHTML: '<i></i> Volver', onclick: () => go({ list: true, page: 0 }) }))
 }
-render()
+const payload = (subject, level, parallel, prefix) => ({ subject, level, parallel, periodNumber: 1, grades: people(prefix, 7).map((p, i) => ({ ...p, grade: 7 + i / 4 })) })
+if (auto) {
+  stored.aulekaEducarEcuadorPayload = { savedAt: Date.now(), payload: { exportedAt: 'x', ...payload('Animación a la Lectura', '9no', 'A', '0109000') } }
+  localStorage.clear()
+  app.append(el('h2', 'Iniciar sesión'))
+} else render()
 </script>
+<script src="../../educarecuador-connector/results.js"></script>
 <script src="../../educarecuador-connector/content.js"></script>
 <script>
-const payload = (subject, level, parallel, prefix) => ({ subject, level, parallel, periodNumber: 1, grades: people(prefix, 7).map((p, i) => ({ ...p, grade: 7 + i / 4 })) })
 const batch = { format: 'auleka-educarecuador-batch', version: 1, exportedAt: 'x', items: [
   payload('Animación a la Lectura', '8vo de Básica', 'A-V', '0108000'),
   payload('Animación a la Lectura', '8vo de Básica', 'B', '0108100'),
@@ -109,12 +122,44 @@ const batch = { format: 'auleka-educarecuador-batch', version: 1, exportedAt: 'x
   payload('Animación a la Lectura', '8vo', 'A-M', '0108000'),
   payload('Inglés', '10mo', 'A', '0110500'),
 ] }
+const finish = (value) => { document.querySelector('#out').textContent = `RESULTADO${JSON.stringify(value)}FIN` }
 const send = (type) => new Promise((resolve) => listener({ type, payload: batch }, null, resolve))
 ;(async () => {
+  if (auto) return
   const short = (r) => r.subjects?.map((s) => ({ ok: s.ok, skipped: !!s.skipped, error: s.error, same: s.unchanged?.length, pending: s.matches?.length, attempts: s.attempts })) ?? r
   const preview = short(await send('AULEKA_PREVIEW'))
   const savesAfterPreview = courses.reduce((sum, c) => sum + c.saves, 0)
   const applied = short(await send('AULEKA_APPLY'))
-  document.querySelector('#out').textContent = `RESULTADO${JSON.stringify({ preview, savesAfterPreview, applied, server: courses.map((c) => c.server), saves: courses.map((c) => c.saves) })}FIN`
+  finish({ preview, savesAfterPreview, applied, server: courses.map((c) => c.server), saves: courses.map((c) => c.saves) })
+})()
+</script>
+<script src="../../educarecuador-connector/panel.js"></script>
+<script>
+// El docente solo inicia sesión y pulsa Cargar: lo demás debe ocurrir sin él.
+if (auto) (async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const text = () => panelRoot?.querySelector('main').innerText ?? ''
+  const button = (name) => [...(panelRoot?.querySelectorAll('button') ?? [])].find((item) => item.textContent.startsWith(name))
+  const until = async (name) => { for (let i = 0; i < 600 && !button(name); i += 1) await wait(500); return text() }
+  await wait(4000)
+  const login = text()
+  localStorage.setItem('currentUser', '{}')
+  const link = el('a', 'CALIFICACION ORDINARIA', { href: '/academico-servicios/pages/calificacion_ordinaria', onclick: (event) => {
+    event.preventDefault()
+    history.pushState(null, '', link.href)
+    app.replaceChildren(el('legend', 'Calificación Ordinaria'))
+    go({ list: true, page: 0 })
+  } })
+  app.replaceChildren(link)
+  const review = await until('Cargar')
+  const savesBefore = courses[2].saves
+  button('Cargar').click()
+  await wait(3000)
+  const covered = !!panelRoot.querySelector('.cover')
+  const done = await until('Terminar')
+  const kept = !!stored.aulekaEducarEcuadorResult
+  button('Terminar').click()
+  await wait(3000)
+  finish({ login, review, savesBefore, covered, done, kept, server: courses[2].server, saves: courses.map((c) => c.saves), closed: !panelRoot, left: Object.keys(stored) })
 })()
 </script>

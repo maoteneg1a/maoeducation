@@ -132,8 +132,16 @@ async function turnPage(name) {
 }
 
 let progressPrefix = ''
+let onProgress = null
+let stopRequested = false
+
+/** Solo se detiene entre una nota y otra, nunca en medio de un guardado. */
+function checkStop() {
+  if (stopRequested) throw Object.assign(new Error('Detenido por el docente'), { stopped: true })
+}
 
 function reportProgress(text) {
+  onProgress?.(progressPrefix + text)
   try {
     chrome.runtime.sendMessage({ type: 'AULEKA_PROGRESS', text: progressPrefix + text }, () => void chrome.runtime.lastError)
   } catch { /* El popup puede haberse cerrado durante la carga. */ }
@@ -197,6 +205,7 @@ async function sweep(payload, apply, label) {
   for (let count = 0; count < 60 && await turnPage('anterior'); count += 1);
 
   for (let page = 1; page <= 60; page += 1) {
+    checkStop()
     academicContext = validateAcademicContext(payload)
     assertTrimester(payload)
     reportProgress(`${label}: página ${pageIndicator()?.page ?? page}…`)
@@ -211,6 +220,7 @@ async function sweep(payload, apply, label) {
     }
     for (const item of pageItems) {
       if (found.has(item.dni)) continue
+      checkStop()
       // Se vuelve a buscar la fila: el portal puede redibujar la tabla al guardar.
       const row = rowFor(item)
       const input = gradeInput(row)
@@ -466,11 +476,12 @@ async function runBatch(batch, apply) {
       results.push({ ...base, ok: true, ...await processSubject(payload, entry, apply) })
     } catch (error) {
       results.push({ ...base, ok: false, error: error.message })
+      if (error.stopped) stopped = error.message
     }
     try {
       await backToList()
     } catch (error) {
-      stopped = `No se procesó: ${error.message}`
+      stopped ??= `No se procesó: ${error.message}`
     }
   }
   return { batch: true, applied: apply, subjects: results }
@@ -482,8 +493,10 @@ let running = false
 async function run(payload, apply) {
   if (running) throw new Error('Ya hay una revisión en curso en esta pestaña. Espera a que termine')
   running = true
+  stopRequested = false
   try {
-    if (payload.format === 'auleka-educarecuador-batch') return { ok: true, ...await runBatch(payload, apply) }
+    // Desde la lista, una sola materia también se abre y se comprueba sola.
+    if (payload.items || (payload.periodNumber && listEntries().length)) return { ok: true, ...await runBatch(payload.items ? payload : { items: [payload] }, apply) }
     const check = await compare(payload)
     return { ok: true, ...(apply ? await applyAndVerify(payload) : check) }
   } finally {
@@ -492,18 +505,18 @@ async function run(payload, apply) {
   }
 }
 
+async function execute(payload, apply) {
+  const alreadyRunning = running
+  const result = await run(payload, apply).catch((error) => ({ ok: false, applied: apply, error: error.message }))
+  // El resultado queda guardado para cuando se reabra el popup o se recargue el portal.
+  if (apply && !alreadyRunning) {
+    await chrome.storage.local.set({ [RESULT_KEY]: { exportedAt: payload.exportedAt, result } }).catch(() => {})
+  }
+  return result
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!['AULEKA_PREVIEW', 'AULEKA_APPLY'].includes(message.type)) return
-  const apply = message.type === 'AULEKA_APPLY'
-  const alreadyRunning = running
-  run(message.payload, apply)
-    .catch((error) => ({ ok: false, applied: apply, error: error.message }))
-    .then(async (result) => {
-      // El popup se cierra al hacer clic fuera: el resultado queda para cuando se reabra.
-      if (apply && !alreadyRunning) {
-        await chrome.storage.local.set({ [RESULT_KEY]: { exportedAt: message.payload.exportedAt, result } }).catch(() => {})
-      }
-      sendResponse(result)
-    })
+  execute(message.payload, message.type === 'AULEKA_APPLY').then(sendResponse)
   return true
 })
