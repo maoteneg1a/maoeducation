@@ -132,7 +132,31 @@ function reportProgress(text) {
   } catch { /* El popup puede haberse cerrado durante la carga. */ }
 }
 
+const resultDialog = () => {
+  const popup = [...document.querySelectorAll('.swal2-popup')].find((element) => visible(element) && !element.classList.contains('swal2-hide'))
+  return popup ? { popup, title: normalize(popup.querySelector('.swal2-title')?.textContent), confirm: popup.querySelector('.swal2-confirm') } : null
+}
+
+/**
+ * Mientras guarda, el portal muestra por un momento notas de otros trimestres en las filas.
+ * Hay que esperar su aviso y cerrarlo antes de leer o escribir la siguiente.
+ */
+async function closeResult() {
+  for (let count = 0; count < 150; count += 1) {
+    const dialog = resultDialog()
+    if (dialog?.confirm && /^(DATOS GUARDADOS|ERROR AL GUARDAR)/.test(dialog.title)) {
+      dialog.confirm.click()
+      for (let closing = 0; closing < 25 && resultDialog()?.popup === dialog.popup; closing += 1) await wait(100)
+      if (dialog.title.startsWith('ERROR')) throw new Error('El portal informó un error al guardar')
+      return
+    }
+    await wait(200)
+  }
+  throw Object.assign(new Error('El portal no respondió al guardar'), { stalled: true })
+}
+
 async function saveGrade(item) {
+  if (resultDialog()) throw new Error('El portal tiene un aviso abierto. Ciérralo y vuelve a intentarlo')
   const row = rowFor(item)
   const input = gradeInput(row)
   const save = saveButton(row)
@@ -152,7 +176,7 @@ async function saveGrade(item) {
   if (!refreshedSave || disabled(refreshedSave)) throw new Error('El botón Guardar dejó de estar disponible')
   if (!sameGrade(inputValue(refreshedRow), item.grade)) throw new Error('El portal cambió la nota antes de guardarla')
   refreshedSave.click()
-  await wait(1000)
+  await closeResult()
 }
 
 /** Recorre todas las páginas. Con `apply` escribe las notas distintas; sin él solo compara. */
@@ -190,6 +214,8 @@ async function sweep(payload, apply, label) {
         try {
           await saveGrade(item)
         } catch (error) {
+          // Sin respuesta no se sigue: escribir sobre un guardado pendiente mezclaría notas.
+          if (error.stalled) throw error
           entry.reason = error.message
         }
       }
