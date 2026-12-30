@@ -7,7 +7,7 @@ const vm = require('node:vm')
 const source = readFileSync(join(__dirname, '../educarecuador-connector/content.js'), 'utf8')
 
 /** Portal simulado, paginado y con respuestas demoradas; el tiempo es virtual. */
-function portal(students, { pageSize = 5, pageDelay = 1500, onSave = () => true } = {}) {
+function portal(students, { pageSize = 5, pageDelay = 1500, onSave = () => true, answer = 'Datos Guardados', saveDelay = 3000 } = {}) {
   let page = 0
   let now = 0
   const timers = []
@@ -25,12 +25,25 @@ function portal(students, { pageSize = 5, pageDelay = 1500, onSave = () => true 
   const shown = students.map((student) => ({ ...student, value: student.value ?? '' }))
   const saves = []
   let rows
+  let popup = null
+  const showResult = (title) => {
+    const opened = box({ classList: { contains: () => false }, querySelector: (selector) => selector === '.swal2-title'
+      ? { textContent: title } : { click() { later(() => { if (popup === opened) popup = null }, 150) } } })
+    popup = opened
+  }
   const render = () => {
     rows = shown.slice(page * pageSize, (page + 1) * pageSize).map((student, index) => {
       const input = { value: student.value, disabled: !!student.blocked, readOnly: false, getAttribute: () => null, focus() {}, blur() {}, dispatchEvent() {} }
       const button = box({ textContent: 'Guardar', click() {
         saves.push([student.dni, input.value])
-        if (onSave(student.dni, saves)) student.value = input.value
+        const value = input.value
+        // Igual que el portal: mientras guarda, las filas muestran valores que no son suyos.
+        rows.forEach((row, position) => { row.querySelector().value = String(position) })
+        if (answer) later(() => {
+          if (onSave(student.dni, saves)) student.value = value
+          render()
+          showResult(answer)
+        }, saveDelay)
       } })
       return box({
         cells: [String(index + 1), student.dni, student.name, '', 'Guardar'].map((textContent) => ({ textContent })),
@@ -53,6 +66,7 @@ function portal(students, { pageSize = 5, pageDelay = 1500, onSave = () => true 
     },
     document: { querySelectorAll(selector) {
       if (selector === 'tr') return rows
+      if (selector === '.swal2-popup') return popup ? [popup] : []
       if (selector.startsWith('h1')) return [box({ textContent: 'ANIMACIÓN A LA LECTURA - 10MO DE EDUCACION GENERAL BASICA' })]
       if (selector.startsWith('button')) return [previous, next]
       return [box({ textContent: `Página ${page + 1} de ${total}` })]
@@ -136,4 +150,23 @@ test('en una materia cualitativa exige comprobar que el portal acepta números',
   const numeric = portal(people.map((person, i) => ({ ...person, value: i ? '' : '5' })))
   await numeric.send('AULEKA_APPLY', grades, { qualitative: true })
   assert.deepEqual(numeric.values(), expected)
+})
+
+test('espera cada guardado: no confunde los valores momentáneos con notas correctas', async () => {
+  // Sin esperar, la segunda fila mostraría «1», igual a su nota, y se omitiría.
+  const own = people.slice(0, 5).map((person, i) => ({ ...person, grade: i || 9 }))
+  const page = portal(people.slice(0, 5), { saveDelay: 8000 })
+  const result = await page.send('AULEKA_APPLY', own)
+  assert.deepEqual(page.values(), own.map((item) => String(item.grade)))
+  assert.equal(page.saves.length, 5)
+  assert.equal(result.attempts, 1)
+})
+
+test('se detiene si el portal no responde y muestra el error que informa', async () => {
+  const silent = portal(people, { answer: null })
+  assert.match((await silent.send('AULEKA_APPLY', grades)).error, /no respondió/)
+  assert.equal(silent.saves.length, 1)
+  const failing = portal(people.slice(0, 1), { answer: 'Error al Guardar', onSave: () => false })
+  const result = await failing.send('AULEKA_APPLY', grades.slice(0, 1))
+  assert.match(result.matches[0].reason, /informó un error/)
 })

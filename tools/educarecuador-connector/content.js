@@ -139,7 +139,31 @@ function reportProgress(text) {
   } catch { /* El popup puede haberse cerrado durante la carga. */ }
 }
 
+const resultDialog = () => {
+  const popup = [...document.querySelectorAll('.swal2-popup')].find((element) => visible(element) && !element.classList.contains('swal2-hide'))
+  return popup ? { popup, title: normalize(popup.querySelector('.swal2-title')?.textContent), confirm: popup.querySelector('.swal2-confirm') } : null
+}
+
+/**
+ * Mientras guarda, el portal muestra por un momento notas de otros trimestres en las filas.
+ * Hay que esperar su aviso y cerrarlo antes de leer o escribir la siguiente.
+ */
+async function closeResult() {
+  for (let count = 0; count < 150; count += 1) {
+    const dialog = resultDialog()
+    if (dialog?.confirm && /^(DATOS GUARDADOS|ERROR AL GUARDAR)/.test(dialog.title)) {
+      dialog.confirm.click()
+      for (let closing = 0; closing < 25 && resultDialog()?.popup === dialog.popup; closing += 1) await wait(100)
+      if (dialog.title.startsWith('ERROR')) throw new Error('El portal informó un error al guardar')
+      return
+    }
+    await wait(200)
+  }
+  throw Object.assign(new Error('El portal no respondió al guardar'), { stalled: true })
+}
+
 async function saveGrade(item) {
+  if (resultDialog()) throw new Error('El portal tiene un aviso abierto. Ciérralo y vuelve a intentarlo')
   const row = rowFor(item)
   const input = gradeInput(row)
   const save = saveButton(row)
@@ -159,7 +183,7 @@ async function saveGrade(item) {
   if (!refreshedSave || disabled(refreshedSave)) throw new Error('El botón Guardar dejó de estar disponible')
   if (!sameGrade(inputValue(refreshedRow), item.grade)) throw new Error('El portal cambió la nota antes de guardarla')
   refreshedSave.click()
-  await wait(1000)
+  await closeResult()
 }
 
 /** Recorre todas las páginas. Con `apply` escribe las notas distintas; sin él solo compara. */
@@ -190,7 +214,8 @@ async function sweep(payload, apply, label) {
       // Se vuelve a buscar la fila: el portal puede redibujar la tabla al guardar.
       const row = rowFor(item)
       const input = gradeInput(row)
-      if (input?.type === 'number') numericField = true
+      // El campo de notas del portal es de texto, pero declara 10 como máximo.
+      if (input?.type === 'number' || input?.getAttribute('max') === '10') numericField = true
       const save = saveButton(row)
       const current = inputValue(row)
       const same = sameGrade(current, item.grade)
@@ -201,6 +226,8 @@ async function sweep(payload, apply, label) {
         try {
           await saveGrade(item)
         } catch (error) {
+          // Sin respuesta no se sigue: escribir sobre un guardado pendiente mezclaría notas.
+          if (error.stalled) throw error
           entry.reason = error.message
         }
       }
@@ -352,19 +379,39 @@ async function readList() {
   return entries
 }
 
+/**
+ * Si la lectura de una materia falla, el portal deja en pantalla los estudiantes de la anterior.
+ * Solo se continúa cuando el servidor respondió bien después de abrirla.
+ */
+async function serverAnswered(pattern, since) {
+  let answer
+  const last = () => performance.getEntriesByType('resource').filter((item) => item.startTime >= since && pattern.test(item.name)).at(-1)
+  await waitFor(() => (answer = last()), 'El portal no consultó las notas guardadas')
+  if (answer.responseStatus < 200 || answer.responseStatus > 299) throw new Error('El portal no pudo leer las notas guardadas. Inténtalo otra vez')
+}
+
+/** El portal abre la materia al presionar el botón del ratón, no al completar el clic. */
+function press(control) {
+  for (const type of ['mousedown', 'mouseup', 'click']) control.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }))
+}
+
 async function openSubject(entry, payload) {
   await firstListPage()
+  let since
   for (;;) {
     const target = listEntries().find((candidate) => entryKey(candidate) === entryKey(entry))
     if (target) {
       const edit = target.row.querySelector('button, a, input[type="button"], [role="button"]')
       if (!edit || disabled(edit)) throw new Error('La materia no se puede abrir en el portal')
-      edit.click()
+      performance.setResourceTimingBufferSize(5000)
+      since = performance.now()
+      press(edit)
       break
     }
     if (!await turnPage('siguiente')) throw new Error('La materia ya no aparece en la lista')
   }
   await waitFor(() => !listEntries().length, 'El portal no abrió la materia')
+  await serverAnswered(/matriculaNotas/i, since)
   await waitFor(() => trimesterLabels().length > 0, 'La materia no mostró sus trimestres')
   validateAcademicContext(payload)
   await selectTrimester(payload.periodNumber)
@@ -381,7 +428,13 @@ async function processSubject(payload, entry, apply) {
   let attempts = 0
   while (check.matches.length && attempts < 2) {
     attempts += 1
-    const written = await applyAndVerify(payload)
+    let written = { matches: [] }
+    try {
+      written = await applyAndVerify(payload)
+    } catch (error) {
+      // Sin respuesta al guardar: se vuelve a entrar y se compara con el servidor.
+      if (!error.stalled) throw error
+    }
     // Salir y volver a entrar obliga al portal a mostrar otra vez la materia.
     await backToList()
     await openSubject(entry, payload)

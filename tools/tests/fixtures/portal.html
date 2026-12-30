@@ -19,9 +19,13 @@ const courses = [
   course('MÚSICA', `10MO ${EGB}`, 'A', '0110000'),
   course('MÚSICA', `10MO ${EGB}`, 'A', '0110000'),
   course(L, `10MO ${EGB}`, 'A', '0110500'),
+  course('INGLÉS', `10MO ${EGB}`, 'A', '0110500', { failRead: 1 }),
   course(L, '1RO DE BACHILLERATO', 'A', '0111000'),
 ]
 const app = document.querySelector('#app')
+// Las lecturas al servidor se comprueban por su estado, como en el portal real.
+const reads = []
+performance.getEntriesByType = () => reads
 const SIZE = 5, DELAY = 900
 let view = { list: true, page: 0 }
 const go = (next) => setTimeout(() => { view = next; render() }, DELAY)
@@ -45,13 +49,25 @@ function pager(total) {
     el('button', 'Siguiente', { disabled: view.page === total - 1, onclick: () => go({ ...view, page: view.page + 1 }) }))
   return box
 }
+function dialog(title) {
+  const popup = el('div', '', { className: 'swal2-popup' })
+  popup.append(el('h2', title, { className: 'swal2-title' }), el('button', 'Aceptar', { className: 'swal2-confirm', onclick: () => {
+    popup.classList.add('swal2-hide')
+    setTimeout(() => popup.remove(), 150)
+  } }))
+  document.body.append(popup)
+}
 function render() {
   app.replaceChildren()
   const from = view.page * SIZE
   if (view.list) {
     app.append(el('h3', 'Calificación Ordinaria'), table(['#', 'ASIGNATURA', 'GRADO', 'PARALELO', 'JORNADA', 'ACCIÓN'],
       courses.slice(from, from + SIZE).map((c, i) => [String(from + i + 1), c.subject, c.grade, c.parallel, c.shift,
-        el('button', '', { innerHTML: '<i>·</i>', onclick: () => go({ course: c, tab: c.tab, page: 0, local: { ...c.server } }) })])), pager(Math.ceil(courses.length / SIZE)))
+        el('button', '', { innerHTML: '<i>·</i>', onmousedown: () => {
+          c.opens = (c.opens ?? 0) + 1
+          reads.push({ name: '/private/listarMatriculaNotasAsignatura', startTime: performance.now(), responseStatus: c.opens === c.failRead ? 500 : 200 })
+          go({ course: c, tab: c.tab, page: 0, local: { ...c.server } })
+        } })])), pager(Math.ceil(courses.length / SIZE)))
     return
   }
   const { course: c, tab, local } = view
@@ -62,11 +78,18 @@ function render() {
   app.append(el('h3', `${c.subject} - ${c.grade}`), tabs, el('h4', `TRIMESTRE ${tab}`),
     table(['#', 'IDENTIFICACIÓN', 'NOMBRE ESTUDIANTES', 'CALIFICACIÓN', 'ACCIÓN'], c.people.slice(from, from + SIZE).map((p, i) => {
       const key = `${tab}:${p.dni}`
-      const input = el('input', '', { type: 'text', value: local[key] ?? '', oninput: (e) => { local[key] = e.target.value } })
+      const input = el('input', '', { type: 'text', max: '10', value: local[key] ?? '', oninput: (e) => { local[key] = e.target.value } })
       return [String(from + i + 1), p.dni, p.name, input, el('button', 'Guardar', { onclick: () => {
         c.saves += 1
-        // La pantalla conserva la nota aunque el servidor la haya perdido.
-        if (c.saves !== c.loseFirst) c.server[key] = local[key]
+        const lost = c.saves === c.loseFirst
+        // Mientras guarda, las filas muestran por un momento notas que no son suyas.
+        app.querySelectorAll('input').forEach((field, position) => { field.value = String(7 + position / 4) })
+        setTimeout(() => {
+          // La pantalla conserva la nota aunque el servidor la haya perdido.
+          if (!lost) c.server[key] = local[key]
+          render()
+          dialog('Datos Guardados')
+        }, 2500)
       } })]
     })), pager(Math.ceil(c.people.length / SIZE)), el('button', '← Volver', { innerHTML: '<i></i> Volver', onclick: () => go({ list: true, page: 0 }) }))
 }
@@ -84,6 +107,7 @@ const batch = { format: 'auleka-educarecuador-batch', version: 1, exportedAt: 'x
   payload('Animación a la Lectura', '10mo', 'A - V', '0110500'),
   payload('Animación a la Lectura', '1ro', 'A', '0111000'),
   payload('Animación a la Lectura', '8vo', 'A-M', '0108000'),
+  payload('Inglés', '10mo', 'A', '0110500'),
 ] }
 const send = (type) => new Promise((resolve) => listener({ type, payload: batch }, null, resolve))
 ;(async () => {
