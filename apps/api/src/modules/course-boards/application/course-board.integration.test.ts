@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { writeFileSync } from 'node:fs'
 import { Readable } from 'node:stream'
 import { PrismaClient } from '@prisma/client'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -175,6 +174,40 @@ suite('course boards with PostgreSQL', () => {
     const closed = await db.courseBoard.findUniqueOrThrow({ where: { id: boardId } })
     expect(closed.snapshot).toEqual((original.snapshot as { matrix: unknown }).matrix)
   })
+  it('records approval at closure only with complete text and a valid meeting date and time', async () => {
+    const detail = await confirm()
+    const approval = { date: detail.meeting.meetingDate, time: '10:35', text: 'Tras la lectura, se aprueba el acta.' }
+    const close = (value: typeof approval) => boards.closeBoard(school, secretary, boardId, 'Acuerdos finales', detail.revision, detail.matrixHash, value)
+    for (const invalid of [{ text: ' ' }, { time: '08:59' }, { date: '2026-02-31' }, { time: '26:00' }]) {
+      await expect(close({ ...approval, ...invalid })).rejects.toMatchObject({ statusCode: 400 })
+    }
+    const file = await close(approval)
+    const closed = await boards.boardDetail(school, secretary, boardId)
+    expect(closed).toMatchObject({ status: 'CLOSED', notesConfirmed: true, matrix: { approval } })
+    const archive = await boards.boardFile(school, authority, file.id)
+    expect(archive.snapshot).toMatchObject({ matrix: { approval } })
+  })
+
+  it('allows authorized approval at the next meeting without reopening or editing the original', async () => {
+    const detail = await confirm()
+    const original = await boards.closeBoard(school, secretary, boardId, 'Acuerdos finales', detail.revision, detail.matrixHash)
+    const closed = await boards.boardDetail(school, secretary, boardId)
+    const approval = { date: '2026-12-15', time: '09:15', text: 'Se aprueba el acta anterior sin observaciones.' }
+    const input = { revision: closed.revision, development: closed.meeting.development, conclusions: closed.conclusions, approval }
+    await expect(boards.correctMinutes(school, secretary, boardId, input)).rejects.toMatchObject({ statusCode: 403 })
+    await boards.authorizeCorrection(school, authority, boardId, 'Registrar aprobación posterior', closed.revision)
+    const grant = await boards.boardDetail(school, secretary, boardId)
+    const next = await boards.correctMinutes(school, secretary, boardId, { ...input, revision: grant.revision })
+    expect(next.id).not.toBe(original.id)
+    const saved = await boards.boardDetail(school, secretary, boardId)
+    expect(saved).toMatchObject({ status: 'CLOSED', authorization: null, notesConfirmed: true, matrix: { approval } })
+    expect(saved.evidence.find(file => file.id === next.id)?.label).toBe('Acta con aprobación · v2')
+    expect(saved.history.some(event => event.action === 'course_board.record_approval')).toBe(true)
+    expect(saved.matrix.rows).toEqual(closed.matrix.rows)
+    expect((await boards.boardFile(school, authority, original.id)).snapshot).not.toHaveProperty('matrix.approval')
+    expect((await boards.boardFile(school, authority, next.id)).snapshot).toHaveProperty('matrix.approval', approval)
+  })
+
   it('lets secretariat close only after tutor confirmation and freezes the reviewed matrix', async () => {
     const unconfirmed = await boards.boardDetail(school, secretary, boardId)
     await expect(boards.closeBoard(school, secretary, boardId, 'Acuerdos del curso', unconfirmed.revision, unconfirmed.matrixHash)).rejects.toMatchObject({ statusCode: 409 })
