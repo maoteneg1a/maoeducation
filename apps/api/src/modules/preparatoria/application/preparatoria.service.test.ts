@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const db=vi.hoisted(()=>({user:{findMany:vi.fn()},parallel:{findFirst:vi.fn(),findMany:vi.fn()},preparatoryProgram:{findFirst:vi.fn(),findMany:vi.fn(),updateMany:vi.fn(),update:vi.fn(),upsert:vi.fn()},studentEnrollment:{findMany:vi.fn(),count:vi.fn()},preparatoryValue:{findMany:vi.fn(),count:vi.fn(),upsert:vi.fn()},preparatoryComment:{findMany:vi.fn(),upsert:vi.fn()},auditLog:{create:vi.fn()},$executeRaw:vi.fn(),$transaction:vi.fn()}))
 vi.mock('../../../shared/infrastructure/database/prisma',()=>({prisma:db}))
-import { preparatoryBoardSummary, preparatoryContext, preparatoryOptions, selectPeriodLearning, savePreparatoryValues, configureProgram, prepareProgram, preparatoryReport, type PrepActor } from './preparatoria.service'
+import { preparatoryBoardSummary, preparatoryContext, preparatoryOptions, selectPeriodLearning, savePreparatoryValues, configureProgram, prepareProgram, preparatoryEducaExport, preparatoryReport, type PrepActor } from './preparatoria.service'
 import { AMBITS, CATALOG, UEEU_FIRST_TERM_INDICATOR_KEYS, scaleFor, valuesSchema } from '../domain/preparatoria-policy'
 const teacher={sub:'teacher',institutionId:'school',roles:['teacher'],permissions:['grades:read:own','grades:write:own']} as PrepActor
 const item=CATALOG.items[0]
@@ -283,5 +283,26 @@ describe('ámbito, matrícula y aislamiento de Preparatoria',()=>{
   db.studentEnrollment.count.mockResolvedValue(0)
   db.auditLog.create.mockRejectedValue(new Error('audit unavailable'))
   await expect(savePreparatoryValues(teacher,'parallel','p1',{expectedRevision:3,values:[]})).rejects.toThrow('audit unavailable')
+ })
+})
+
+describe('envío de letras a Educa Ecuador',()=>{
+ const other=CATALOG.items[1]
+ function setup(values:unknown[]){
+  const course=parallel()
+  db.parallel.findFirst.mockResolvedValue({...course,academicYear:{...course.academicYear,academicPeriods:[{id:'p1',name:'Primero',periodNumber:1,isActive:true,isClosed:false}]}})
+  db.preparatoryProgram.findFirst.mockResolvedValue({...program(),selections:{p1:[item.key,other.key]}})
+  db.preparatoryValue.findMany.mockResolvedValue(values)
+ }
+ it('envía solo letras del período seleccionado, sin NE, pendientes ni cédulas',async()=>{
+  setup([{studentId:'student',itemKey:item.key,code:'B+'},{studentId:'student',itemKey:other.key,code:'NE'},{studentId:'student',itemKey:CATALOG.items[5].key,code:'A+'},{studentId:'ajeno',itemKey:item.key,code:'A+'}])
+  const result=await preparatoryEducaExport(teacher,'parallel','p1')
+  expect(result).toMatchObject({format:'auleka-educarecuador-letters',version:1,periodNumber:1,level:'Primero',parallel:'A',indicators:[{code:item.code,text:item.text}],students:[{name:'Prueba Ana',letters:{[item.code]:'B+'}}]})
+  expect(JSON.stringify(result)).not.toContain('E001')
+ })
+ it('no envía sin letras ni a docentes ajenos',async()=>{
+  setup([{studentId:'student',itemKey:item.key,code:'NE'},{studentId:'student',itemKey:other.key,code:null}])
+  await expect(preparatoryEducaExport(teacher,'parallel','p1')).rejects.toThrow('Todavía no hay letras')
+  await expect(preparatoryEducaExport({...teacher,sub:'other'},'parallel','p1')).rejects.toThrow()
  })
 })

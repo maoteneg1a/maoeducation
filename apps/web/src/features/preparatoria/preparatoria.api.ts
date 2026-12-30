@@ -23,5 +23,6 @@ export const prepApi = {
  sheet: (id:string,period:string) => apiGet<PrepSheet>(path('sheet',id,period)),
  selection: (id:string,period:string,data:unknown) => apiPut<PrepSheet>(path('selection',id,period),data),
  save: (id:string,period:string,data:unknown) => apiPut<PrepSheet>(path('values',id,period),data),
+ educaExport: (id:string,period:string) => apiGet<{students:{letters:Record<string,string>}[]}>(path('educa-export',id,period)),
  history: (id:string) => apiGet<{items:{id:string;action:string;userId:string;createdAt:string}[]}>(path('history',id)),
 }

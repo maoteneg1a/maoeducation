@@ -1,9 +1,12 @@
 import type { FastifyInstance } from 'fastify'
 import { authMiddleware } from '../../../shared/infrastructure/middleware/auth.middleware'
-import { BadRequestError } from '../../../shared/domain/errors/app.errors'
+import { BadRequestError, ForbiddenError } from '../../../shared/domain/errors/app.errors'
 import { prisma } from '../../../shared/infrastructure/database/prisma'
 import { contextSchema } from '../domain/preparatoria-policy'
-import { preparatoryOptions, preparatoryContext, prepareProgram, configureProgram, preparatorySheet, selectPeriodLearning, savePreparatoryValues } from '../application/preparatoria.service'
+import { PrismaInstitutionRepository } from '../../institution/infrastructure/repositories/prisma-institution.repository'
+import { preparatoryEducaExport, preparatoryOptions, preparatoryContext, prepareProgram, configureProgram, preparatorySheet, selectPeriodLearning, savePreparatoryValues } from '../application/preparatoria.service'
+
+const institutionRepo = new PrismaInstitutionRepository()
 
 export default async function preparatoriaRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authMiddleware)
@@ -15,6 +18,13 @@ export default async function preparatoriaRoutes(app: FastifyInstance) {
   app.get('/preparatoria/sheet', req => { const q = query(req.query); if (!q.periodId) throw new BadRequestError('Selecciona un período'); return preparatorySheet(req.user, q.parallelId, q.periodId) })
   app.put('/preparatoria/selection', req => { const q = query(req.query); if (!q.periodId) throw new BadRequestError('Selecciona un período'); return selectPeriodLearning(req.user, q.parallelId, q.periodId, req.body) })
   app.put('/preparatoria/values', req => { const q = query(req.query); if (!q.periodId) throw new BadRequestError('Selecciona un período'); return savePreparatoryValues(req.user, q.parallelId, q.periodId, req.body) })
+  app.get('/preparatoria/educa-export', async req => {
+    const q = query(req.query)
+    if (!q.periodId) throw new BadRequestError('Selecciona un período')
+    const config = await institutionRepo.getGradingConfig(req.user.institutionId)
+    if (!config.educarEcuadorExportEnabled) throw new ForbiddenError('El conector está deshabilitado.')
+    return preparatoryEducaExport(req.user, q.parallelId, q.periodId)
+  })
   app.get('/preparatoria/history', async req => {
     const ctx = await preparatoryContext(req.user, query(req.query).parallelId)
     if (!ctx.program) return { items: [] }

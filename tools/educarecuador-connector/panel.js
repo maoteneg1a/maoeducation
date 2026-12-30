@@ -90,13 +90,15 @@ function showOutcome(result) {
   const replaced = count((subject) => subject.matches.filter((row) => row.current).length)
   const same = count((subject) => subject.unchanged.length)
   const attention = count((subject) => subject.blocked.length + subject.missing.length)
+  const absent = count((subject) => subject.absent?.length ?? 0)
   const failed = subjects.filter((subject) => !subject.ok).length
   const problems = [
     attention && `${plural(attention, 'nota no se puede cargar', 'notas no se pueden cargar')}.`,
     failed && `${plural(failed, 'materia no se pudo revisar', 'materias no se pudieron revisar')}.`,
   ].filter(Boolean)
+  const manual = absent ? `\n${plural(absent, 'indicador no está', 'indicadores no están')} en el portal; abre el detalle para verlos.` : ''
   if (!toWrite && !problems.length) {
-    paint('Todo coincide', `${plural(same, 'nota guardada', 'notas guardadas')} en Educa Ecuador ${same === 1 ? 'es igual' : 'son iguales'} a Auleka.`, { subjects, actions: [['Terminar', dismiss]] })
+    paint(absent ? 'Coincide todo lo que el portal permite' : 'Todo coincide', `${plural(same, 'nota guardada', 'notas guardadas')} en Educa Ecuador ${same === 1 ? 'es igual' : 'son iguales'} a Auleka.${manual}`, { subjects, actions: [['Terminar', dismiss]] })
     return
   }
   const load = toWrite ? [[`${result.applied ? 'Reintentar' : 'Cargar'} ${plural(toWrite, 'nota', 'notas')}`, () => void work(true)]] : []
@@ -104,7 +106,7 @@ function showOutcome(result) {
     `${same} ya coinciden.`,
     toWrite && `${plural(toWrite, 'nota', 'notas')} por cargar${replaced ? `; ${replaced} ${replaced === 1 ? 'reemplaza' : 'reemplazan'} un valor distinto del portal` : ''}.`,
     ...problems, 'Abre cada materia para ver el detalle.',
-  ].filter(Boolean).join('\n'), { subjects, actions: [...load, again, discard] })
+  ].filter(Boolean).join('\n') + manual, { subjects, actions: [...load, again, discard] })
 }
 
 const warnBeforeLeaving = (event) => event.preventDefault()
@@ -113,6 +115,7 @@ async function work(apply) {
   if (phase === 'running' || !prepared) return
   phase = 'running'
   const payload = prepared
+  sessionStorage.removeItem('aulekaReloads')
   const title = apply ? 'Cargando notas' : 'Comparando con Auleka'
   const stop = ['Detener', () => { stopRequested = true }, 'secondary']
   onProgress = (text) => paint(title, `${text}\nDeja esta pestaña a la vista.`, { cover: true, actions: [stop] })
@@ -142,6 +145,13 @@ async function tick() {
     return
   }
   if (listEntries().length) return work(false)
+  // Si falló la lectura de la lista, el portal la deja vacía hasta recargar. Se intenta dos veces.
+  const reloads = Number(sessionStorage.getItem('aulekaReloads') ?? 0)
+  const emptyList = [...document.querySelectorAll('legend')].some((legend) => normalize(legend.textContent) === 'CALIFICACION ORDINARIA')
+  if (emptyList && waited >= 30 && reloads < 2) {
+    sessionStorage.setItem('aulekaReloads', String(reloads + 1))
+    return location.reload()
+  }
   paint('Esperando tu lista de materias', 'Si no aparece, vuelve a la lista de Calificación Ordinaria o recarga la página.', { actions: [discard] })
 }
 

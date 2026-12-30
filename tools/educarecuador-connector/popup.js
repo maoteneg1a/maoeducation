@@ -41,6 +41,8 @@ async function loadPreparedGrades() {
   summary.hidden = false
   if (payload.items) {
     summary.textContent = `${payload.items.length} materias preparadas: ${payload.items.map((item) => `${item.subject} ${item.level} ${item.parallel}`).join(' · ')}. Inicia sesión en el portal: la comparación empieza sola.`
+  } else if (payload.indicators) {
+    summary.textContent = `Preparatoria ${payload.level} ${payload.parallel}: ${payload.students.length} estudiantes. Inicia sesión en el portal: la comparación empieza sola.`
   } else summary.innerHTML = `<strong>${payload.subject}</strong><br>Grado: ${payload.level}<br>Paralelo: ${payload.parallel}<br>${payload.grades.length} promedios finales del trimestre`
   scanButton.disabled = false
   applyButton.disabled = true

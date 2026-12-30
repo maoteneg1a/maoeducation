@@ -305,6 +305,33 @@ export async function savePreparatoryValues(actor: PrepActor, parallelId: string
   return preparatorySheet(actor, parallelId, periodId)
 }
 
+/** Asignatura única con que Educa Ecuador agrupa los ámbitos de Primero de Básica. */
+const EDUCA_SUBJECT = 'CURRÍCULO INTEGRADOR POR ÁMBITOS DE APRENDIZAJE'
+
+/** Letras visibles para el docente, listas para el conector. «NE» y lo pendiente no se envían. */
+export async function preparatoryEducaExport(actor: PrepActor, parallelId: string, periodId: string) {
+  const [ctx, sheet] = await Promise.all([context(actor, parallelId, periodId), preparatorySheet(actor, parallelId, periodId)])
+  const period = ctx.parallel.academicYear.academicPeriods.find(p => p.id === periodId)!
+  const selected = new Set(sheet.selectedKeys)
+  const catalog = unpack(ctx.program!).catalog.filter(item => selected.has(item.key))
+  const codes = new Map(catalog.map(item => [item.key, item.code]))
+  const letters = new Map<string, Record<string, string>>()
+  for (const value of sheet.values) {
+    const code = codes.get(value.itemKey)
+    if (!code || !value.code || value.code === 'NE') continue
+    letters.set(value.studentId, { ...letters.get(value.studentId), [code]: value.code })
+  }
+  const used = new Set([...letters.values()].flatMap(Object.keys))
+  if (!used.size) throw new BadRequestError('Todavía no hay letras registradas en este período para enviar.')
+  return {
+    format: 'auleka-educarecuador-letters', version: 1, exportedAt: new Date().toISOString(), subject: EDUCA_SUBJECT,
+    level: ctx.parallel.level.name, parallel: ctx.parallel.name, periodId, periodNumber: period.periodNumber,
+    indicators: catalog.filter(item => used.has(item.code)).map(({ code, text }) => ({ code, text })),
+    // El portal no muestra la cédula en esta tabla: van todos los nombres para reconocer el paralelo.
+    students: sheet.students.map(student => ({ name: student.name, letters: letters.get(student.id) ?? {} })),
+  }
+}
+
 /** Proyección de solo lectura para consolidados. El resultado por ámbito es una equivalencia visual (promedio de posiciones en la escala, sin NE); nunca se persiste. */
 export async function preparatoryBoardSummary(
   db: Prisma.TransactionClient,
