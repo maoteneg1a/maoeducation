@@ -1,3 +1,5 @@
+import { buffer as readBuffer } from 'node:stream/consumers'
+import { finalDocuments, matchesDocument, meetingArchive } from '../domain/meeting-documents'
 import { orderedConsolidated } from './consolidated-order'
 import { invitationState, scheduleText } from '../domain/invitation-history'
 import { z } from 'zod'
@@ -289,7 +291,7 @@ export async function boardDetail(institutionId: string, actor: Actor, id: strin
   const { board, parallel } = await accessibleBoard(institutionId, actor, id)
   const [matrix, evidence, institution] = await Promise.all([
     board.status === 'CLOSED' && board.snapshot ? board.snapshot as unknown as BoardSnapshot : snapshot(institutionId, board.parallelId, board.academicPeriodId),
-    prisma.courseBoardEvidence.findMany({ where: { boardId: id }, include: { uploader: { select: person } }, orderBy: { createdAt: 'desc' } }),
+    prisma.courseBoardEvidence.findMany({ where: { boardId: id }, include: { uploader: { select: person } }, orderBy: newestDocument }),
     prisma.institution.findUniqueOrThrow({ where: { id: institutionId }, select: { settings: true } }),
   ])
   const flow = extractReportsFlow(institution.settings)
@@ -345,20 +347,55 @@ export async function boardDetail(institutionId: string, actor: Actor, id: strin
     authorization: authorization && (isAuthority(actor) || isSecretary) ? authorization : null,
     history: history.map(h=>({id:h.id,action:h.action,createdAt:h.createdAt,author:name(actors.find(a=>a.id===h.userId)?.profile??null),
       reason:(h.newValue as {reason?:string}|null)?.reason??null})),
-    evidence: evidence.map((f) => ({ id: f.id, version: f.kind==='MINUTES'?minutes.length-minutes.indexOf(f):null, current: board.status==='CLOSED' && minutes[0]?.id===f.id, kind: f.kind, label: f.label, fileName: f.fileName, mimeType: f.mimeType, isSigned: f.isSigned, createdAt: f.createdAt, authorName: name(f.uploader.profile), document: f.kind === 'REPORT' ? f.snapshot : null })),
+    evidence: finalDocuments(evidence).map((f) => ({ id: f.id, version: f.kind==='MINUTES'?minutes.length-minutes.indexOf(f):null, current: board.status==='CLOSED' && minutes[0]?.id===f.id, kind: f.kind, label: f.label, fileName: f.fileName, mimeType: f.mimeType, isSigned: f.isSigned, createdAt: f.createdAt, authorName: name(f.uploader.profile), document: f.kind === 'REPORT' ? f.snapshot : null })),
     uploadSettings: { maxSizeMb: Math.min(flow.attachments.maxSizeMb, 10), allowedMime: flow.attachments.allowedMime.filter((m) => ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(m)) },
   }
 }
 
-type InvitationPublication = { id: string; title: string; body: string; eventAt: Date; location: string; recipientIds: string[]; storedName: string }
+const newestDocument = [{ createdAt: 'desc' }, { id: 'desc' }] satisfies Prisma.CourseBoardEvidenceOrderByWithRelationInput[]
+
+async function matchingDocument(boardId: string, kind: 'CALL' | 'ATTENDANCE', matrix: BoardSnapshot) {
+  const latest = await prisma.courseBoardEvidence.findFirst({
+    where: { boardId, kind }, orderBy: newestDocument,
+    select: { id: true, snapshot: true, storedName: true },
+  })
+  return latest && matchesDocument(kind, latest.snapshot, matrix) ? latest : null
+}
+
+type InvitationPublication = { reuseId?: string; id: string; title: string; body: string; eventAt: Date; location: string; recipientIds: string[]; storedName: string }
 
 // Toda escritura toca la revisión de la carpeta: el cierre detecta informes o adjuntos concurrentes.
 async function saveEvidence(institutionId: string, actor: Actor, board: { id: string; revision: number }, file: { label: string; kind: string; buffer: Buffer; mimeType: string; fileName: string; snapshot?: unknown; isSigned?: boolean }, close?: { matrix: BoardSnapshot; conclusions: string }, notice?: InvitationPublication, correction?: Correction) {
   const extension: Record<string, string> = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
   const storedName = `course-boards/${crypto.randomUUID()}.${extension[file.mimeType]}`
-  await storage.save(storedName, file.buffer, file.mimeType)
+  const createdKeys: string[] = []
+  async function store(key: string, bytes: Buffer) {
+    createdKeys.push(key)
+    await storage.save(key, bytes, file.mimeType)
+  }
   try {
-    if (notice) await storage.save(`announcements/${notice.storedName}`, file.buffer, file.mimeType)
+    if (!notice?.reuseId) await store(storedName, file.buffer)
+    if (notice) await store(`announcements/${notice.storedName}`, file.buffer)
+    // Si la junta cambió tras imprimir la asistencia, cerrar con la ficha final.
+    // La convocatoria conserva la última emisión real, sin publicar avisos durante el cierre.
+    let attendance: Prisma.CourseBoardEvidenceUncheckedCreateInput | undefined
+    if (close) {
+      const last = await prisma.courseBoardEvidence.findFirst({
+        where: { boardId: board.id, kind: 'ATTENDANCE' },
+        orderBy: newestDocument, select: { snapshot: true },
+      })
+      if (last && !matchesDocument('ATTENDANCE', last.snapshot, close.matrix)) {
+        const bytes = await buildMeetingPdf(close.matrix, 'ATTENDANCE')
+        const key = `course-boards/${crypto.randomUUID()}.pdf`
+        await store(key, bytes)
+        attendance = {
+          boardId: board.id, kind: 'ATTENDANCE', label: MEETING_TITLES.ATTENDANCE,
+          storedName: key, fileName: 'asistencia.pdf', mimeType: 'application/pdf',
+          fileSize: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+          snapshot: json(meetingArchive(close.matrix)), uploadedBy: actor.userId,
+        }
+      }
+    }
     return await prisma.$transaction(async (tx) => {
       if (correction) {
         if (Date.parse(correction.grant.expiresAt) <= Date.now())
@@ -415,7 +452,15 @@ async function saveEvidence(institutionId: string, actor: Actor, board: { id: st
             'La junta cambió o ya fue cerrada. Actualiza la pantalla y vuelve a intentar',
           )
       }
-      const evidence = await tx.courseBoardEvidence.create({ data: {
+      if (attendance) await tx.courseBoardEvidence.create({ data: attendance })
+      // Publicar una convocatoria ya descargada vincula el aviso al mismo PDF.
+      const evidence = notice?.reuseId
+        ? await tx.courseBoardEvidence.update({
+            where: { id: notice.reuseId, boardId: board.id, kind: 'CALL' },
+            data: { label: file.label, snapshot: json(file.snapshot) },
+            select: { id: true },
+          })
+        : await tx.courseBoardEvidence.create({ data: {
         boardId: board.id, kind: file.kind, label: file.label, storedName,
         fileName: file.fileName, mimeType: file.mimeType, fileSize: file.buffer.length,
         sha256: crypto.createHash('sha256').update(file.buffer).digest('hex'),
@@ -435,7 +480,7 @@ async function saveEvidence(institutionId: string, actor: Actor, board: { id: st
       return evidence
     })
   } catch (err) {
-    await Promise.allSettled([storage.remove(storedName), ...(notice ? [storage.remove(`announcements/${notice.storedName}`)] : [])])
+    await Promise.allSettled(createdKeys.map(key => storage.remove(key)))
     throw err
   }
 }
@@ -485,10 +530,13 @@ export async function publishInvitation(institutionId: string, actor: Actor, id:
   matrix.meeting = ctx.meeting
   const noticeId = ctx.board.invitation?.id ?? crypto.randomUUID()
   const old = ctx.board.invitation ? await prisma.announcement.findUnique({ where: { id: noticeId }, select: { attachmentStoredName: true } }) : null
+  const previous = await matchingDocument(id, 'CALL', matrix)
+  const unpublished = previous && !(previous.snapshot as { announcementId?: string }).announcementId
+  const stream = unpublished ? await storage.getStream(previous.storedName) : null
   await saveEvidence(institutionId, actor, ctx.board, { kind: 'CALL', label: preview.rescheduling ? 'Convocatoria reprogramada · ' + scheduleText(ctx.meeting) : 'Convocatoria publicada en Avisos',
-    buffer: await buildMeetingPdf(matrix, 'CALL'), mimeType: 'application/pdf', fileName: 'convocatoria.pdf',
-    snapshot: { meeting: ctx.meeting, announcementId: noticeId, invitationHash: ctx.invitationHash, parallelName: matrix.parallelName } }, undefined,
-    { id: noticeId, title: preview.title, body: preview.body, eventAt: ctx.eventAt, location: ctx.meeting.location,
+    buffer: stream ? await readBuffer(stream) : await buildMeetingPdf(matrix, 'CALL'), mimeType: 'application/pdf', fileName: 'convocatoria.pdf',
+    snapshot: { ...meetingArchive(matrix), announcementId: noticeId, invitationHash: ctx.invitationHash } }, undefined,
+    { reuseId: stream ? previous?.id : undefined, id: noticeId, title: preview.title, body: preview.body, eventAt: ctx.eventAt, location: ctx.meeting.location,
       recipientIds: ctx.recipients.map((u) => u.id), storedName: `${crypto.randomUUID()}.pdf` })
   await Promise.allSettled(ctx.recipients.filter((u) => u.id !== actor.userId).map((u) => sendPushToUser(u.id, {
     title: preview.rescheduling ? 'Convocatoria reprogramada' : ctx.board.invitation ? 'Convocatoria actualizada' : 'Convocatoria a junta de curso', body: preview.rescheduling ? preview.title + ' · ' + scheduleText(ctx.meeting) : preview.title, url: `/announcements?notice=${noticeId}`,
@@ -588,15 +636,17 @@ export async function emitMeetingDocument(institutionId: string, actor: Actor, i
   const { board } = await accessibleBoard(institutionId, actor, id)
   if (board.status === 'OPEN') requireSecretary(actor, board)
   if (board.status === 'CLOSED' || kind === 'MINUTES') {
-    const file = await prisma.courseBoardEvidence.findFirst({ where: { boardId: id, kind }, orderBy: { createdAt: 'desc' }, select: { id: true } })
+    const file = await prisma.courseBoardEvidence.findFirst({ where: { boardId: id, kind }, orderBy: newestDocument, select: { id: true } })
     if (!file) throw new BadRequestError(kind === 'MINUTES' ? 'El acta se genera al cerrar la junta' : 'Este documento no se emitió antes del cierre')
     return file
   }
   const matrix = await snapshot(institutionId, board.parallelId, board.academicPeriodId)
   matrix.meeting = readMeeting(board.meeting)
   assertMeetingReady(matrix.meeting, kind)
+  const previous = await matchingDocument(id, kind, matrix)
+  if (previous) return { id: previous.id }
   const buffer = await buildMeetingPdf(matrix, kind)
-  return saveEvidence(institutionId, actor, board, { label: MEETING_TITLES[kind], kind, buffer, mimeType: 'application/pdf', fileName: kind === 'CALL' ? 'convocatoria.pdf' : 'asistencia.pdf', snapshot: { meeting: matrix.meeting, institutionName: matrix.institutionName, parallelName: matrix.parallelName, yearName: matrix.yearName, logoUrl: matrix.logoUrl } })
+  return saveEvidence(institutionId, actor, board, { label: MEETING_TITLES[kind], kind, buffer, mimeType: 'application/pdf', fileName: kind === 'CALL' ? 'convocatoria.pdf' : 'asistencia.pdf', snapshot: meetingArchive(matrix) })
 }
 
 export async function reopenBoard(institutionId: string, actor: Actor, id: string, reason: string, revision: number) {

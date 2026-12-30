@@ -285,6 +285,68 @@ suite('course boards with PostgreSQL', () => {
     expect(await db.courseBoardEvidence.count({ where: { boardId, kind: 'REPORT' } })).toBe(1)
     for (const result of results) if (result.status === 'rejected') expect(result.reason).toMatchObject({ statusCode: 409 })
   })
+  it('reuses identical downloads and only lists the last emitted attendance and call', async () => {
+    const download = (kind: 'ATTENDANCE' | 'CALL') => boards.emitMeetingDocument(school, secretary, boardId, kind)
+    const first = await download('ATTENDANCE')
+    const call = await download('CALL')
+    const initial = await boards.boardDetail(school, secretary, boardId)
+    expect(await download('ATTENDANCE')).toEqual(first)
+    expect(await download('CALL')).toEqual(call)
+    const edited = await boards.updateMeeting(school, secretary, boardId, {
+      revision: initial.revision, meeting: { ...initial.meeting, development: 'Se revisaron los informes' },
+    })
+    expect(await download('ATTENDANCE')).toEqual(first)
+    expect(await download('CALL')).toEqual(call)
+    await boards.updateMeeting(school, secretary, boardId, {
+      revision: edited.revision, meeting: { ...edited.meeting, startTime: '09:30' },
+    })
+    const last = await download('ATTENDANCE')
+    const finalCall = await download('CALL')
+    expect(last.id).not.toBe(first.id)
+    expect(finalCall.id).not.toBe(call.id)
+    const detail = await confirm()
+    await boards.closeBoard(school, secretary, boardId, 'Acuerdos del curso', detail.revision, detail.matrixHash)
+    const closed = await boards.boardDetail(school, secretary, boardId)
+    expect(closed.evidence.filter(f => f.kind === 'ATTENDANCE')).toMatchObject([last])
+    expect(closed.evidence.filter(f => f.kind === 'CALL')).toMatchObject([finalCall])
+    expect(await download('ATTENDANCE')).toEqual(last)
+    expect(await download('CALL')).toEqual(finalCall)
+    expect(await db.courseBoardEvidence.count({ where: { boardId, kind: { in: ['CALL','ATTENDANCE'] } } })).toBe(4)
+  })
+
+  it('closes with final attendance after rescheduling even without another download', async () => {
+    const old = await boards.emitMeetingDocument(school, secretary, boardId, 'ATTENDANCE')
+    const before = await boards.boardDetail(school, secretary, boardId)
+    await boards.updateMeeting(school, secretary, boardId, {
+      revision: before.revision, meeting: { ...before.meeting, meetingDate: '2026-11-16' },
+    })
+    const detail = await confirm()
+    await boards.closeBoard(school, secretary, boardId, 'Acuerdos del curso', detail.revision, detail.matrixHash)
+    const closed = await boards.boardDetail(school, secretary, boardId)
+    const attendance = closed.evidence.filter(f => f.kind === 'ATTENDANCE')
+    expect(attendance).toHaveLength(1)
+    expect(attendance[0].id).not.toBe(old.id)
+    const final = await boards.boardFile(school, secretary, attendance[0].id)
+    expect(final.snapshot).toMatchObject({ meeting: { meetingDate: '2026-11-16' } })
+    expect(stored.has(final.storedName)).toBe(true)
+  })
+
+  it('links an existing downloaded call to the notice and reuses it after publication', async () => {
+    const initial = await boards.boardDetail(school, secretary, boardId)
+    const date = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10)
+    await boards.updateMeeting(school, secretary, boardId, {
+      revision: initial.revision, meeting: { ...initial.meeting, meetingDate: date, invitationDate: date },
+    })
+    const call = await boards.emitMeetingDocument(school, secretary, boardId, 'CALL')
+    const preview = await boards.previewInvitation(school, secretary, boardId)
+    const result = await boards.publishInvitation(school, secretary, boardId, preview.revision)
+    expect(await boards.emitMeetingDocument(school, secretary, boardId, 'CALL')).toEqual(call)
+    const files = await db.courseBoardEvidence.findMany({ where: { boardId, kind: 'CALL' } })
+    expect(files).toMatchObject([{ id: call.id, snapshot: { announcementId: result.id } }])
+    const notice = await db.announcement.findUniqueOrThrow({ where: { id: result.id } })
+    expect(stored.get(files[0].storedName)).toEqual(stored.get('announcements/' + notice.attachmentStoredName))
+  })
+
   it('publishes a single targeted notice with an independent archived PDF', async () => {
     const detail = await boards.boardDetail(school, secretary, boardId)
     const date = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10)
@@ -325,7 +387,9 @@ suite('course boards with PostgreSQL', () => {
     expect(await db.announcementRsvp.count(filter)).toBe(0)
     const updated = await boards.boardDetail(school, secretary, boardId)
     expect(updated.invitation).toMatchObject({ rescheduling: false, rescheduled: true, needsUpdate: false })
-    expect(updated.evidence.filter(f => f.kind === 'CALL')).toHaveLength(2)
+    expect(updated.evidence.filter(f => f.kind === 'CALL')).toHaveLength(1)
+    expect(await db.courseBoardEvidence.count({ where: { boardId, kind: 'CALL' } })).toBe(2)
+    expect(updated.evidence.find(f => f.kind === 'CALL')?.label).toContain('reprogramada')
     expect(sendPushToUser).toHaveBeenCalledWith(teacher.userId, expect.objectContaining({ title: 'Convocatoria reprogramada' }))
     const correction = await boards.updateMeeting(school, secretary, boardId, {
       revision: updated.revision, meeting: { ...updated.meeting, agenda: 'Revisión de notas' },
