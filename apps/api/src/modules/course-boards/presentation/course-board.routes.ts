@@ -1,3 +1,4 @@
+import type { MinutesApproval } from '../domain/minutes-approval'
 import type { FastifyInstance } from 'fastify'
 import { authMiddleware } from '../../../shared/infrastructure/middleware/auth.middleware'
 import { requirePermission } from '../../../shared/infrastructure/middleware/rbac.middleware'
@@ -9,6 +10,14 @@ import * as boards from '../application/course-board.service'
 export default async function courseBoardRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authMiddleware)
   app.addHook('preHandler', requirePermission('reports', 'read'))
+  const approval = {
+    type: 'object', additionalProperties: false, required: ['date', 'time', 'text'],
+    properties: {
+      date: { type: 'string', maxLength: 10 },
+      time: { type: 'string', maxLength: 5 },
+      text: { type: 'string', minLength: 1, maxLength: 4000 },
+    },
+  }
   const params = { type: 'object', required: ['id'], properties: { id: { type: 'string', minLength: 1 } } }
   app.get('/course-boards/access', async (req) => boards.boardAccess(req.user.institutionId, actorOf(req.user)))
   app.get<{ Querystring: { yearId?: string } }>('/course-boards/options', async (req) => boards.boardOptions(req.user.institutionId, actorOf(req.user), req.query.yearId))
@@ -26,9 +35,9 @@ export default async function courseBoardRoutes(app: FastifyInstance) {
   }, async (req) => boards.confirmBoardGrades(req.user.institutionId, actorOf(req.user), req.params.id, req.body.gradesHash))
   app.post<{ Params: { id: string } }>('/course-boards/:id/consolidated', { schema: { params } }, async (req) => boards.emitConsolidated(req.user.institutionId, actorOf(req.user), req.params.id))
   app.post<{ Params: { id: string }; Body: unknown }>('/course-boards/:id/reports', { schema: { params } }, async (req) => boards.emitBoardReport(req.user.institutionId, actorOf(req.user), req.params.id, req.body))
-  app.post<{ Params: { id: string }; Body: { conclusions: string; revision: number; matrixHash: string } }>('/course-boards/:id/close', {
-    schema: { params, body: { type: 'object', additionalProperties: false, required: ['conclusions', 'revision', 'matrixHash'], properties: { conclusions: { type: 'string', minLength: 5, maxLength: 12000 }, revision: { type: 'integer', minimum: 0 }, matrixHash: { type: 'string', pattern: '^[a-f0-9]{64}$' } } } },
-  }, async (req) => boards.closeBoard(req.user.institutionId, actorOf(req.user), req.params.id, req.body.conclusions, req.body.revision, req.body.matrixHash))
+  app.post<{ Params: { id: string }; Body: { conclusions: string; revision: number; matrixHash: string; approval?: MinutesApproval } }>('/course-boards/:id/close', {
+    schema: { params, body: { type: 'object', additionalProperties: false, required: ['conclusions', 'revision', 'matrixHash'], properties: { approval, conclusions: { type: 'string', minLength: 5, maxLength: 12000 }, revision: { type: 'integer', minimum: 0 }, matrixHash: { type: 'string', pattern: '^[a-f0-9]{64}$' } } } },
+  }, async (req) => boards.closeBoard(req.user.institutionId, actorOf(req.user), req.params.id, req.body.conclusions, req.body.revision, req.body.matrixHash, req.body.approval))
   app.put<{ Params: { id: string }; Body: unknown }>('/course-boards/:id/meeting', { schema: { params } }, async (req) => boards.updateMeeting(req.user.institutionId, actorOf(req.user), req.params.id, req.body))
   app.post<{ Params: { id: string; kind: 'CALL' | 'ATTENDANCE' | 'MINUTES' } }>('/course-boards/:id/documents/:kind', {
     schema: { params: { type: 'object', required: ['id', 'kind'], properties: { id: { type: 'string', minLength: 1 }, kind: { type: 'string', enum: ['CALL', 'ATTENDANCE', 'MINUTES'] } } } },
@@ -67,7 +76,7 @@ export default async function courseBoardRoutes(app: FastifyInstance) {
       req.body.revision,
     ),
   )
-  app.post<{ Params: { id: string }; Body: { revision: number; development: string; conclusions: string } }>(
+  app.post<{ Params: { id: string }; Body: { revision: number; development: string; conclusions: string; approval?: MinutesApproval | null } }>(
     '/course-boards/:id/correct-minutes',
     {
       schema: {
@@ -78,6 +87,7 @@ export default async function courseBoardRoutes(app: FastifyInstance) {
           required: ['revision', 'development', 'conclusions'],
           properties: {
             revision: { type: 'integer', minimum: 0 },
+            approval: { ...approval, nullable: true },
             development: { type: 'string', maxLength: 12000 },
             conclusions: { type: 'string', minLength: 5, maxLength: 12000 },
           },

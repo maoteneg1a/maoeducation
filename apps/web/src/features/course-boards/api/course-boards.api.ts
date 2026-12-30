@@ -1,3 +1,4 @@
+export interface MinutesApproval { date: string; time: string; text: string }
 export interface MeetingDetails {
   number: string; shift: string; invitationDate: string; meetingDate: string; startTime: string; scheduledEndTime: string; actualEndTime: string
   location: string; responsible: string; phone: string; email: string; background: string; agenda: string; development: string
@@ -34,6 +35,7 @@ export interface BoardData {
   chairId: string | null; chairName: string; canDirect: boolean; canUpload: boolean; canAssignChair: boolean; canReport: boolean
   isTutor: boolean; isSecretary: boolean; secretaryId: string | null; secretaryName: string | null; isAuthority: boolean; ownAssignmentIds: string[]
   matrix: {
+    approval?: MinutesApproval | null
     institutionName: string; parallelName: string; periodName: string; yearName: string; tutorName: string; generatedAt: string; config: BoardConfig
     evaluationMode?: 'numeric' | 'preparatory'
     preparatoryScale?: Array<{ code: string; label: string }>
@@ -53,11 +55,11 @@ export const createBoard = (parallelId: string, periodId: string) => apiPost<{ i
 export const saveBoardConfig = (config: BoardConfig) => apiPut<BoardConfig>('course-boards/config', config)
 export const consolidatedPdf = (id: string) => apiPost<{ id: string }>(`course-boards/${id}/consolidated`, {})
 export const generateBoardReport = (id: string, data: { typeKey: string; courseAssignmentId?: string; situation: string; actions: string; recommendations: string }) => apiPost<{ id: string }>(`course-boards/${id}/reports`, data)
-export const closeBoard = (id: string, conclusions: string, revision: number, matrixHash: string) => apiPost<{ id: string }>(`course-boards/${id}/close`, { conclusions, revision, matrixHash })
+export const closeBoard = (id: string, conclusions: string, revision: number, matrixHash: string, approval?: MinutesApproval) => apiPost<{ id: string }>(`course-boards/${id}/close`, { conclusions, revision, matrixHash, approval })
 export const manageMinutes = (id:string, action:'reopen'|'authorize-correction', reason:string, revision:number) =>
   apiPost(`course-boards/${id}/${action}`, {reason,revision})
-export const correctMinutes = (id:string, revision:number, development:string, conclusions:string) =>
-  apiPost<{id:string}>(`course-boards/${id}/correct-minutes`,{revision,development,conclusions})
+export const correctMinutes = (id:string, revision:number, development:string, conclusions:string, approval?: MinutesApproval | null) =>
+  apiPost<{id:string}>(`course-boards/${id}/correct-minutes`,{revision,development,conclusions,approval})
 export const setBoardChair = (id: string, chairId: string) => apiPut(`course-boards/${id}/chair`, { chairId })
 export async function uploadBoardEvidence(id: string, file: File, signed: boolean) {
   const body = new FormData(); body.append('file', file)

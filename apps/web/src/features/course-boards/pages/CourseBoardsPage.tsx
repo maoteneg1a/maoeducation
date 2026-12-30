@@ -1,3 +1,4 @@
+import { ApprovalFields, incompleteApproval } from '../components/MinutesApproval'
 import { ClosedMinutes, MinutesHistory } from '../components/ClosedMinutes'
 import { BoardMeetingForm, type BoardMeetingHandle } from '../components/BoardMeetingForm'
 import { useEffect, useRef, useState } from 'react'
@@ -72,6 +73,8 @@ export function CourseBoardDetailPage() {
   const { id = '' } = useParams()
   const qc = useQueryClient()
   const { data: board, isLoading, error } = useQuery({ queryKey: ['course-boards', 'detail', id], queryFn: () => api.getBoard(id), enabled: !!id })
+  const [approval, setApproval] = useState<api.MinutesApproval | null>(null)
+  useEffect(() => { setApproval(null) }, [id, board?.status])
   const [conclusions, setConclusions] = useState('')
   const [signed, setSigned] = useState(false)
   const [meetingBusy, setMeetingBusy] = useState(false)
@@ -84,7 +87,7 @@ export function CourseBoardDetailPage() {
   const close = useMutation({ mutationFn: async () => {
     const reviewedHash = board!.matrixHash
     const revision = await meetingForm.current?.saveIfNeeded() ?? board!.revision
-    return api.closeBoard(id, conclusions, revision, reviewedHash)
+    return api.closeBoard(id, conclusions, revision, reviewedHash, approval ?? undefined)
   }, onSuccess: ({ id: fileId }) => { refresh(); toast.success('Junta cerrada; acta y consolidado guardados'); download(fileId, 'acta-junta.pdf') }, onError: fail })
   const upload = useMutation({ mutationFn: (file: File) => api.uploadBoardEvidence(id, file, signed), onSuccess: () => { refresh(); setSigned(false); toast.success('Evidencia guardada en la junta') }, onError: fail })
   if (isLoading) return <PageLoader />
@@ -109,14 +112,15 @@ export function CourseBoardDetailPage() {
         </details>
 
         <div className="space-y-2"><Label htmlFor="board-conclusions">Acuerdos y conclusiones</Label><Textarea id="board-conclusions" rows={5} maxLength={12000} value={conclusions} disabled={closed || !board.canDirect || busy} onChange={(e) => setConclusions(e.target.value)} placeholder="Registra lo acordado e indica responsables y fechas de seguimiento cuando corresponda." /></div>
-        {closed && <ClosedMinutes key={board.id + ':' + board.revision} board={board} onSaved={(file) => { refresh(); if (file) download(file, 'acta-corregida.pdf') }} />}
-        {board.canDirect && !closed && ( <div className="space-y-2"><p className="text-sm text-muted-foreground">{board.notesConfirmed ? 'Notas confirmadas por el tutor. Puedes cerrar el acta.' : 'Pendiente: el tutor debe confirmar las notas antes de cerrar.'} El acta y el consolidado se guardan juntos.</p><Button disabled={busy || !board.notesConfirmed || conclusions.trim().length < 5} onClick={() => close.mutate()}>{close.isPending ? 'Cerrando...' : 'Cerrar junta y generar acta'}</Button></div>)}
+        {!closed && board.canDirect && <ApprovalFields value={approval} onChange={setApproval} disabled={busy} />}
+        {closed && <ClosedMinutes key={board.id + ':' + board.revision} board={board} onSaved={(file) => { refresh(); if (file) download(file, 'acta-actualizada.pdf') }} />}
+        {board.canDirect && !closed && ( <div className="space-y-2"><p className="text-sm text-muted-foreground">{board.notesConfirmed ? 'Notas confirmadas por el tutor. Puedes cerrar el acta.' : 'Pendiente: el tutor debe confirmar las notas antes de cerrar.'} El acta y el consolidado se guardan juntos.</p><Button disabled={busy || !board.notesConfirmed || incompleteApproval(approval) || conclusions.trim().length < 5} onClick={() => close.mutate()}>{close.isPending ? 'Cerrando...' : 'Cerrar junta y generar acta'}</Button></div>)}
         {!board.canDirect && <p className="text-sm text-muted-foreground">El cierre lo realiza la persona designada para dirigir la junta o la autoridad.</p>}
       </BoardMeetingForm> : <TabsContent value="meeting" className="space-y-4">
         {!closed && <p className="text-sm">{board.notesConfirmed ? 'Notas confirmadas por el tutor.' : 'El tutor aún debe confirmar las notas.'} Secretaría prepara la convocatoria y el acta.</p>}
         <div className="rounded-md border p-4"><h2 className="font-semibold">Desarrollo</h2><p className="whitespace-pre-wrap text-sm">{board.meeting.development || 'Sin registrar'}</p></div>
         <div className="rounded-md border p-4"><h2 className="font-semibold">Acuerdos y conclusiones</h2><p className="whitespace-pre-wrap text-sm">{board.conclusions || 'Pendientes del cierre del acta'}</p></div>
-        {closed && <ClosedMinutes key={board.id + ':' + board.revision} board={board} onSaved={(file) => { refresh(); if (file) download(file, 'acta-corregida.pdf') }} />}
+        {closed && <ClosedMinutes key={board.id + ':' + board.revision} board={board} onSaved={(file) => { refresh(); if (file) download(file, 'acta-actualizada.pdf') }} />}
       </TabsContent>}
 
       <TabsContent value="evidence" className="space-y-4">

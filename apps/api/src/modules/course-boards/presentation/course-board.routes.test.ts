@@ -56,11 +56,13 @@ describe('authenticated course board endpoints', () => {
     expect(response.statusCode).toBe(400)
     expect(mocks.closeBoard).not.toHaveBeenCalled()
   })
-  it('passes the reviewed revision to the closing operation', async () => {
-    const response = await app.inject({ method: 'POST', url: '/course-boards/board/close', payload: { conclusions: 'Acuerdos de la junta', revision: 4, matrixHash: 'a'.repeat(64) } })
-    expect(response.statusCode).toBe(200)
-    expect(mocks.closeBoard).toHaveBeenCalledWith('school', expect.objectContaining({ userId: 'teacher' }), 'board', 'Acuerdos de la junta', 4, 'a'.repeat(64))
-  })
+  it.each([undefined, { date: '2026-12-15', time: '09:15', text: 'Se aprueba el acta.' }])(
+      'passes the reviewed revision and optional approval %j to closure', async (approval) => {
+      const response = await app.inject({ method: 'POST', url: '/course-boards/board/close', payload: { approval, conclusions: 'Acuerdos de la junta', revision: 4, matrixHash: 'a'.repeat(64) } })
+      expect(response.statusCode).toBe(200)
+      expect(mocks.closeBoard).toHaveBeenCalledWith('school', expect.objectContaining({ userId: 'teacher' }), 'board', 'Acuerdos de la junta', 4, 'a'.repeat(64), approval)
+    }
+  )
   it('publishes only the previewed revision using authenticated scope', async () => {
     mocks.publishInvitation.mockResolvedValue({ id: 'notice' })
     const invalid = await app.inject({ method: 'POST', url: '/course-boards/board/invitation', payload: {} })

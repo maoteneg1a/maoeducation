@@ -1,3 +1,4 @@
+import { ApprovalFields, incompleteApproval } from './MinutesApproval'
 import { useEffect, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -17,6 +18,8 @@ export function ClosedMinutes({
   const [action, setAction] = useState<Action>()
   const [reason, setReason] = useState('')
   const [development, setDevelopment] = useState(board.meeting.development)
+  const originalApproval = board.matrix.approval ?? null
+  const [approval, setApproval] = useState(originalApproval)
   const [conclusions, setConclusions] = useState(board.conclusions)
   const grant = board.authorization
   const expiry = grant ? Date.parse(grant.expiresAt) : 0
@@ -29,14 +32,14 @@ export function ClosedMinutes({
   const save = useMutation({
     mutationFn: async (operation: Action | 'correct') => {
       if (operation === 'correct') {
-        return (await api.correctMinutes(board.id, board.revision, development, conclusions)).id
+        return (await api.correctMinutes(board.id, board.revision, development, conclusions, approval)).id
       }
       await api.manageMinutes(board.id, operation, reason.trim(), board.revision)
     },
     onSuccess: (file, operation) => {
       toast.success(
         operation === 'correct'
-          ? 'Acta corregida y guardada en Documentos'
+          ? 'Nueva versión guardada en Documentos'
           : operation === 'reopen'
             ? 'Junta reabierta. El tutor debe volver a confirmar las notas.'
             : 'Corrección autorizada por 24 horas',
@@ -47,11 +50,25 @@ export function ClosedMinutes({
   })
   const busy = save.isPending || save.isSuccess
   const unchanged =
-    development.trim() === board.meeting.development.trim() && conclusions.trim() === board.conclusions.trim()
-  if (!board.canReopen && !board.isSecretary) return null
+    development.trim() === board.meeting.development.trim() &&
+    conclusions.trim() === board.conclusions.trim() &&
+    approval?.date === originalApproval?.date &&
+    approval?.time === originalApproval?.time &&
+    approval?.text.trim() === originalApproval?.text.trim()
+  const summary = originalApproval && (
+    <section className="rounded-lg border p-4 text-sm">
+      <h3 className="font-semibold">Aprobación del acta</h3>
+      <p>
+        {originalApproval.date.split('-').reverse().join('/')} · {originalApproval.time}
+      </p>
+      <p className="mt-2 whitespace-pre-wrap break-words">{originalApproval.text}</p>
+    </section>
+  )
+  if (!board.canReopen && !board.isSecretary) return summary
   return (
     <section className="space-y-3 rounded-lg border p-4 text-sm">
-      <h3 className="font-semibold">Corrección del acta cerrada</h3>
+      {summary}
+      <h3 className="font-semibold">Corrección o aprobación del acta cerrada</h3>
       {grant && !expired ? (
         <>
           <p>
@@ -80,6 +97,10 @@ export function ClosedMinutes({
                   onChange={(e) => setConclusions(e.target.value)}
                 />
               </label>
+              <ApprovalFields value={approval} onChange={setApproval} disabled={busy} later />
+              {originalApproval && !approval && (
+                <p role="alert">La nueva versión se emitirá sin la aprobación registrada.</p>
+              )}
               <p>
                 Al guardar se consume la autorización. Se conserva el original y se genera un PDF nuevo para
                 firmar.
@@ -89,6 +110,7 @@ export function ClosedMinutes({
                 disabled={
                   busy ||
                   unchanged ||
+                  incompleteApproval(approval) ||
                   conclusions.trim().length < 5 ||
                   (!!board.meeting.development.trim() && !development.trim())
                 }
@@ -101,8 +123,8 @@ export function ClosedMinutes({
         </>
       ) : (
         <p>
-          Administración o Rectorado puede autorizar a Secretaría a corregir el texto una sola vez en 24
-          horas. Las notas permanecen cerradas.
+          Administración o Rectorado puede autorizar a Secretaría a registrar la aprobación o corregir el
+          texto una vez en 24 horas. Las notas permanecen cerradas.
         </p>
       )}
       {board.canReopen &&
@@ -114,7 +136,7 @@ export function ClosedMinutes({
                 disabled={busy || !board.secretaryId}
                 onClick={() => setAction('authorize-correction')}
               >
-                Autorizar corrección
+                Autorizar edición del acta
               </Button>
             )}
             {!board.secretaryId && <p>Asigna una secretaría para autorizar la corrección.</p>}
@@ -127,7 +149,9 @@ export function ClosedMinutes({
             <p>
               {action === 'reopen'
                 ? 'Se actualizará el consolidado y se cancelará cualquier permiso de corrección. El tutor deberá volver a confirmar las notas antes del nuevo cierre.'
-                : 'Se habilitará la edición del desarrollo y los acuerdos para ' + board.secretaryName + '.'}
+                : 'Se habilitará la edición del desarrollo, los acuerdos y la aprobación para ' +
+                  board.secretaryName +
+                  '.'}
             </p>
             <label className="block">
               Motivo obligatorio (5 a 500 caracteres)
@@ -166,6 +190,7 @@ export function ClosedMinutes({
 
 const actions: Record<string, string> = {
   'course_board.authorize_correction': 'Corrección autorizada',
+  'course_board.record_approval': 'Aprobación registrada',
   'course_board.correct_minutes': 'Acta corregida',
   'course_board.close': 'Junta cerrada',
   'course_board.reopen': 'Junta reabierta',

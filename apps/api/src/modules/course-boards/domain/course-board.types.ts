@@ -1,7 +1,9 @@
+import type { MinutesApproval } from './minutes-approval'
 import type { MeetingDetails } from './meeting-details'
 import type { BoardConfig } from './course-board-config'
 
 export interface BoardSnapshot {
+  approval?: MinutesApproval | null
   institutionName: string
   logoUrl?: string | null
   meeting?: MeetingDetails

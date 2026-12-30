@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util'
+import { validateApproval, type MinutesApproval } from '../domain/minutes-approval'
 import { buffer as readBuffer } from 'node:stream/consumers'
 import { finalDocuments, matchesDocument, meetingArchive } from '../domain/meeting-documents'
 import { orderedConsolidated } from './consolidated-order'
@@ -158,7 +160,7 @@ const grantSchema = z.object({
   reason: z.string(),
 })
 type Grant = z.infer<typeof grantSchema>
-type Correction = { grant: Grant; development: string; conclusions: string; previousId: string }
+type Correction = { approvalOnly: boolean; grant: Grant; development: string; conclusions: string; previousId: string }
 
 function activeGrant(raw: unknown, secretaryId: string | null) {
   const grant = grantSchema.safeParse(raw)
@@ -226,7 +228,7 @@ export async function correctMinutes(
   institutionId: string,
   actor: Actor,
   id: string,
-  input: { revision: number; development: string; conclusions: string },
+  input: { revision: number; development: string; conclusions: string; approval?: MinutesApproval | null },
 ) {
   const { board } = await accessibleBoard(institutionId, actor, id)
   requireSecretary(actor, board)
@@ -251,13 +253,19 @@ export async function correctMinutes(
     (!development && original.trim())
   )
     throw new BadRequestError('Revisa el desarrollo y los acuerdos del acta')
-  if (development === original.trim() && conclusions === archive.conclusions.trim())
+  const previousApproval = archive.matrix.approval ?? null
+  const approval = input.approval === undefined ? previousApproval
+    : input.approval === null ? null : validateApproval(input.approval, archive.matrix.meeting)
+  const textUnchanged = development === original.trim() && conclusions === archive.conclusions.trim()
+  const approvalOnly = textUnchanged && !previousApproval && !!approval
+  if (textUnchanged && isDeepStrictEqual(approval, previousApproval))
     throw new BadRequestError('No hay cambios que guardar')
   if (development && !archive.matrix.meeting)
     throw new ConflictError('Esta acta antigua solo permite corregir conclusiones')
   const version = 1 + (await prisma.courseBoardEvidence.count({ where: { boardId: id, kind: 'MINUTES' } }))
   const matrix = {
     ...archive.matrix,
+    approval,
     ...(archive.matrix.meeting ? { meeting: { ...archive.matrix.meeting, development } } : {}),
   }
   const next = {
@@ -265,6 +273,7 @@ export async function correctMinutes(
     reports: archive.reports ?? [],
     conclusions,
     version,
+    approvalOnly,
     correctedAt: new Date().toISOString(),
     previousId: previous.id,
     grant,
@@ -274,7 +283,7 @@ export async function correctMinutes(
     actor,
     board,
     {
-      label: 'Acta corregida · v' + version,
+      label: (approvalOnly ? 'Acta con aprobación · v' : 'Acta corregida · v') + version,
       kind: 'MINUTES',
       buffer: await renderArchivedMinutes(next),
       mimeType: 'application/pdf',
@@ -283,7 +292,7 @@ export async function correctMinutes(
     },
     undefined,
     undefined,
-    { grant, development, conclusions, previousId: previous.id },
+    { approvalOnly, grant, development, conclusions, previousId: previous.id },
   )
 }
 
@@ -314,6 +323,7 @@ export async function boardDetail(institutionId: string, actor: Actor, id: strin
                 'course_board.reopen',
                 'course_board.authorize_correction',
                 'course_board.correct_minutes',
+                'course_board.record_approval',
                 'course_board.close',
               ],
             },
@@ -476,7 +486,7 @@ async function saveEvidence(institutionId: string, actor: Actor, board: { id: st
         await tx.announcementRead.deleteMany({ where: { announcementId: notice.id } })
         await tx.announcementRsvp.deleteMany({ where: { announcementId: notice.id } })
       }
-      await tx.auditLog.create({ data: { institutionId, userId: actor.userId, action: correction ? 'course_board.correct_minutes' : notice ? 'course_board.publish_invitation' : close ? 'course_board.close' : 'course_board.evidence', resourceType: 'course_board', resourceId: board.id, newValue: { evidenceId: evidence.id, kind: file.kind, label: file.label, ...(correction ? { previousId:correction.previousId,reason:correction.grant.reason,authorizedBy:correction.grant.authorizedBy } : {}) } } })
+      await tx.auditLog.create({ data: { institutionId, userId: actor.userId, action: correction ? (correction.approvalOnly ? 'course_board.record_approval' : 'course_board.correct_minutes') : notice ? 'course_board.publish_invitation' : close ? 'course_board.close' : 'course_board.evidence', resourceType: 'course_board', resourceId: board.id, newValue: { evidenceId: evidence.id, kind: file.kind, label: file.label, ...(correction ? { previousId:correction.previousId,reason:correction.grant.reason,authorizedBy:correction.grant.authorizedBy } : {}) } } })
       return evidence
     })
   } catch (err) {
@@ -593,7 +603,7 @@ export async function emitBoardReport(institutionId: string, actor: Actor, id: s
   return saveEvidence(institutionId, actor, board, { label: template.label, kind: 'REPORT', buffer: await buildBoardPdf(matrix, { report: document }), mimeType: 'application/pdf', fileName: 'informe.pdf', snapshot: document })
 }
 
-export async function closeBoard(institutionId: string, actor: Actor, id: string, conclusions: string, expectedRevision: number, expectedMatrixHash: string) {
+export async function closeBoard(institutionId: string, actor: Actor, id: string, conclusions: string, expectedRevision: number, expectedMatrixHash: string, approval?: MinutesApproval) {
   const { board, parallel } = await accessibleBoard(institutionId, actor, id)
   requireSecretary(actor, board)
   if (board.status !== 'OPEN') throw new ConflictError('La junta ya está cerrada')
@@ -605,6 +615,7 @@ export async function closeBoard(institutionId: string, actor: Actor, id: string
   if (!confirmedGrades(confirmations, matrix, parallel.tutorId)) throw new ConflictError('El tutor debe confirmar las notas actuales antes de cerrar el acta')
   matrix.meeting = readMeeting(board.meeting)
   assertMeetingReady(matrix.meeting, 'MINUTES')
+  if (approval !== undefined) matrix.approval = validateApproval(approval, matrix.meeting)
   matrix.chairName = board.chair ? name(board.chair.profile) : matrix.tutorName
   const reports = await prisma.courseBoardEvidence.findMany({ where: { boardId: id, kind: 'REPORT' }, select: { id: true, snapshot: true } })
   const version = 1 + await prisma.courseBoardEvidence.count({ where: { boardId: id, kind: 'MINUTES' } })

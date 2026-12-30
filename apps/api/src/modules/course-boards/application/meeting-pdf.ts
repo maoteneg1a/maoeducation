@@ -1,3 +1,4 @@
+import { approvalText } from '../domain/minutes-approval'
 import { boardPdfText, documentStyle, installBoardWatermark } from './board-pdf-style'
 import PDFDocument from 'pdfkit'
 import type PDFKit from 'pdfkit'
@@ -101,7 +102,8 @@ export function drawMeetingContent(doc: Doc, snapshot: BoardSnapshot, kind: Meet
       paragraph('DESARROLLO DE LOS PUNTOS TRATADOS', m.development)
       for (const report of options.reports ?? []) paragraph(`${report.title} · ${report.authorName}${report.subjectName ? ` · ${report.subjectName}` : ''}`, `${report.labels.situation}: ${report.situation}\n${report.labels.actions}: ${report.actions || '—'}\n${report.labels.recommendations}: ${report.recommendations || '—'}`)
       paragraph('ACUERDOS Y CONCLUSIONES', options.conclusions || '')
-      paragraph('ACEPTACIÓN', `Siendo las ${m.actualEndTime || '________'} del ${formatDate(m.meetingDate)}, se da por finalizada la junta de ${course}. Para constancia de conformidad y aceptación firman:`)
+      paragraph('ACEPTACIÓN', `Siendo las ${m.actualEndTime || '________'} del ${formatDate(m.meetingDate)}, se da por finalizada la junta de ${course}. Para constancia de conformidad y aceptación, se suscribe la presente acta.`)
+      if (snapshot.approval) paragraph('APROBACIÓN', approvalText(snapshot.approval))
       if (!present.length) doc.fontSize(9).text('No hay asistentes registrados en el sistema; completar las firmas de quienes participaron.', left, doc.y, { width }).moveDown()
       signatures(present)
     }
