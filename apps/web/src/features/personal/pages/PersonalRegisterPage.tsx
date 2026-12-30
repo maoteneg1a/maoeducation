@@ -3,7 +3,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { ArrowLeft, Eye, EyeOff, LockKeyhole } from 'lucide-react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { Button } from '@/shared/components/ui/button'
 import { Input } from '@/shared/components/ui/input'
 import { Label } from '@/shared/components/ui/label'
@@ -21,10 +21,6 @@ type Form = z.infer<typeof schema>
 export function PersonalRegisterPage() {
   const { data: status, isLoading } = usePersonalRegistrationStatus()
   const { mutate, isPending, error } = usePersonalRegister()
-  const [params] = useSearchParams()
-  const [country, setCountry] = useState<'EC' | 'OTHER'>(() => params.get('country') === 'OTHER' ? 'OTHER' : 'EC')
-  const [simpleEC, setSimpleEC] = useState(false)
-  const simple = country === 'OTHER' || simpleEC
   const [showPassword, setShowPassword] = useState(false)
   const { register, handleSubmit, formState: { errors } } = useForm<Form>({ resolver: zodResolver(schema) })
 
@@ -56,27 +52,7 @@ export function PersonalRegisterPage() {
           <p className="mt-1 text-sm text-slate-500">¿Ya tienes cuenta? <Link to="/personal/login" className="text-primary hover:underline">Inicia sesión</Link></p>
         </div>
         {error && <div className="mt-5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-600">{(error as Error).message ?? 'Error al crear la cuenta'}</div>}
-        <form onSubmit={handleSubmit(data => mutate({ ...data, country, classroomMode: simple ? 'simple' : 'standard' }))} className="mt-6 space-y-4">
-          <div className="space-y-2 rounded-xl bg-blue-50 p-4">
-            <Label htmlFor="country">¿Dónde enseñas?</Label>
-            <select id="country" className="block w-full rounded-lg border bg-white p-2" value={country} onChange={e => {
-              setCountry(e.target.value as typeof country)
-              setSimpleEC(false)
-            }}>
-              <option value="EC">Ecuador</option>
-              <option value="OTHER">Otros países</option>
-            </select>
-            {country === 'EC' && <>
-              <Label htmlFor="mode" className="block pt-2">¿Qué tipo de aula necesitas?</Label>
-              <select id="mode" className="block w-full rounded-lg border bg-white p-2" value={simple ? 'simple' : 'standard'} onChange={e => setSimpleEC(e.target.value === 'simple')}>
-                <option value="standard">Escolar · Ecuador</option>
-                <option value="simple">Simple · Clases particulares o academia</option>
-              </select>
-            </>}
-            <p className="text-sm text-blue-950">{simple
-              ? 'Aula simple para un docente. Crea tus cursos, genera reportes con notas y asistencia. Sin cédulas ni módulos del Ministerio.'
-              : 'Aula escolar con el currículo de Ecuador y acceso a Educa Ecuador.'}</p>
-          </div>
+        <form onSubmit={handleSubmit((data) => mutate(data))} className="mt-6 space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5"><Label htmlFor="firstName">Nombre</Label><Input id="firstName" {...register('firstName')} />{errors.firstName && <p className="text-xs text-red-500">{errors.firstName.message}</p>}</div>
             <div className="space-y-1.5"><Label htmlFor="lastName">Apellido</Label><Input id="lastName" {...register('lastName')} />{errors.lastName && <p className="text-xs text-red-500">{errors.lastName.message}</p>}</div>

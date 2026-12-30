@@ -6,8 +6,6 @@ export interface PersonalRegisterDto {
   email: string
   password: string
   workspaceName?: string
-  classroomMode?: 'simple' | 'standard'
-  country?: 'EC' | 'OTHER'
 }
 
 export interface PersonalClassSelection {

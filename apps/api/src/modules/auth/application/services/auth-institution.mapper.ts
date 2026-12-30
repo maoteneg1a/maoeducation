@@ -1,4 +1,3 @@
-import { isSimple } from '../../../simple-classroom/classroom'
 import { AuthInstitutionDto } from '../dtos/auth.dto'
 
 /** Construye el objeto institution (con branding) para la respuesta de auth. */
@@ -19,7 +18,6 @@ export function buildAuthInstitution(institution: {
     },
     modules: (settings.modules as string[] | undefined) ?? null,
     accountType: (settings.accountType as string | undefined) ?? null,
-    ...(isSimple(settings) ? { simpleCountry: String(settings.country ?? 'OTHER') } : {}),
     setupComplete: (settings.setupComplete as boolean | undefined) ?? true,
     multigradeEnabled: settings.multigradeEnabled === true,
   }
