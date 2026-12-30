@@ -9,12 +9,18 @@ function validPayload(payload) {
     payload.grades.every((row) => typeof row?.dni === 'string' && row.dni.trim() && Number.isFinite(row.grade))
 }
 
+function validBatch(batch) {
+  return batch?.format === 'auleka-educarecuador-batch' && batch.version === 1 &&
+    Array.isArray(batch.items) && batch.items.length > 0 &&
+    batch.items.every((item) => validPayload(item) && Number.isInteger(item.periodNumber))
+}
+
 window.addEventListener('message', async (event) => {
   if (event.source !== window || event.origin !== window.location.origin) return
   const message = event.data
   if (message?.type !== 'AULEKA_EDUCAR_ECUADOR_PREPARE' || typeof message.requestId !== 'string') return
   try {
-    if (!validPayload(message.payload)) throw new Error('Los promedios preparados por Auleka no son válidos')
+    if (!validPayload(message.payload) && !validBatch(message.payload)) throw new Error('Los promedios preparados por Auleka no son válidos')
     await chrome.storage.local.remove('aulekaEducarEcuadorResult')
     await chrome.storage.local.set({ [PAYLOAD_KEY]: { payload: message.payload, savedAt: Date.now() } })
     window.postMessage({ type: 'AULEKA_EDUCAR_ECUADOR_READY', requestId: message.requestId, ok: true }, event.origin)

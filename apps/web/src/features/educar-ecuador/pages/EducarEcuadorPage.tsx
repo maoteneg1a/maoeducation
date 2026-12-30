@@ -12,6 +12,7 @@ import { Label } from '@/shared/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select'
 import { useTeacherDefaults } from '@/features/academic/hooks/useTeacherDefaults'
 import { getGradesReport } from '@/features/reports/api/reports.api'
+import { useAuthStore } from '@/store/auth.store'
 import { useGradingConfig } from '@/features/settings/hooks/useSettings'
 import { getErrorMessage } from '@/shared/lib/utils'
 
@@ -43,6 +44,8 @@ export function EducarEcuadorPage() {
   const [assignmentId, setAssignmentId] = React.useState('')
   const [periodId, setPeriodId] = React.useState('')
   const [sending, setSending] = React.useState(false)
+  const [batchProgress, setBatchProgress] = React.useState('')
+  const userId = useAuthStore((state) => state.user?.id)
 
   React.useEffect(() => {
     if (!assignmentId && defaults.defaultAssignmentId) setAssignmentId(defaults.defaultAssignmentId)
@@ -92,6 +95,38 @@ export function EducarEcuadorPage() {
       toast.error(getErrorMessage(error))
     } finally {
       setSending(false)
+    }
+  }
+
+  // El portal solo lista las materias de quien inicia sesión, también para una autoridad.
+  const ownAssignments = defaults.assignments.filter((item) => item.teacherId === userId)
+
+  async function sendAll() {
+    const portal = window.open('about:blank', '_blank')
+    setSending(true)
+    try {
+      const items: object[] = []
+      const failed: string[] = []
+      for (const [index, item] of ownAssignments.entries()) {
+        setBatchProgress(`Preparando ${index + 1} de ${ownAssignments.length}…`)
+        try {
+          items.push(await apiPost<object>('reports/educa-export', { courseAssignmentId: item.id, periodId }))
+        } catch (error) {
+          failed.push(`${item.subject?.name ?? item.subjectName} ${item.parallel?.level.name ?? ''} ${item.parallel?.name ?? ''}: ${getErrorMessage(error)}`)
+        }
+      }
+      if (!items.length) throw new Error(failed[0] ?? 'No hay materias con promedios para enviar')
+      await sendToConnector({ format: 'auleka-educarecuador-batch', version: 1, exportedAt: new Date().toISOString(), items })
+      if (failed.length) toast.warning(`${items.length} materias enviadas. No se incluyeron: ${failed.join(' · ')}`, { duration: 15000 })
+      else toast.success(`${items.length} materias enviadas al conector`)
+      if (portal) portal.location.href = EDUCAR_ECUADOR_URL
+      else window.open(EDUCAR_ECUADOR_URL, '_blank', 'noopener,noreferrer')
+    } catch (error) {
+      portal?.close()
+      toast.error(getErrorMessage(error))
+    } finally {
+      setSending(false)
+      setBatchProgress('')
     }
   }
 
@@ -149,11 +184,12 @@ export function EducarEcuadorPage() {
       <CardHeader><CardTitle>2. Continúa en Educa Ecuador</CardTitle><CardDescription>El conector recibe los promedios y abre el portal. Allí debes abrir la misma materia, grado, paralelo y período.</CardDescription></CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => void continueToPortal()} disabled={!report.data || ready.length === 0 || sending}><ExternalLink className="h-4 w-4" />{sending ? 'Enviando…' : 'Enviar y abrir Educa Ecuador'}</Button>
+          <Button onClick={() => void continueToPortal()} disabled={!report.data || ready.length === 0 || sending}><ExternalLink className="h-4 w-4" />{sending && !batchProgress ? 'Enviando…' : 'Enviar y abrir Educa Ecuador'}</Button>
+          {ownAssignments.length > 1 && <Button variant="secondary" onClick={() => void sendAll()} disabled={!periodId || sending}><Send className="h-4 w-4" />{batchProgress || `Enviar todas mis materias (${ownAssignments.length})`}</Button>}
           <Button variant="outline" asChild><a href={EXTENSION_STORE_URL} target="_blank" rel="noreferrer"><Puzzle className="h-4 w-4" />Instalar conector</a></Button>
         </div>
         <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
-          <li>En Educa Ecuador abre la misma materia, grado, paralelo y período.</li>
+          <li>En Educa Ecuador abre la misma materia, grado, paralelo y período. Si enviaste todas, abre la lista de Calificación Ordinaria.</li>
           <li>Abre el Conector AULEKA y pulsa <strong>Previsualizar coincidencias</strong>.</li>
           <li>Revisa encontrados, bloqueados y ausentes.</li>
           <li>Pulsa <strong>Cargar notas confirmadas</strong>, revisa la tabla y guarda en el portal oficial.</li>

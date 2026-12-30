@@ -233,7 +233,7 @@ export default async function reportRoutes(app: FastifyInstance) {
     if (!config.educarEcuadorExportEnabled) throw new ForbiddenError('El conector está deshabilitado.')
     const { assignment, students } = await repo.getGradesReport(institutionId, req.body, { userId: sub, roles })
     const period = await prisma.academicPeriod.findFirst({
-      where: { id: req.body.periodId, academicYearId: assignment.academicYearId }, select: { id: true },
+      where: { id: req.body.periodId, academicYearId: assignment.academicYearId }, select: { id: true, periodNumber: true },
     })
     if (!period) throw new BadRequestError('El período no corresponde al año de la materia.')
     const grades = students.flatMap(({ student, summary }) => {
@@ -244,7 +244,7 @@ export default async function reportRoutes(app: FastifyInstance) {
     if (!grades.length) throw new BadRequestError('No hay promedios con identificación para enviar.')
     return {
       format: 'auleka-educarecuador-grades', version: 1, exportedAt: new Date().toISOString(),
-      gradeType: 'trimester_final_average', periodId: period.id, subject: assignment.subject.name,
+      gradeType: 'trimester_final_average', periodId: period.id, periodNumber: period.periodNumber, subject: assignment.subject.name,
       level: assignment.parallel.level.name, parallel: assignment.parallel.name, academicYear: assignment.academicYear.name, grades,
     }
   })
