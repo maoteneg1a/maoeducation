@@ -1,3 +1,4 @@
+import { resolveAgreement } from '../../../shared/domain/agreement-rules'
 import { preparatoryTeacherScope } from '../../preparatoria/domain/preparatoria-scope'
 import { closedReinforcementPlans } from '../../../shared/infrastructure/services/reinforcement-grade-lock.service'
 import { computePeriodGrades } from '../../../shared/infrastructure/services/period-grades.service'
@@ -819,6 +820,7 @@ export class PrismaReportRepository {
     const reportingPolicy = (institution?.settings as { gradingConfig?: { qualitativeReporting?: QualitativeReportingPolicy } } | null)?.gradingConfig?.qualitativeReporting ?? DEFAULT_QUALITATIVE_REPORTING_POLICY
     const qualitativeByLevel = usesQualitativeReporting(reportingPolicy, parallel.level)
     const levelPolicy = qualitativeByLevel ? reportingPolicy : undefined
+    const decimals = levelPolicy?.applyToAllSubjects ? resolveAgreement(institution?.settings, year.id)?.decimals : undefined
 
     const canonical = await computePeriodGrades(institutionId, { assignmentIds, periodIds, studentIds: [query.studentId], gradingScaleMax })
     const subjects = assignments.map((assignment) => {
@@ -845,7 +847,7 @@ export class PrismaReportRepository {
           examenAvg: s.examenAvg,
           proyectoAvg: s.proyectoAvg,
           total: effectiveTotal,
-          code: subjectReportCode(effectiveTotal, assignment.subject.isQualitative, qualitativeValueScale, levelPolicy),
+          code: subjectReportCode(effectiveTotal, assignment.subject.isQualitative, qualitativeValueScale, levelPolicy, decimals),
         }
       })
 
@@ -861,7 +863,7 @@ export class PrismaReportRepository {
           : '',
         periodGrades,
         finalAverage,
-        finalCode: subjectReportCode(finalAverage, assignment.subject.isQualitative, qualitativeValueScale, levelPolicy),
+        finalCode: subjectReportCode(finalAverage, assignment.subject.isQualitative, qualitativeValueScale, levelPolicy, decimals),
         supletorio: supletorioByAssignment.get(assignment.id) ?? null,
         promFinal: finalAverage,
       }
@@ -954,7 +956,7 @@ export class PrismaReportRepository {
       subjects: academicSubjects,
       qualitativeSubjects,
       qualitativeValueScale: levelPolicy
-        ? [...levelPolicy.scale, ...(assignments.some(a => a.subject.isQualitative) ? qualitativeValueScale : [])]
+        ? [...levelPolicy.scale, ...(levelPolicy.applyToAllSubjects !== true && assignments.some(a => a.subject.isQualitative) ? qualitativeValueScale : [])]
         : qualitativeValueScale,
       qualitativeReporting: qualitativeByLevel && reportingPolicy ? reportingPolicy : null,
       attendanceByPeriod,

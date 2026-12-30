@@ -62,7 +62,7 @@ export async function buildBoardSnapshot(db: Prisma.TransactionClient, instituti
     preparatoryIndicators: preparatory?.indicators ?? undefined,
     qualitativeReporting: {
       enabled: qualitativeByLevel,
-      ...(qualitativeByLevel && assignments.some(a=>a.subject.isQualitative) ? {subjectScale} : {}),
+      ...(qualitativeByLevel && reportPolicy.applyToAllSubjects !== true && assignments.some(a => a.subject.isQualitative) ? {subjectScale} : {}),
       scale: reportPolicy?.scale ?? [],
       notEvaluatedCode: reportPolicy?.notEvaluatedCode ?? 'NE',
       notEvaluatedLabel: reportPolicy?.notEvaluatedLabel ?? 'No evaluado',
@@ -84,7 +84,7 @@ export async function buildBoardSnapshot(db: Prisma.TransactionClient, instituti
             || (a.examWeight - (a.projectWeight ?? a.examWeight / 2) > 0 && s.examenAvg == null)
             || ((a.projectWeight ?? a.examWeight / 2) > 0 && s.proyectoAvg == null)))
           const numericDisplay = formatScore(value, rules?.decimals)
-          const qualitativeCode = subjectReportCode(value, a.subject.isQualitative, subjectScale, qualitativeByLevel ? reportPolicy : undefined)
+          const qualitativeCode = subjectReportCode(value, a.subject.isQualitative, subjectScale, qualitativeByLevel ? reportPolicy : undefined, rules?.decimals)
           const display = qualitativeByLevel ? `${numericDisplay} · ${qualitativeCode}` : qualitativeCode ?? numericDisplay
           return { assignmentId: a.id, value, display, numericDisplay, qualitativeCode, partial }
         }),
