@@ -1,3 +1,4 @@
+import { useSimpleClassroom } from '../../simple-classroom/classroom'
 import { FastifyInstance } from 'fastify'
 import { AUTH_RATE_LIMIT } from '../../../shared/infrastructure/plugins/rate-limit'
 import bcrypt from 'bcryptjs'
@@ -118,6 +119,8 @@ export default async function personalRoutes(app: FastifyInstance) {
       email: string
       password: string
       workspaceName?: string
+      classroomMode?: 'simple' | 'standard'
+      country?: 'EC' | 'CO' | 'OTHER'
     }
   }>(
     '/personal/register',
@@ -133,6 +136,8 @@ export default async function personalRoutes(app: FastifyInstance) {
             email: { type: 'string', minLength: 1 },
             password: { type: 'string', minLength: 6 },
             workspaceName: { type: 'string' },
+            classroomMode: { type: 'string', enum: ['simple', 'standard'] },
+            country: { type: 'string', enum: ['EC', 'CO', 'OTHER'] },
           },
         },
       },
@@ -148,6 +153,7 @@ export default async function personalRoutes(app: FastifyInstance) {
       }
       const { firstName, lastName, email, password, workspaceName } = req.body
 
+      const simple = useSimpleClassroom(req.body)
       // Email globally unique for personal accounts
       const existing = await prisma.user.findFirst({
         where: {
@@ -181,7 +187,8 @@ export default async function personalRoutes(app: FastifyInstance) {
                 accountType: 'personal',
                 setupComplete: true,
                 planningModel: 'competencias',
-                modules: PERSONAL_DEFAULT_MODULES,
+                modules: simple ? [] : PERSONAL_DEFAULT_MODULES,
+                ...(simple ? { classroomMode: 'simple', country: req.body.country ?? 'OTHER' } : {}),
               } as unknown as Parameters<typeof tx.institution.update>[0]['data']['settings'],
             },
           })

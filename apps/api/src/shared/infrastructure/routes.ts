@@ -48,6 +48,7 @@ export async function registerRoutes(app: FastifyInstance) {
   app.register(import('../../modules/analytics/presentation/analytics.routes'), { prefix: '/api/v1' })
 
   app.register(import('../../modules/push/presentation/push.routes'), { prefix: '/api/v1' })
+  app.register(import('../../modules/simple-classroom/classroom.routes'), { prefix: '/api/v1/simple' })
   app.register(import('../../modules/personal/presentation/personal.routes'), { prefix: '/api/v1' })
   app.register(import('../../modules/files/file.routes'), { prefix: '/api/v1' })
   app.register(import('../../modules/audit/audit.routes'), { prefix: '/api/v1' })

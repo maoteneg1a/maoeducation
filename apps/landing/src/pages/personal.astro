@@ -70,6 +70,11 @@ const whatsappUrl = `https://wa.me/?text=${shareText}`
             <a href="#planes" class="font-bold text-brand-blue hover:underline">Ver plan anual ↓</a>
           </div>
           <p class="mt-4 text-sm text-slate-600">Prueba Auleka 15 días. Luego tú decides si continúas.</p>
+          <p class="mt-3 text-sm text-slate-700">
+            ¿Enseñas fuera de Ecuador?
+            <a class="font-semibold text-brand-blue underline" href={registerUrl + '?country=OTHER'}>Prueba Aula simple</a>
+            con tus propias materias, períodos y escala de notas.
+          </p>
         </div>
 
         <!-- Mockup -->
@@ -266,8 +271,12 @@ const whatsappUrl = `https://wa.me/?text=${shareText}`
               a: 'En el plan anual verás el valor del primer año y cuánto cuesta renovar desde el segundo. No hay cobros automáticos.'
             },
             {
+              q: '¿Puedo usar Auleka si doy clases particulares o enseño fuera de Ecuador?',
+              a: 'Sí. Al registrarte, elige «Otros países» para usar Aula simple. En Ecuador también puedes elegirla. Crea tus cursos, define materias y períodos, pega tu lista de estudiantes y genera reportes de notas y asistencia en Excel o PDF. Es un espacio para un solo docente.'
+            },
+            {
               q: '¿Cuántas materias y bancos de preguntas puedo usar?',
-              a: 'Puedes preparar notas de todas tus materias en Educa Ecuador y guardar tantos bancos de preguntas como quieras en Play.'
+              a: 'Puedes guardar tantos bancos de preguntas como quieras en Play. El aula escolar de Ecuador también permite preparar notas de todas tus materias para Educa Ecuador.'
             },
             {
               q: '¿Qué pasa si no pago?',
