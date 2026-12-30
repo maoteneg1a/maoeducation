@@ -95,11 +95,11 @@ function pageIndicator() {
 }
 
 /** Espera a que filas y notas dejen de cambiar; no basta con un tiempo fijo. */
-async function settle() {
+async function settle(content = () => `${pageKey()}#${studentRows().map(inputValue).join('|')}`) {
   let previous = null
   let stable = 0
   for (let count = 0; count < 50; count += 1) {
-    const state = `${pageKey()}#${studentRows().map(inputValue).join('|')}`
+    const state = content()
     stable = state === previous ? stable + 1 : 0
     if (stable >= 3) return
     previous = state
@@ -152,22 +152,27 @@ const resultDialog = () => {
   return popup ? { popup, title: normalize(popup.querySelector('.swal2-title')?.textContent), confirm: popup.querySelector('.swal2-confirm') } : null
 }
 
+/** Espera un aviso concreto del portal y pulsa su botón principal. */
+async function answerDialog(expected) {
+  for (let count = 0; count < 150; count += 1) {
+    const dialog = resultDialog()
+    if (dialog?.confirm && expected.test(dialog.title)) {
+      dialog.confirm.click()
+      for (let closing = 0; closing < 25 && resultDialog()?.popup === dialog.popup; closing += 1) await wait(100)
+      return dialog.title
+    }
+    await wait(200)
+  }
+  throw Object.assign(new Error('El portal no respondió al guardar'), { stalled: true })
+}
+
 /**
  * Mientras guarda, el portal muestra por un momento notas de otros trimestres en las filas.
  * Hay que esperar su aviso y cerrarlo antes de leer o escribir la siguiente.
  */
 async function closeResult() {
-  for (let count = 0; count < 150; count += 1) {
-    const dialog = resultDialog()
-    if (dialog?.confirm && /^(DATOS GUARDADOS|ERROR AL GUARDAR)/.test(dialog.title)) {
-      dialog.confirm.click()
-      for (let closing = 0; closing < 25 && resultDialog()?.popup === dialog.popup; closing += 1) await wait(100)
-      if (dialog.title.startsWith('ERROR')) throw new Error('El portal informó un error al guardar')
-      return
-    }
-    await wait(200)
-  }
-  throw Object.assign(new Error('El portal no respondió al guardar'), { stalled: true })
+  const title = await answerDialog(/^(DATOS GUARDADOS|ERROR AL GUARDAR)/)
+  if (title.startsWith('ERROR')) throw new Error('El portal informó un error al guardar')
 }
 
 async function saveGrade(item) {
@@ -366,8 +371,14 @@ function matchesEntry(payload, entry) {
 
 async function backToList() {
   if (!listEntries().length) {
-    const back = [...document.querySelectorAll('button, a, input[type="button"]')]
+    const findBack = () => [...document.querySelectorAll('button, a, input[type="button"]')]
       .find((control) => visible(control) && controlText(control) === 'volver')
+    // En Preparatoria, el botón Volver solo aparece después de elegir un ámbito.
+    if (!findBack() && ambitSelect()?.options.length) {
+      choose(ambitSelect(), plain(ambitSelect().options[0].textContent))
+      await waitFor(findBack, 'El portal no mostró el botón Volver')
+    }
+    const back = findBack()
     if (!back) throw new Error('Abre en el portal la lista de Calificación Ordinaria')
     back.click()
     await waitFor(() => listEntries().length > 0, 'El portal no volvió a la lista de materias')
@@ -400,12 +411,26 @@ async function serverAnswered(pattern, since) {
   if (answer.responseStatus < 200 || answer.responseStatus > 299) throw new Error('El portal no pudo leer las notas guardadas. Inténtalo otra vez')
 }
 
+// El servidor del portal falla por momentos y se recupera en segundos.
+// Leer se puede repetir sin riesgo; guardar, solo después de comprobar qué quedó.
+async function retryRead(read) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await read()
+    } catch (error) {
+      if (attempt === 5) throw error
+      checkStop()
+      await wait(attempt * 2000)
+    }
+  }
+}
+
 /** El portal abre la materia al presionar el botón del ratón, no al completar el clic. */
 function press(control) {
   for (const type of ['mousedown', 'mouseup', 'click']) control.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }))
 }
 
-async function openSubject(entry, payload) {
+async function openEntry(entry) {
   await firstListPage()
   let since
   for (;;) {
@@ -421,7 +446,11 @@ async function openSubject(entry, payload) {
     if (!await turnPage('siguiente')) throw new Error('La materia ya no aparece en la lista')
   }
   await waitFor(() => !listEntries().length, 'El portal no abrió la materia')
-  await serverAnswered(/matriculaNotas/i, since)
+  return since
+}
+
+async function openSubject(entry, payload) {
+  await retryRead(async () => serverAnswered(/matriculaNotas/i, await openEntry(entry)))
   await waitFor(() => trimesterLabels().length > 0, 'La materia no mostró sus trimestres')
   validateAcademicContext(payload)
   await selectTrimester(payload.periodNumber)
@@ -462,7 +491,7 @@ async function runBatch(batch, apply) {
   const results = []
   let stopped = null
   for (const [index, payload] of batch.items.entries()) {
-    const base = { subject: payload.subject, level: payload.level, parallel: payload.parallel, total: payload.grades.length }
+    const base = { subject: payload.subject, level: payload.level, parallel: payload.parallel, total: isLetters(payload) ? letterCount(payload) : payload.grades.length }
     const [entry, duplicate] = targets[index]
     const shared = entry && targets.filter(([other]) => other && entryKey(other) === entryKey(entry)).length > 1
     const reason = stopped ?? (!entry ? 'No aparece en la lista del portal con el mismo nombre, grado y paralelo'
@@ -473,7 +502,7 @@ async function runBatch(batch, apply) {
     }
     progressPrefix = `${index + 1} de ${batch.items.length} · ${payload.subject} ${payload.level} ${payload.parallel}\n`
     try {
-      results.push({ ...base, ok: true, ...await processSubject(payload, entry, apply) })
+      results.push({ ...base, ok: true, ...await (isLetters(payload) ? processLetters : processSubject)(payload, entry, apply) })
     } catch (error) {
       results.push({ ...base, ok: false, error: error.message })
       if (error.stopped) stopped = error.message

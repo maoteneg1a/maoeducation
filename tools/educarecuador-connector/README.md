@@ -25,7 +25,13 @@ El aviso «Datos Guardados» del portal no basta como prueba: puede aparecer aun
 
 El conector solo escribe números. Si encuentra letras en la materia, se detiene. En las materias que AULEKA marca como cualitativas y en los grados con informe cualitativo exige una prueba de que el portal acepta números: una nota ya guardada o un campo numérico.
 
-Inicial y Preparatoria no se cargan. Según el manual del Ministerio (Sierra-Amazonía 2023-2024, págs. 11 y 12), se elige materia y ámbito, y se registra una letra por estudiante y destreza, en una tabla sin cédula.
+### Preparatoria
+
+En AULEKA abre **Educa Ecuador** y pulsa **Enviar Preparatoria**. El conector recorre los ámbitos de «Currículo integrador por ámbitos de aprendizaje» y escribe una letra solo si coinciden el código **y** el texto del indicador. Los demás indicadores se enumeran para registrarlos a mano.
+
+Esa tabla no muestra la cédula: el estudiante se reconoce por su nombre completo. No se escribe nada a homónimos ni a nombres que no coinciden. «NE» y lo pendiente no se envían, y nunca se borra una letra del portal.
+
+Inicial no se carga.
 
 ### Todas las materias
 

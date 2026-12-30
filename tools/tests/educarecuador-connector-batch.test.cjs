@@ -49,6 +49,30 @@ test('al iniciar sesión compara solo y, con un clic, carga y comprueba', { skip
   assert.deepEqual(report.left, [])
 })
 
+test('carga letras de Preparatoria solo donde coinciden indicador y estudiante', { skip }, async () => {
+  const { preview, savesBefore, applied, server, saves } = await browse('?letras')
+  assert.equal(savesBefore, 0)
+  const [before, wrongCourse] = preview.subjects
+  assert.equal(before.error, undefined)
+  assert.equal(before.matches.length, 10)
+  assert.match(wrongCourse.error, /no corresponden a este paralelo/)
+
+  const [after] = applied.subjects
+  assert.equal(after.unchanged.length, 10)
+  assert.equal(after.matches.length, 0)
+  assert.equal(after.attempts, 2) // un guardado falló aunque el portal anunció éxito
+  assert.equal(saves, 8)
+  // Mismo código con otro texto, o ausente: se informa y no se escribe.
+  assert.deepEqual(after.absent.map((item) => item.code), ['I.EF.1.3.1', 'PROYECTO'])
+  assert.deepEqual(after.missing.map((item) => item.name), ['Gemelo Igual Juan'])
+  assert.deepEqual(after.extra.map((item) => item.name), ['NUEVO EN PORTAL LEO'])
+  assert.deepEqual(server[0], {
+    '0|0|0': 'A+', '0|0|1': 'B-', '0|1|0': 'A+', '0|1|1': 'B-', '0|2|0': 'A+', '0|2|1': 'B-', '0|4|0': 'D+',
+    '2|0|0': 'C+', '2|1|0': 'C+', '2|2|0': 'C+',
+  })
+  assert.deepEqual(server[1], {})
+})
+
 test('recorre todas las materias en un portal simulado', { skip }, async () => {
   const { preview, savesAfterPreview, applied, server, saves } = await browse()
 

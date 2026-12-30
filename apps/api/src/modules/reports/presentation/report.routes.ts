@@ -251,7 +251,7 @@ export default async function reportRoutes(app: FastifyInstance) {
     } } | null)?.gradingConfig
     const evaluation = educaEvaluation(assignment.parallel.level, assignment.subject.isQualitative, grading?.qualitativeReporting ?? DEFAULT_QUALITATIVE_REPORTING_POLICY)
     if (evaluation === 'ambits') {
-      throw new BadRequestError('Inicial y Preparatoria se registran en Educa Ecuador por ámbitos y destrezas, con letras. El conector todavía no las carga.')
+      throw new BadRequestError('Esta materia se registra en Educa Ecuador por ámbitos, con letras. Primero de Básica se envía con el botón Preparatoria; Inicial todavía no se puede cargar.')
     }
     const recoveryByStudent = new Map(recoveries.map((item) => [item.studentId, item.score == null ? null : Number(item.score)]))
     const decimals = resolveAgreement(institution.settings, assignment.academicYearId)?.decimals

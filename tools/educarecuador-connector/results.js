@@ -18,11 +18,12 @@ function showGrades(container, result, total) {
   correct.className = 'ok'
   correct.textContent = `${result.unchanged.length} de ${total} notas coinciden con Auleka`
   container.append(correct)
-  const student = (row) => `${row.name} (${row.dni})`
+  const student = (row) => row.code ? `${row.name}, ${row.code}` : row.dni ? `${row.name} (${row.dni})` : row.name
   addList(container, result.applied ? 'no quedaron guardadas' : 'por cargar', result.applied ? 'bad' : 'warn', result.matches,
     (row) => `${student(row)}: portal ${row.current || 'vacío'}, Auleka ${row.grade}${row.reason ? ` · ${row.reason}` : ''}`)
   addList(container, 'con campo bloqueado', 'bad', result.blocked, (row) => `${student(row)}: portal ${row.current || 'vacío'}, Auleka ${row.grade}`)
   addList(container, 'no encontrados en el portal', 'bad', result.missing, (row) => `${student(row)}: Auleka ${row.grade}`)
+  addList(container, 'indicadores que no están en el portal; se registran a mano si corresponde', 'warn', result.absent ?? [], (row) => row.text)
   addList(container, 'del portal que no vienen de Auleka', 'warn', result.extra, (row) => `${row.name}: ${row.current || 'vacío'}`)
 }
 

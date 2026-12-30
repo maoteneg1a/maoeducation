@@ -27,9 +27,18 @@ const courses = [
   course('MÚSICA', `10MO ${EGB}`, 'A', '0110000'),
   course('MÚSICA', `10MO ${EGB}`, 'A', '0110000'),
   course(L, `10MO ${EGB}`, 'A', '0110500'),
-  course('INGLÉS', `10MO ${EGB}`, 'A', '0110500', { failRead: 1 }),
+  course('INGLÉS', `10MO ${EGB}`, 'A', '0110500', { failRead: 5 }),
   course(L, '1RO DE BACHILLERATO', 'A', '0111000'),
 ]
+// Preparatoria: letras por ámbito, sin cédula; el aviso de éxito aparece aunque falle el guardado.
+const LETTERS = 'CURRÍCULO INTEGRADOR POR ÁMBITOS DE APRENDIZAJE'
+const kids = ['PEÑA LÓPEZ ANA', 'RUIZ MORA LUIS', 'VERA SOL EVA', 'GEMELO IGUAL JUAN', 'CRUZ PAZ IAN', 'GEMELO IGUAL JUAN', 'NUEVO EN PORTAL LEO']
+const ambits = [
+  { name: 'PERSONAL,SOCIAL Y CULTURAL', columns: ['I.CI.1.1.2. Reconoce su historia.', 'I.CI.1.13.1. Cuida la funcio´n de su cuerpo. (Ref.I.CI.0.25.41.)'] },
+  { name: 'PRA´CTICAS GIMNA´STICAS', columns: ['I.EF.1.3.1. Realiza movimientos.'] },
+  { name: 'EXPRESIÓN Y COMUNICACIÓN', columns: ['I. CI.1.18.1. Narra cuentos.'] },
+]
+if (location.search === '?letras') courses.splice(0, courses.length, course(LETTERS, `1RO ${EGB}`, 'B', 'x', { letters: true, server: { '0|0|0': 'E-' } }), course(LETTERS, `1RO ${EGB}`, 'C', 'x', { letters: true }))
 const app = document.querySelector('#app')
 // Las lecturas al servidor se comprueban por su estado, como en el portal real.
 const reads = []
@@ -57,11 +66,55 @@ function pager(total) {
     el('button', 'Siguiente', { disabled: view.page === total - 1, onclick: () => go({ ...view, page: view.page + 1 }) }))
   return box
 }
-function dialog(title) {
+function renderLetters(c, from) {
+  const select = (id, names, index, onchange) => {
+    const node = el('select', '', { id })
+    node.append(...names.map((name) => el('option', name)))
+    node.selectedIndex = index
+    node.onchange = () => onchange(node.selectedIndex)
+    return node
+  }
+  app.append(el('legend', `${c.subject} - ${c.grade}`),
+    select('trimestreSeleccionado', ['TRIMESTRE 1'], view.trimester ?? -1, (trimester) => setTimeout(() => { view = { ...view, trimester, ambit: -1 }; render() }, 400)),
+    select('ambitoSeleccionado', ambits.map((ambit) => ambit.name), view.ambit ?? -1, (ambit) => {
+      const since = performance.now()
+      view = { ...view, ambit }
+      // La tabla anterior sigue a la vista hasta que llega la respuesta.
+      setTimeout(() => {
+        for (const name of ['listarMatriculaNotasDestreza', 'listarDestrezasPorAmbCodigo/1']) reads.push({ name, startTime: since, responseStatus: 200 })
+        view = { ...view, page: 0, table: ambit, local: { ...c.server } }
+        render()
+      }, DELAY)
+      if (!app.querySelector('.volver')) app.append(el('button', ' Volver ', { className: 'volver', onclick: () => go({ list: true, page: 0 }) }))
+    }))
+  if (view.table == null) return
+  const { local, table: shown } = view
+  app.append(table(['Nombre Estudiantes', ...ambits[shown].columns, 'Acción'], kids.slice(from, from + SIZE).map((name, i) => {
+    const person = from + i
+    const inputs = ambits[shown].columns.map((_, column) => {
+      const key = `${shown}|${person}|${column}`
+      const input = el('input', '', { type: 'text', maxLength: 2, value: local[key] ?? '' })
+      input.oninput = () => { if (/^[A-E][+-]$/.test(input.value)) local[key] = input.value }
+      return input
+    })
+    return [name, ...inputs, el('button', 'Guardar', { onclick: () => dialog('¿Estás seguro?', 'Sí, guardar', () => {
+      const since = performance.now()
+      setTimeout(() => {
+        c.saves += 1
+        const failed = c.saves === 2
+        if (!failed) for (const key of Object.keys(local)) if (key.startsWith(`${shown}|${person}|`)) c.server[key] = local[key]
+        reads.push({ name: 'registrarDestreza', startTime: since, responseStatus: failed ? 500 : 200 })
+        dialog('Éxito')
+      }, 2000)
+    }) })]
+  })), pager(Math.ceil(kids.length / SIZE)), el('button', ' Volver ', { className: 'volver', onclick: () => go({ list: true, page: 0 }) }))
+}
+function dialog(title, confirm = 'Aceptar', then = () => {}) {
   const popup = el('div', '', { className: 'swal2-popup' })
-  popup.append(el('h2', title, { className: 'swal2-title' }), el('button', 'Aceptar', { className: 'swal2-confirm', onclick: () => {
+  popup.append(el('h2', title, { className: 'swal2-title' }), el('button', confirm, { className: 'swal2-confirm', onclick: () => {
     popup.classList.add('swal2-hide')
     setTimeout(() => popup.remove(), 150)
+    then()
   } }))
   document.body.append(popup)
 }
@@ -73,12 +126,13 @@ function render() {
       courses.slice(from, from + SIZE).map((c, i) => [String(from + i + 1), c.subject, c.grade, c.parallel, c.shift,
         el('button', '', { innerHTML: '<i>·</i>', onmousedown: () => {
           c.opens = (c.opens ?? 0) + 1
-          reads.push({ name: '/private/listarMatriculaNotasAsignatura', startTime: performance.now(), responseStatus: c.opens === c.failRead ? 500 : 200 })
+          reads.push({ name: c.letters ? 'listarAmbitosPorApreCodigo/1' : '/private/listarMatriculaNotasAsignatura', startTime: performance.now(), responseStatus: c.opens <= c.failRead ? 500 : 200 })
           go({ course: c, tab: c.tab, page: 0, local: { ...c.server } })
         } })])), pager(Math.ceil(courses.length / SIZE)))
     return
   }
   const { course: c, tab, local } = view
+  if (c.letters) return renderLetters(c, from)
   const tabs = el('ul')
   tabs.append(...['TRIMESTRE 1', 'TRIMESTRE 2', 'TRIMESTRE 3', 'SUPLETORIO', 'NOTA FINAL'].map((name, i) => {
     const li = el('li'); li.append(el('a', name, { onclick: () => go({ ...view, tab: i + 1, page: 0 }) })); return li
@@ -125,7 +179,7 @@ const batch = { format: 'auleka-educarecuador-batch', version: 1, exportedAt: 'x
 const finish = (value) => { document.querySelector('#out').textContent = `RESULTADO${JSON.stringify(value)}FIN` }
 const send = (type) => new Promise((resolve) => listener({ type, payload: batch }, null, resolve))
 ;(async () => {
-  if (auto) return
+  if (location.search) return
   const short = (r) => r.subjects?.map((s) => ({ ok: s.ok, skipped: !!s.skipped, error: s.error, same: s.unchanged?.length, pending: s.matches?.length, attempts: s.attempts })) ?? r
   const preview = short(await send('AULEKA_PREVIEW'))
   const savesAfterPreview = courses.reduce((sum, c) => sum + c.saves, 0)
@@ -133,7 +187,23 @@ const send = (type) => new Promise((resolve) => listener({ type, payload: batch 
   finish({ preview, savesAfterPreview, applied, server: courses.map((c) => c.server), saves: courses.map((c) => c.saves) })
 })()
 </script>
+<script src="../../educarecuador-connector/letters.js"></script>
 <script src="../../educarecuador-connector/panel.js"></script>
+<script>
+if (location.search === '?letras') (async () => {
+  const letters = { 'I.CI.1.1.2': 'A+', 'I.CI.1.13.1': 'B-', 'I.EF.1.3.1': 'A-', 'I.CI.1.18.1': 'C+', PROYECTO: 'A+' }
+  const student = (name, own = letters) => ({ name, letters: own })
+  const item = { format: 'auleka-educarecuador-letters', version: 1, exportedAt: 'x', periodNumber: 1, subject: 'Currículo integrador por ámbitos de aprendizaje', level: 'Primero', parallel: 'B-V',
+    indicators: [['I.CI.1.1.2', 'Reconoce su historia.'], ['I.CI.1.13.1', 'I.CI.1.13.1. Cuida la función de su cuerpo.'], ['I.EF.1.3.1', 'Expresa posiciones corporales.'], ['I.CI.1.18.1', 'Narra cuentos.'], ['PROYECTO', 'Proyecto']].map(([code, text]) => ({ code, text })),
+    students: [student('Peña López Ana'), student('Ruiz Mora Luis'), student('Eva Vera Sol'), student('Gemelo Igual Juan'), student('Cruz Paz Ian', { 'I.CI.1.1.2': 'D+' })] }
+  const other = { ...item, parallel: 'C', students: ['OTRO UNO', 'OTRO DOS'].map((name) => student(name)) }
+  const send = (type) => new Promise((resolve) => listener({ type, payload: { format: 'auleka-educarecuador-batch', version: 1, exportedAt: 'x', items: [item, other] } }, null, resolve))
+  const preview = await send('AULEKA_PREVIEW')
+  const savesBefore = courses[0].saves
+  const applied = await send('AULEKA_APPLY')
+  document.querySelector('#out').textContent = `RESULTADO${JSON.stringify({ preview, savesBefore, applied, server: courses.map((c) => c.server), saves: courses[0].saves })}FIN`
+})()
+</script>
 <script>
 // El docente solo inicia sesión y pulsa Cargar: lo demás debe ocurrir sin él.
 if (auto) (async () => {
