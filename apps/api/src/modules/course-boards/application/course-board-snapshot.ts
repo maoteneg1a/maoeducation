@@ -98,3 +98,34 @@ export async function buildBoardSnapshot(db: Prisma.TransactionClient, instituti
     }).sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }) || a.id.localeCompare(b.id)),
   }
 }
+
+// Solo para consulta. El cierre y sus firmas se validan contra la matriz archivada.
+export function closedBoardView(
+  archived: BoardSnapshot,
+  settings: unknown,
+  parallel: { academicYearId: string; level: { code: string; subnivel: string | null } },
+): BoardSnapshot {
+  const policy = (settings as { gradingConfig?: { qualitativeReporting?: QualitativeReportingPolicy } } | null)
+    ?.gradingConfig?.qualitativeReporting
+  if (archived.evaluationMode === 'preparatory' || policy?.applyToAllSubjects !== true ||
+      !usesQualitativeReporting(policy, parallel.level)) return archived
+
+  const decimals = resolveAgreement(settings, parallel.academicYearId)?.decimals
+  return {
+    ...archived,
+    qualitativeReporting: {
+      enabled: true,
+      scale: policy.scale,
+      notEvaluatedCode: policy.notEvaluatedCode,
+      notEvaluatedLabel: policy.notEvaluatedLabel,
+    },
+    rows: archived.rows.map(row => ({
+      ...row,
+      grades: row.grades.map(grade => {
+        const numericDisplay = grade.numericDisplay ?? formatScore(grade.value, decimals)
+        const qualitativeCode = subjectReportCode(grade.value, false, [], policy, decimals)
+        return { ...grade, numericDisplay, qualitativeCode, display: `${numericDisplay} · ${qualitativeCode}` }
+      }),
+    })),
+  }
+}

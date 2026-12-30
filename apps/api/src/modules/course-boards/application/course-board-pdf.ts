@@ -6,7 +6,7 @@ import PDFDocument from 'pdfkit'
 import type { BoardSnapshot, BoardReportDocument } from '../domain/course-board.types'
 import { toQualitativeCode } from '../../../shared/domain/grade-math'
 
-export function buildBoardPdf(snapshot: BoardSnapshot, options: { version?:number; correctedAt?:string; report?: BoardReportDocument; conclusions?: string; chairName?: string; reports?: BoardReportDocument[] } = {}): Promise<Buffer> {
+export function buildBoardPdf(snapshot: BoardSnapshot, options: { currentScale?: boolean; version?:number; correctedAt?:string; report?: BoardReportDocument; conclusions?: string; chairName?: string; reports?: BoardReportDocument[] } = {}): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const paperSize = !options.report && (snapshot.subjects.length + 1 > 11 || snapshot.rows.length > 27) ? 'A3' : 'A4'
     const doc = new PDFDocument({ size: paperSize, layout: options.report ? 'portrait' : 'landscape', margin: 34, bufferPages: true })
@@ -159,7 +159,7 @@ export function buildBoardPdf(snapshot: BoardSnapshot, options: { version?:numbe
       const bottomMargin = doc.page.margins.bottom
       doc.page.margins.bottom = 0
       doc.font('Helvetica').fontSize(7).fillColor('#555555').text(
-        `${options.version ? "Acta v"+options.version+(options.correctedAt?" corregida":"")+" · " : ""}Emitido: ${new Intl.DateTimeFormat('es-EC', { timeZone: 'America/Guayaquil', dateStyle: 'short', timeStyle: 'short' }).format(new Date(options.correctedAt ?? snapshot.generatedAt))} · Página ${i + 1} de ${range.count}`,
+        `${options.currentScale ? "Copia de consulta · Escala vigente · " : ""}${options.version ? "Acta v"+options.version+(options.correctedAt?" corregida":"")+" · " : ""}Emitido: ${new Intl.DateTimeFormat('es-EC', { timeZone: 'America/Guayaquil', dateStyle: 'short', timeStyle: 'short' }).format(new Date(options.correctedAt ?? snapshot.generatedAt))} · Página ${i + 1} de ${range.count}`,
         34, doc.page.height - 32, { width: doc.page.width - 68, lineBreak: false, align: 'center' },
       )
       doc.page.margins.bottom = bottomMargin
@@ -174,8 +174,9 @@ export function renderArchivedMinutes(archive: {
   version?: number
   correctedAt?: string
   reports?: Array<{ snapshot: BoardReportDocument }>
-}) {
+}, currentScale = false) {
   return buildBoardPdf(archive.matrix, {
+    currentScale,
     version: archive.version, correctedAt: archive.correctedAt, conclusions: archive.conclusions,
     chairName: archive.matrix.chairName,
     reports: archive.reports?.map(report => report.snapshot),
