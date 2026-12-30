@@ -1,3 +1,6 @@
+import { educaEvaluation, educaGrade } from '../application/services/educa-export'
+import { DEFAULT_QUALITATIVE_REPORTING_POLICY, type QualitativeReportingPolicy } from '../../../shared/domain/qualitative-reporting'
+import { resolveAgreement } from '../../../shared/domain/agreement-rules'
 import { orderedConsolidated } from '../../course-boards/application/consolidated-order'
 import { buildAttendanceConsolidatedPdf } from '../application/services/attendance-consolidated-pdf.service'
 import { getAttendanceConsolidated, getAttendanceConsolidatedOptions } from '../application/services/attendance-consolidated.service'
@@ -236,14 +239,32 @@ export default async function reportRoutes(app: FastifyInstance) {
       where: { id: req.body.periodId, academicYearId: assignment.academicYearId }, select: { id: true, periodNumber: true },
     })
     if (!period) throw new BadRequestError('El período no corresponde al año de la materia.')
+    const [institution, recoveries] = await Promise.all([
+      prisma.institution.findUniqueOrThrow({ where: { id: institutionId }, select: { settings: true } }),
+      prisma.pedagogicRecovery.findMany({
+        where: { institutionId, courseAssignmentId: assignment.id, academicPeriodId: period.id },
+        select: { studentId: true, score: true },
+      }),
+    ])
+    const grading = (institution.settings as { gradingConfig?: {
+      qualitativeReporting?: QualitativeReportingPolicy; pedagogicRecovery?: { mode?: 'replace_if_higher' | 'average' }
+    } } | null)?.gradingConfig
+    const evaluation = educaEvaluation(assignment.parallel.level, assignment.subject.isQualitative, grading?.qualitativeReporting ?? DEFAULT_QUALITATIVE_REPORTING_POLICY)
+    if (evaluation === 'ambits') {
+      throw new BadRequestError('Inicial y Preparatoria se registran en Educa Ecuador por ámbitos y destrezas, con letras. El conector todavía no las carga.')
+    }
+    const recoveryByStudent = new Map(recoveries.map((item) => [item.studentId, item.score == null ? null : Number(item.score)]))
+    const decimals = resolveAgreement(institution.settings, assignment.academicYearId)?.decimals
     const grades = students.flatMap(({ student, summary }) => {
       const profile = student.profile
-      if (!profile?.dni?.trim() || summary.total == null) return []
-      return [{ dni: profile.dni, name: [profile.lastName, profile.firstName].join(' ').trim(), grade: Number(summary.total.toFixed(2)) }]
+      const grade = educaGrade(summary.total, recoveryByStudent.get(student.id) ?? null, grading?.pedagogicRecovery?.mode ?? 'replace_if_higher', decimals)
+      if (!profile?.dni?.trim() || grade == null) return []
+      return [{ dni: profile.dni, name: [profile.lastName, profile.firstName].join(' ').trim(), grade }]
     })
     if (!grades.length) throw new BadRequestError('No hay promedios con identificación para enviar.')
     return {
-      format: 'auleka-educarecuador-grades', version: 1, exportedAt: new Date().toISOString(),
+      // La versión 2 impide que un conector anterior escriba números sin comprobar la escala.
+      format: 'auleka-educarecuador-grades', version: evaluation === 'qualitative' ? 2 : 1, qualitative: evaluation === 'qualitative', exportedAt: new Date().toISOString(),
       gradeType: 'trimester_final_average', periodId: period.id, periodNumber: period.periodNumber, subject: assignment.subject.name,
       level: assignment.parallel.level.name, parallel: assignment.parallel.name, academicYear: assignment.academicYear.name, grades,
     }

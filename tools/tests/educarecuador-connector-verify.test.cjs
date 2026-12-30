@@ -59,8 +59,8 @@ function portal(students, { pageSize = 5, pageDelay = 1500, onSave = () => true 
     } },
   })
   vm.runInContext(source, context)
-  const send = (type, grades) => new Promise((resolve) => listener(
-    { type, payload: { subject: 'Animación a la lectura', level: '10mo', parallel: 'A', exportedAt: 'x', grades } }, null,
+  const send = (type, grades, extra = {}) => new Promise((resolve) => listener(
+    { type, payload: { subject: 'Animación a la lectura', level: '10mo', parallel: 'A', exportedAt: 'x', grades, ...extra } }, null,
     (result) => resolve(JSON.parse(JSON.stringify(result)))))
   return { shown, saves, stored, send, values: () => shown.map((student) => student.value) }
 }
@@ -120,4 +120,20 @@ test('una casilla vacía no equivale a cero y un campo bloqueado se informa', as
   const result = await page.send('AULEKA_PREVIEW', [{ ...grades[0], grade: 0 }, grades[1]])
   assert.equal(result.matches.length, 1)
   assert.equal(result.blocked.length, 1)
+})
+
+test('no escribe números donde el portal usa letras', async () => {
+  const page = portal(people.map((person, i) => ({ ...person, value: i === 11 ? 'A+' : '' })))
+  const result = await page.send('AULEKA_APPLY', grades)
+  assert.match(result.error, /usa letras.*A\+/)
+  assert.equal(page.saves.length, 0)
+})
+
+test('en una materia cualitativa exige comprobar que el portal acepta números', async () => {
+  const empty = portal(people)
+  assert.match((await empty.send('AULEKA_APPLY', grades, { qualitative: true })).error, /Materia cualitativa/)
+  assert.equal(empty.saves.length, 0)
+  const numeric = portal(people.map((person, i) => ({ ...person, value: i ? '' : '5' })))
+  await numeric.send('AULEKA_APPLY', grades, { qualitative: true })
+  assert.deepEqual(numeric.values(), expected)
 })

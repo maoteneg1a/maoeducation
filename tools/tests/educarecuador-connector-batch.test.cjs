@@ -23,15 +23,16 @@ test('recorre todas las materias en un portal simulado', { skip: !chrome && 'Req
   const { preview, savesAfterPreview, applied, server, saves } = JSON.parse(match[1])
 
   assert.equal(savesAfterPreview, 0)
-  assert.deepEqual(preview.map((s) => s.pending ?? null), [7, 7, 7, null, null, 7, null])
+  assert.deepEqual(preview.map((s) => s.pending ?? null), [7, 7, 7, null, null, 7, null, null])
 
-  assert.deepEqual(applied.map((s) => s.ok), [true, true, true, false, false, true, false])
+  assert.deepEqual(applied.map((s) => s.ok), [true, true, true, false, false, true, false, false])
   assert.match(applied[3].error, /no corresponden a este paralelo/)
   assert.match(applied[4].error, /más de una materia igual/)
   assert.match(applied[6].error, /No aparece en la lista/)
+  assert.match(applied[7].error, /No aparece en la lista/) // misma materia y paralelo, otra jornada
 
   // 8vo B: el servidor perdió una nota que la pantalla mostraba; se detecta al volver a entrar.
-  assert.deepEqual(applied.map((s) => s.attempts ?? null), [1, 2, 1, null, null, 1, null])
+  assert.deepEqual(applied.map((s) => s.attempts ?? null), [1, 2, 1, null, null, 1, null, null])
   assert.deepEqual(saves, [7, 8, 7, 0, 0, 0, 7, 0])
   for (const index of [0, 1, 2, 6]) {
     assert.deepEqual(Object.entries(server[index]).sort().map(([key, value]) => [key[0], value]),

@@ -2,7 +2,7 @@ const PAYLOAD_KEY = 'aulekaEducarEcuadorPayload'
 
 function validPayload(payload) {
   return payload?.format === 'auleka-educarecuador-grades' &&
-    payload.version === 1 &&
+    (payload.version === 1 || (payload.version === 2 && payload.qualitative === true)) &&
     payload.gradeType === 'trimester_final_average' &&
     [payload.subject, payload.level, payload.parallel].every((value) => typeof value === 'string' && value.trim()) &&
     Array.isArray(payload.grades) && payload.grades.length > 0 &&

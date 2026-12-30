@@ -76,13 +76,14 @@ render()
 <script>
 const payload = (subject, level, parallel, prefix) => ({ subject, level, parallel, periodNumber: 1, grades: people(prefix, 7).map((p, i) => ({ ...p, grade: 7 + i / 4 })) })
 const batch = { format: 'auleka-educarecuador-batch', version: 1, exportedAt: 'x', items: [
-  payload('Animación a la Lectura', '8vo de Básica', 'A', '0108000'),
+  payload('Animación a la Lectura', '8vo de Básica', 'A-V', '0108000'),
   payload('Animación a la Lectura', '8vo de Básica', 'B', '0108100'),
   payload('Animación a la Lectura', 'Noveno', 'A', '0109000'),
   payload('Animación a la Lectura', '9no', 'B', '0109100'),
   payload('Música', '10mo', 'A', '0110000'),
-  payload('Animación a la Lectura', '10mo', 'A', '0110500'),
+  payload('Animación a la Lectura', '10mo', 'A - V', '0110500'),
   payload('Animación a la Lectura', '1ro', 'A', '0111000'),
+  payload('Animación a la Lectura', '8vo', 'A-M', '0108000'),
 ] }
 const send = (type) => new Promise((resolve) => listener({ type, payload: batch }, null, resolve))
 ;(async () => {

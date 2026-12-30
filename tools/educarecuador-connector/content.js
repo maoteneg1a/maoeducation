@@ -167,6 +167,7 @@ async function sweep(payload, apply, label) {
   const found = new Map()
   const extra = new Map()
   let academicContext = validateAcademicContext(payload)
+  let numericField = false
   await settle()
   assertTrimester(payload)
   for (let count = 0; count < 60 && await turnPage('anterior'); count += 1);
@@ -189,6 +190,7 @@ async function sweep(payload, apply, label) {
       // Se vuelve a buscar la fila: el portal puede redibujar la tabla al guardar.
       const row = rowFor(item)
       const input = gradeInput(row)
+      if (input?.type === 'number') numericField = true
       const save = saveButton(row)
       const current = inputValue(row)
       const same = sameGrade(current, item.grade)
@@ -209,12 +211,30 @@ async function sweep(payload, apply, label) {
   const rows = [...found.values()]
   return {
     academicContext,
+    numericField,
     matches: rows.filter((row) => !row.same && !row.blocked),
     unchanged: rows.filter((row) => row.same),
     blocked: rows.filter((row) => row.blocked),
     missing: payload.grades.filter((item) => !found.has(item.dni)),
     extra: [...extra.values()],
   }
+}
+
+/** Impide escribir números donde el portal pide letras. */
+function assertNumericScale(payload, check) {
+  const values = [...check.matches, ...check.unchanged, ...check.blocked, ...check.extra].map((row) => row.current).filter(Boolean)
+  const letter = values.find((value) => !Number.isFinite(Number(value.replace(',', '.'))))
+  if (letter) throw new Error(`El portal usa letras en esta materia («${letter}»). El conector solo carga números`)
+  const numeric = values.length > 0 || check.numericField
+  if (payload.qualitative && !numeric) {
+    throw new Error('Materia cualitativa: no se pudo comprobar si el portal pide letras o números. Si acepta números, guarda a mano la primera nota y vuelve a intentarlo')
+  }
+}
+
+async function compare(payload) {
+  const check = await sweep(payload, false, 'Comparando con Auleka')
+  assertNumericScale(payload, check)
+  return check
 }
 
 const MAX_ATTEMPTS = 3
@@ -292,11 +312,19 @@ function listEntries() {
 const isBachillerato = (value) => /BACHILLERATO|BGU|\bBT\b/.test(normalize(value))
 const entryKey = (entry) => [entry.subject, entry.grade, entry.parallel, entry.shift].join('|')
 
+// Auleka une paralelo y jornada («A-V»); el portal los muestra en columnas distintas.
+function parallelParts(value) {
+  const parallel = normalize(value)
+  const [, name, code] = parallel.match(/^(.+?)\s*-\s*([MVN])$/) ?? []
+  return name ? { name, shift: { M: 'MATUTINA', V: 'VESPERTINA', N: 'NOCTURNA' }[code] } : { name: parallel, shift: null }
+}
+
 function matchesEntry(payload, entry) {
+  const { name, shift } = parallelParts(payload.parallel)
   return normalize(payload.subject) === entry.subject &&
     gradeNumber(payload.level) !== null && gradeNumber(payload.level) === gradeNumber(entry.grade) &&
     isBachillerato(payload.level) === isBachillerato(entry.grade) &&
-    normalize(payload.parallel) === entry.parallel
+    (normalize(payload.parallel) === entry.parallel || (name === entry.parallel && (!shift || shift === entry.shift)))
 }
 
 async function backToList() {
@@ -344,7 +372,7 @@ async function openSubject(entry, payload) {
 
 async function processSubject(payload, entry, apply) {
   await openSubject(entry, payload)
-  let check = await sweep(payload, false, 'Comparando con Auleka')
+  let check = await compare(payload)
   // Segundo control del paralelo: la mayoría de los estudiantes debe coincidir.
   if ((payload.grades.length - check.missing.length) * 2 <= payload.grades.length) {
     throw new Error('Los estudiantes del portal no corresponden a este paralelo')
@@ -403,8 +431,8 @@ async function run(payload, apply) {
   running = true
   try {
     if (payload.format === 'auleka-educarecuador-batch') return { ok: true, ...await runBatch(payload, apply) }
-    const result = apply ? await applyAndVerify(payload) : await sweep(payload, false, 'Comparando con Auleka')
-    return { ok: true, ...result }
+    const check = await compare(payload)
+    return { ok: true, ...(apply ? await applyAndVerify(payload) : check) }
   } finally {
     running = false
     progressPrefix = ''

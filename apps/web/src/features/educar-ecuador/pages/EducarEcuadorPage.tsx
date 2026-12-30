@@ -60,6 +60,15 @@ export function EducarEcuadorPage() {
     enabled: !!assignmentId && !!periodId && (config.data?.educarEcuadorExportEnabled ?? false),
   })
 
+  // Se muestra exactamente lo que se enviará: con recuperación y decimales del consolidado.
+  const prepared = useQuery({
+    queryKey: ['educar-ecuador-export', assignmentId, periodId],
+    queryFn: () => apiPost<{ qualitative: boolean; grades: Array<{ dni: string; name: string; grade: number }> }>('reports/educa-export', { courseAssignmentId: assignmentId, periodId }),
+    enabled: !!assignmentId && !!periodId && (config.data?.educarEcuadorExportEnabled ?? false),
+    retry: false,
+    staleTime: 0,
+  })
+
   if (config.isLoading || defaults.assignmentsPending) return <PageLoader />
   if (config.data?.educaRequiresRenewal) {
     return <div className="space-y-4">
@@ -73,7 +82,7 @@ export function EducarEcuadorPage() {
   }
 
   const selected = defaults.assignments.find((item) => item.id === assignmentId)
-  const ready = report.data?.students.filter((row) => row.student.profile.dni && row.summary.total != null) ?? []
+  const ready = prepared.data?.grades ?? []
   const missingDni = report.data?.students.filter((row) => !row.student.profile.dni && row.summary.total != null).length ?? 0
   const missingGrade = report.data?.students.filter((row) => row.student.profile.dni && row.summary.total == null).length ?? 0
 
@@ -145,6 +154,8 @@ export function EducarEcuadorPage() {
         </div>}
         {report.isLoading && <PageLoader />}
         {report.isError && <p className="text-sm text-destructive">{getErrorMessage(report.error)}</p>}
+        {report.data && prepared.isError && <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-800">{getErrorMessage(prepared.error)}</p>}
+        {prepared.data?.qualitative && <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-800">Materia cualitativa: si el portal pide letras, el conector no la carga. Si acepta números y aún no hay ninguna nota, guarda a mano la primera.</p>}
         {report.data && <div className="grid gap-3 sm:grid-cols-3">
           <Dialog>
             <DialogTrigger asChild>
@@ -164,10 +175,10 @@ export function EducarEcuadorPage() {
                     <tr><th className="px-4 py-3 font-medium">Estudiante</th><th className="px-4 py-3 font-medium">Cédula</th><th className="px-4 py-3 text-right font-medium">Nota</th></tr>
                   </thead>
                   <tbody className="divide-y">
-                    {ready.map((row) => <tr key={row.student.id}>
-                      <td className="px-4 py-3">{`${row.student.profile.lastName} ${row.student.profile.firstName}`.trim()}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{row.student.profile.dni}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums">{row.summary.total!.toFixed(2)}</td>
+                    {ready.map((row) => <tr key={row.dni}>
+                      <td className="px-4 py-3">{row.name}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{row.dni}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums">{row.grade.toFixed(2)}</td>
                     </tr>)}
                   </tbody>
                 </table>

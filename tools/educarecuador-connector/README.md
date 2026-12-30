@@ -18,6 +18,12 @@ Conector controlado para cargar calificaciones sin compartir las credenciales de
 5. Pulsa **Cargar notas confirmadas**. El conector guarda cada nota en su fila, vuelve a recorrer todas las páginas para comparar y repite solo las que no quedaron, hasta tres intentos. No cierres ni cambies la pestaña del portal; si se cierra el popup, al reabrirlo se ve el resultado.
 6. Recarga el portal, abre la misma materia y pulsa **Previsualizar coincidencias** para confirmar lo que quedó en el servidor.
 
+### Letras, Inicial y Preparatoria
+
+El conector solo escribe números. Si encuentra letras en la materia, se detiene. En las materias que AULEKA marca como cualitativas y en los grados con informe cualitativo exige una prueba de que el portal acepta números: una nota ya guardada o un campo numérico.
+
+Inicial y Preparatoria no se cargan. Según el manual del Ministerio (Sierra-Amazonía 2023-2024, págs. 11 y 12), se elige materia y ámbito, y se registra una letra por estudiante y destreza, en una tabla sin cédula.
+
 ### Todas las materias
 
 1. En AULEKA abre **Educa Ecuador**, elige el período y pulsa **Enviar todas mis materias**.
