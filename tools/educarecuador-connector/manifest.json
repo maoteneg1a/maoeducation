@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Auleka · Conector Educar Ecuador BETA",
-  "version": "0.4.1",
+  "version": "0.7.0",
   "description": "Recibe desde Auleka, previsualiza y carga promedios en Educar Ecuador con confirmación del docente.",
   "permissions": ["activeTab", "storage"],
   "host_permissions": ["https://academico.educarecuador.gob.ec/*", "https://app.auleka.com/*", "http://localhost:5173/*", "http://127.0.0.1:5173/*"],
@@ -17,7 +17,7 @@
     },
     {
       "matches": ["https://academico.educarecuador.gob.ec/*"],
-      "js": ["content.js"],
+      "js": ["results.js", "content.js", "letters.js", "panel.js"],
       "run_at": "document_idle"
     }
   ],

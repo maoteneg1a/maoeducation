@@ -39,7 +39,11 @@ async function loadPreparedGrades() {
   }
   empty.hidden = true
   summary.hidden = false
-  summary.innerHTML = `<strong>${payload.subject}</strong><br>Grado: ${payload.level}<br>Paralelo: ${payload.parallel}<br>${payload.grades.length} promedios finales del trimestre`
+  if (payload.items) {
+    summary.textContent = `${payload.items.length} materias preparadas: ${payload.items.map((item) => `${item.subject} ${item.level} ${item.parallel}`).join(' · ')}. Inicia sesión en el portal: la comparación empieza sola.`
+  } else if (payload.indicators) {
+    summary.textContent = `Preparatoria ${payload.level} ${payload.parallel}: ${payload.students.length} estudiantes. Inicia sesión en el portal: la comparación empieza sola.`
+  } else summary.innerHTML = `<strong>${payload.subject}</strong><br>Grado: ${payload.level}<br>Paralelo: ${payload.parallel}<br>${payload.grades.length} promedios finales del trimestre`
   scanButton.disabled = false
   applyButton.disabled = true
   clearButton.hidden = false
@@ -60,18 +64,12 @@ clearButton.addEventListener('click', async () => {
   await loadPreparedGrades()
 })
 
-function addList(title, className, rows, describe) {
-  if (!rows.length) return
-  const heading = document.createElement('strong')
-  heading.className = className
-  heading.textContent = `${rows.length} ${title}`
-  const list = document.createElement('ul')
-  for (const row of rows) {
-    const item = document.createElement('li')
-    item.textContent = describe(row)
-    list.append(item)
-  }
-  results.append(heading, list)
+function showBatch(result) {
+  for (const subject of result.subjects) showSubject(results, subject)
+  const complete = result.subjects.filter((subject) => subject.ok && !pendingCount(subject)).length
+  applyButton.disabled = !result.subjects.some((subject) => subject.ok && subject.matches.length)
+  status.textContent = `${complete} de ${result.subjects.length} materias coinciden por completo.` +
+    (complete === result.subjects.length ? '' : result.applied ? ' Abre las demás para ver qué falta.' : ' Revisa el detalle antes de cargar.')
 }
 
 function showResult(result) {
@@ -83,21 +81,14 @@ function showResult(result) {
       : result.error
     return
   }
-  const correct = document.createElement('p')
-  correct.className = 'ok'
-  correct.textContent = `${result.unchanged.length} de ${payload.grades.length} notas coinciden con Auleka`
+  if (result.batch) return showBatch(result)
   const parallel = document.createElement('p')
   parallel.className = 'warn'
   parallel.textContent = `${result.academicContext.subjectHeading}. Confirma visualmente el paralelo ${payload.parallel} y el trimestre.`
-  results.append(correct, parallel)
-  const student = (row) => `${row.name} (${row.dni})`
-  addList(result.applied ? 'no quedaron guardadas' : 'por cargar', result.applied ? 'bad' : 'warn', result.matches,
-    (row) => `${student(row)}: portal ${row.current || 'vacío'}, Auleka ${row.grade}${row.reason ? ` · ${row.reason}` : ''}`)
-  addList('con campo bloqueado', 'bad', result.blocked, (row) => `${student(row)}: portal ${row.current || 'vacío'}, Auleka ${row.grade}`)
-  addList('no encontrados en el portal', 'bad', result.missing, (row) => `${student(row)}: Auleka ${row.grade}`)
-  addList('del portal que no vienen de Auleka', 'warn', result.extra, (row) => `${row.name}: ${row.current || 'vacío'}`)
+  results.append(parallel)
+  showGrades(results, result, payload.grades.length)
 
-  const pending = result.matches.length + result.blocked.length + result.missing.length
+  const pending = pendingCount(result)
   applyButton.disabled = result.matches.length === 0
   if (result.applied) {
     status.textContent = pending
@@ -127,7 +118,9 @@ async function request(type, startText) {
 scanButton.addEventListener('click', () => request('AULEKA_PREVIEW', 'Comparando todas las páginas…'))
 
 applyButton.addEventListener('click', () => {
-  const count = preview?.matches?.length
+  const count = preview?.batch
+    ? preview.subjects.reduce((sum, subject) => sum + (subject.ok ? subject.matches.length : 0), 0)
+    : preview?.matches?.length
   if (!confirm(`Se escribirán ${count ?? 'las'} notas distintas y luego se compararán todas. ¿Continuar?`)) return
   void request('AULEKA_APPLY', 'Cargando y verificando notas…')
 })

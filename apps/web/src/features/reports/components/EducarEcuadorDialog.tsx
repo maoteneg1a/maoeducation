@@ -1,3 +1,5 @@
+import { getErrorMessage } from '@/shared/lib/utils'
+import { apiPost } from '@/shared/lib/api-client'
 import * as React from 'react'
 import { ExternalLink, Puzzle, Upload } from 'lucide-react'
 import { toast } from 'sonner'
@@ -43,33 +45,17 @@ export function EducarEcuadorDialog({ matrix, periodId }: { matrix: BoardData['m
       toast.error('Selecciona una materia con promedios y cédulas disponibles')
       return
     }
-    const parallelParts = matrix.parallelName.split(/\s+/)
-    const parallel = parallelParts[parallelParts.length - 1] ?? ''
-    const payload = {
-      format: 'auleka-educarecuador-grades',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      gradeType: 'trimester_final_average',
-      periodId,
-      subject: subject.name,
-      level: matrix.parallelName.replace(/\s+[^\s]+$/, '').trim() || matrix.parallelName,
-      parallel,
-      academicYear: matrix.yearName,
-      grades: readyRows.map((row) => ({
-        dni: row.dni,
-        name: row.name,
-        grade: Number(row.grades.find((grade) => grade.assignmentId === subject.id)!.value!.toFixed(2)),
-      })),
-    }
     const portal = window.open('about:blank', '_blank')
     try {
+      // El servidor aplica las mismas reglas que en Educa Ecuador: recuperación, decimales y escala.
+      const payload = await apiPost<{ grades: unknown[] }>('reports/educa-export', { courseAssignmentId: subject.id, periodId })
       await sendToConnector(payload)
-      toast.success(`${readyRows.length} promedios enviados al conector`)
+      toast.success(`${payload.grades.length} promedios enviados al conector`)
       if (portal) portal.location.href = EDUCAR_ECUADOR_URL
       else window.open(EDUCAR_ECUADOR_URL, '_blank', 'noopener,noreferrer')
     } catch (error) {
       portal?.close()
-      toast.error(error instanceof Error ? error.message : 'No pudimos comunicarnos con el conector')
+      toast.error(getErrorMessage(error))
     }
   }
 
@@ -108,11 +94,9 @@ export function EducarEcuadorDialog({ matrix, periodId }: { matrix: BoardData['m
           <div className="flex items-center gap-2 font-semibold"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground">3</span> Revisa y carga</div>
           <div className="space-y-2 pl-8 text-sm text-muted-foreground">
             <ol className="list-decimal space-y-1 pl-5">
-              <li>AULEKA abrirá Educar Ecuador después de enviar los promedios al conector.</li>
-              <li>En el portal abre la misma materia, grado, paralelo y trimestre.</li>
-              <li>Abre el conector AULEKA; los promedios ya estarán listos.</li>
-              <li>Revisa encontrados, bloqueados y ausentes antes de confirmar.</li>
-              <li>Pulsa <strong>Cargar notas confirmadas</strong>.</li>
+              <li>Inicia sesión en Educar Ecuador. La comparación empieza sola y no escribe nada.</li>
+              <li>Revisa el resumen que aparece en la misma página y pulsa <strong>Cargar</strong>.</li>
+              <li>Al terminar verás qué notas quedaron guardadas y cuáles faltan.</li>
             </ol>
             <Button variant="outline" asChild className="w-full sm:w-auto"><a href={EDUCAR_ECUADOR_URL} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" /> Abrir Educar Ecuador</a></Button>
           </div>
