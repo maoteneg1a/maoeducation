@@ -601,7 +601,7 @@ function BulletinReportView({ data }: { data: StudentBulletinData }) {
   const printDate = new Date().toLocaleDateString('es-EC')
 
   // Escala cualitativa configurable por la institución (con fallback)
-  const qualScale = data.gradingConfig?.qualitativeScale ?? [
+  const qualScale = data.qualitativeReporting?.scale ?? data.gradingConfig?.qualitativeScale ?? [
     { min: 9, max: 10, code: 'DAR', label: 'Domina los aprendizajes' },
     { min: 7, max: 8.99, code: 'AAR', label: 'Alcanza los aprendizajes' },
     { min: 4.01, max: 6.99, code: 'PAAR', label: 'Está próximo a alcanzar' },

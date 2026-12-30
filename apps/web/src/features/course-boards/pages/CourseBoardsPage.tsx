@@ -1,3 +1,4 @@
+import { ClosedMinutes, MinutesHistory } from '../components/ClosedMinutes'
 import { BoardMeetingForm, type BoardMeetingHandle } from '../components/BoardMeetingForm'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -85,14 +86,13 @@ export function CourseBoardDetailPage() {
     const revision = await meetingForm.current?.saveIfNeeded() ?? board!.revision
     return api.closeBoard(id, conclusions, revision, reviewedHash)
   }, onSuccess: ({ id: fileId }) => { refresh(); toast.success('Junta cerrada; acta y consolidado guardados'); download(fileId, 'acta-junta.pdf') }, onError: fail })
-  const reopen = useMutation({ mutationFn: () => api.reopenBoard(id), onSuccess: () => { refresh(); toast.success('Junta reabierta. Los documentos anteriores se conservan') }, onError: fail })
   const upload = useMutation({ mutationFn: (file: File) => api.uploadBoardEvidence(id, file, signed), onSuccess: () => { refresh(); setSigned(false); toast.success('Evidencia guardada en la junta') }, onError: fail })
   if (isLoading) return <PageLoader />
   if (!board) return <div className="p-6"><Link to="/course-boards">Volver a juntas</Link><p className="my-3 text-destructive">{getErrorMessage(error)}</p><p className="text-sm text-muted-foreground">Las juntas son para secretaría, tutor y autoridades. Registra tus notas en Calificar.</p><Button className="mt-3" asChild><Link to="/grades">Ir a Calificar</Link></Button></div>
   const m = board.matrix, cfg = m.config, closed = board.status === 'CLOSED'
   const tutorOnly = board.isTutor && !board.isSecretary && !board.isAuthority
   const showConsolidated = board.isTutor || board.isAuthority
-  const busy = consolidated.isPending || close.isPending || reopen.isPending || upload.isPending || meetingBusy
+  const busy = consolidated.isPending || close.isPending || upload.isPending || meetingBusy
   return <div className="space-y-5 p-4 sm:p-6">
     <Link className="text-sm text-primary underline" to="/course-boards">← Juntas de curso</Link>
     <div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-bold">{m.parallelName} <Badge variant={closed ? 'success' : 'secondary'}>{closed ? 'Junta cerrada' : 'Junta abierta'}</Badge></h1><p className="text-sm text-muted-foreground">{m.yearName} · {m.periodName} · Tutor: {m.tutorName}</p><p className="text-sm text-muted-foreground">Dirige: {board.chairName}{board.secretaryName ? ` · Secretaría: ${board.secretaryName}` : ''}</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={() => refresh()}>Actualizar</Button>{showConsolidated && <Button variant="outline" disabled={busy} onClick={() => consolidated.mutate()}>{consolidated.isPending ? 'Generando...' : closed ? 'Descargar acta y consolidado' : 'Consolidado PDF'}</Button>}</div></div>
@@ -109,23 +109,25 @@ export function CourseBoardDetailPage() {
         </details>
 
         <div className="space-y-2"><Label htmlFor="board-conclusions">Acuerdos y conclusiones</Label><Textarea id="board-conclusions" rows={5} maxLength={12000} value={conclusions} disabled={closed || !board.canDirect || busy} onChange={(e) => setConclusions(e.target.value)} placeholder="Registra lo acordado e indica responsables y fechas de seguimiento cuando corresponda." /></div>
+        {closed && <ClosedMinutes key={board.id + ':' + board.revision} board={board} onSaved={(file) => { refresh(); if (file) download(file, 'acta-corregida.pdf') }} />}
         {board.canDirect && !closed && ( <div className="space-y-2"><p className="text-sm text-muted-foreground">{board.notesConfirmed ? 'Notas confirmadas por el tutor. Puedes cerrar el acta.' : 'Pendiente: el tutor debe confirmar las notas antes de cerrar.'} El acta y el consolidado se guardan juntos.</p><Button disabled={busy || !board.notesConfirmed || conclusions.trim().length < 5} onClick={() => close.mutate()}>{close.isPending ? 'Cerrando...' : 'Cerrar junta y generar acta'}</Button></div>)}
         {!board.canDirect && <p className="text-sm text-muted-foreground">El cierre lo realiza la persona designada para dirigir la junta o la autoridad.</p>}
       </BoardMeetingForm> : <TabsContent value="meeting" className="space-y-4">
         <p className="text-sm">{board.notesConfirmed ? 'Notas confirmadas por el tutor.' : 'El tutor aún debe confirmar las notas.'} Secretaría prepara la convocatoria y el acta.</p>
         <div className="rounded-md border p-4"><h2 className="font-semibold">Desarrollo</h2><p className="whitespace-pre-wrap text-sm">{board.meeting.development || 'Sin registrar'}</p></div>
         <div className="rounded-md border p-4"><h2 className="font-semibold">Acuerdos y conclusiones</h2><p className="whitespace-pre-wrap text-sm">{board.conclusions || 'Pendientes del cierre del acta'}</p></div>
-        {closed && board.canReopen && <Button variant="outline" disabled={busy} onClick={() => reopen.mutate()}>Reabrir junta</Button>}
+        {closed && <ClosedMinutes key={board.id + ':' + board.revision} board={board} onSaved={(file) => { refresh(); if (file) download(file, 'acta-corregida.pdf') }} />}
       </TabsContent>}
 
       <TabsContent value="evidence" className="space-y-4">
+        <MinutesHistory board={board} />
         <div className="space-y-3 rounded-md border p-4"><p className="text-sm">Carpeta de esta junta: <strong>{m.yearName} → {m.periodName} → {m.parallelName}</strong>. Los PDF generados quedan guardados aquí. También puedes adjuntar el documento físico escaneado o fotografiado.</p>
           {board.canUpload && <><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={signed} onChange={(e) => setSigned(e.target.checked)} disabled={busy} />El archivo que voy a adjuntar contiene firmas manuscritas</label>
           <input ref={input} type="file" className="hidden" accept={board.uploadSettings.allowedMime.join(',')} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (!file) return; if (file.size > board.uploadSettings.maxSizeMb * 1024 * 1024) return toast.error(`Máximo ${board.uploadSettings.maxSizeMb} MB`); upload.mutate(file) }} />
           <Button variant="outline" disabled={busy} onClick={() => input.current?.click()}>{upload.isPending ? 'Adjuntando...' : 'Adjuntar evidencia'}</Button><p className="text-xs text-muted-foreground">PDF o imagen · Máximo {board.uploadSettings.maxSizeMb} MB. Las copias firmadas se adjuntan después de la reunión.</p></>}
         </div>
         {!board.evidence.length && <p className="text-sm text-muted-foreground">Todavía no hay documentos guardados.</p>}
-        {board.evidence.map((f) => <div key={f.id} className="space-y-2 rounded-md border p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-medium">{f.label} {f.isSigned && <Badge variant="secondary">Copia con firmas declaradas</Badge>}</p><p className="text-xs text-muted-foreground">{f.authorName} · {date(f.createdAt)}</p></div><Button variant="outline" size="sm" onClick={() => openProtectedFile(`course-board-evidence/${f.id}`, f.fileName).catch(fail)}>Ver / imprimir</Button></div>{f.document && <details className="text-sm"><summary className="cursor-pointer text-primary">Ver resumen del informe{f.document.subjectName ? ` · ${f.document.subjectName}` : ''}</summary><div className="mt-2 space-y-2">{(['situation', 'actions', 'recommendations'] as const).map((key) => <p className="whitespace-pre-wrap" key={key}><strong>{f.document!.labels[key]}: </strong>{f.document![key] || '—'}</p>)}</div></details>}</div>)}
+        {board.evidence.map((f) => <div key={f.id} className="space-y-2 rounded-md border p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-medium">{f.label} {f.version && <Badge variant="secondary">Versión {f.version} · {f.current ? 'Vigente' : 'Histórica'}</Badge>} {f.isSigned && <Badge variant="secondary">Copia con firmas declaradas</Badge>}</p><p className="text-xs text-muted-foreground">{f.authorName} · {date(f.createdAt)}</p></div><Button variant="outline" size="sm" onClick={() => openProtectedFile(`course-board-evidence/${f.id}`, f.fileName).catch(fail)}>Ver / imprimir</Button></div>{f.document && <details className="text-sm"><summary className="cursor-pointer text-primary">Ver resumen del informe{f.document.subjectName ? ` · ${f.document.subjectName}` : ''}</summary><div className="mt-2 space-y-2">{(['situation', 'actions', 'recommendations'] as const).map((key) => <p className="whitespace-pre-wrap" key={key}><strong>{f.document!.labels[key]}: </strong>{f.document![key] || '—'}</p>)}</div></details>}</div>)}
       </TabsContent>
     </Tabs>}
   </div>

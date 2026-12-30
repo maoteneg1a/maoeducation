@@ -16,6 +16,7 @@ export interface BoardSnapshot {
   preparatoryScale?: Array<{ code: string; label: string }>
   preparatoryIndicators?: Array<{ key: string; code: string; text: string; ambitId: string }>
   qualitativeReporting?: {
+    subjectScale?: Array<{ min: number; max: number; code: string }>
     enabled: boolean
     scale: Array<{ min: number; max: number; code: string; label: string }>
     notEvaluatedCode: string

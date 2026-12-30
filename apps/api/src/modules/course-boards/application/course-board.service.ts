@@ -148,6 +148,143 @@ export async function createBoard(institutionId: string, actor: Actor, parallelI
   return board
 }
 
+const grantSchema = z.object({
+  authorizedBy: z.string(),
+  authorizedName: z.string(),
+  secretaryId: z.string(),
+  expiresAt: z.string().datetime(),
+  reason: z.string(),
+})
+type Grant = z.infer<typeof grantSchema>
+type Correction = { grant: Grant; development: string; conclusions: string; previousId: string }
+
+function activeGrant(raw: unknown, secretaryId: string | null) {
+  const grant = grantSchema.safeParse(raw)
+  return grant.success &&
+    grant.data.secretaryId === secretaryId &&
+    Date.parse(grant.data.expiresAt) > Date.now()
+    ? grant.data
+    : null
+}
+
+export async function authorizeCorrection(
+  institutionId: string,
+  actor: Actor,
+  id: string,
+  reason: string,
+  revision: number,
+) {
+  const { board } = await accessibleBoard(institutionId, actor, id)
+  if (!isAuthority(actor))
+    throw new ForbiddenError('Solo administración o rectorado puede autorizar una corrección')
+  if (board.status !== 'CLOSED' || board.revision !== revision)
+    throw new ConflictError('Actualiza la junta cerrada')
+  const secretaryId = boardConfig(board.institution.settings).secretaries[board.parallelId]
+  if (!secretaryId) throw new ConflictError('Asigna una secretaría antes de autorizar')
+  if (activeGrant(board.minutesAuthorization, secretaryId))
+    throw new ConflictError('Ya hay una autorización vigente')
+  const user = await prisma.user.findFirstOrThrow({
+    where: { id: actor.userId, institutionId },
+    select: person,
+  })
+  const grant: Grant = {
+    authorizedBy: actor.userId,
+    authorizedName: name(user.profile),
+    secretaryId,
+    reason: checkedReason(reason),
+    expiresAt: new Date(Date.now() + 86400000).toISOString(),
+  }
+  await prisma.$transaction(async (tx) => {
+    const updated = await tx.courseBoard.updateMany({
+      where: { id, institutionId, revision, status: 'CLOSED' },
+      data: { minutesAuthorization: json(grant), revision: { increment: 1 } },
+    })
+    if (!updated.count) throw new ConflictError('La junta cambió. Actualiza antes de autorizar')
+    await tx.auditLog.create({
+      data: {
+        institutionId,
+        userId: actor.userId,
+        resourceType: 'course_board',
+        resourceId: id,
+        action: 'course_board.authorize_correction',
+        newValue: json(grant),
+      },
+    })
+  })
+  return { expiresAt: grant.expiresAt }
+}
+
+function checkedReason(reason: string) {
+  if (!reason || reason.trim().length < 5 || reason.length > 500)
+    throw new BadRequestError('Indica el motivo en 5 a 500 caracteres')
+  return reason.trim()
+}
+
+export async function correctMinutes(
+  institutionId: string,
+  actor: Actor,
+  id: string,
+  input: { revision: number; development: string; conclusions: string },
+) {
+  const { board } = await accessibleBoard(institutionId, actor, id)
+  requireSecretary(actor, board)
+  const grant = activeGrant(board.minutesAuthorization, actor.userId)
+  if (!grant) throw new ForbiddenError('No hay una autorización vigente para corregir el acta')
+  if (board.status !== 'CLOSED' || board.revision !== input.revision)
+    throw new ConflictError('La junta cambió. Actualiza antes de corregir')
+  const previous = await prisma.courseBoardEvidence.findFirst({
+    where: { boardId: id, kind: 'MINUTES' },
+    orderBy: { createdAt: 'desc' },
+  })
+  const archive = previous?.snapshot as unknown as Parameters<typeof renderArchivedMinutes>[0] | null
+  if (!previous || !archive?.matrix || typeof archive.conclusions !== 'string')
+    throw new ConflictError('Falta la copia original del acta')
+  const development = input.development.trim()
+  const conclusions = input.conclusions.trim()
+  const original = archive.matrix.meeting?.development ?? ''
+  if (
+    conclusions.length < 5 ||
+    conclusions.length > 12000 ||
+    development.length > 12000 ||
+    (!development && original.trim())
+  )
+    throw new BadRequestError('Revisa el desarrollo y los acuerdos del acta')
+  if (development === original.trim() && conclusions === archive.conclusions.trim())
+    throw new BadRequestError('No hay cambios que guardar')
+  if (development && !archive.matrix.meeting)
+    throw new ConflictError('Esta acta antigua solo permite corregir conclusiones')
+  const version = 1 + (await prisma.courseBoardEvidence.count({ where: { boardId: id, kind: 'MINUTES' } }))
+  const matrix = {
+    ...archive.matrix,
+    ...(archive.matrix.meeting ? { meeting: { ...archive.matrix.meeting, development } } : {}),
+  }
+  const next = {
+    matrix,
+    reports: archive.reports ?? [],
+    conclusions,
+    version,
+    correctedAt: new Date().toISOString(),
+    previousId: previous.id,
+    grant,
+  }
+  return saveEvidence(
+    institutionId,
+    actor,
+    board,
+    {
+      label: 'Acta corregida · v' + version,
+      kind: 'MINUTES',
+      buffer: await renderArchivedMinutes(next),
+      mimeType: 'application/pdf',
+      fileName: 'acta-v' + version + '.pdf',
+      snapshot: next,
+    },
+    undefined,
+    undefined,
+    { grant, development, conclusions, previousId: previous.id },
+  )
+}
+
 export async function boardDetail(institutionId: string, actor: Actor, id: string) {
   const { board, parallel } = await accessibleBoard(institutionId, actor, id)
   const [matrix, evidence, institution] = await Promise.all([
@@ -161,6 +298,34 @@ export async function boardDetail(institutionId: string, actor: Actor, id: strin
   const secretary = secretaryId ? await prisma.user.findFirst({ where: { id: secretaryId, institutionId }, select: person }) : null
   const isSecretary = secretaryId === actor.userId
   const isTutor = parallel.tutorId === actor.userId
+  const authorization = activeGrant(board.minutesAuthorization, secretaryId)
+  const minutes = evidence.filter((f) => f.kind === 'MINUTES')
+  const history =
+    isAuthority(actor) || isSecretary
+      ? await prisma.auditLog.findMany({
+          where: {
+            institutionId,
+            resourceType: 'course_board',
+            resourceId: id,
+            action: {
+              in: [
+                'course_board.reopen',
+                'course_board.authorize_correction',
+                'course_board.correct_minutes',
+                'course_board.close',
+              ],
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+          select: { id: true, action: true, userId: true, createdAt: true, newValue: true },
+        })
+      : []
+  const actors = history.length
+    ? await prisma.user.findMany({
+        where: { institutionId, id: { in: history.flatMap((h) => (h.userId ? [h.userId] : [])) } },
+        select: person,
+      })
+    : []
   const notesConfirmed = confirmedGrades(evidence, matrix, parallel.tutorId)
   const meeting = readMeeting(board.meeting)
   return {
@@ -174,7 +339,10 @@ export async function boardDetail(institutionId: string, actor: Actor, id: strin
     isTutor: parallel.tutorId === actor.userId, isSecretary, secretaryId, secretaryName: secretary ? name(secretary.profile) : null, isAuthority: broad(actor),
     ownAssignmentIds: parallel.courseAssignments.filter((a) => a.teacherId === actor.userId).map((a) => a.id),
     matrix: orderedConsolidated(matrix), matrixHash: matrixHash(matrix),
-    evidence: evidence.map((f) => ({ id: f.id, kind: f.kind, label: f.label, fileName: f.fileName, mimeType: f.mimeType, isSigned: f.isSigned, createdAt: f.createdAt, authorName: name(f.uploader.profile), document: f.kind === 'REPORT' ? f.snapshot : null })),
+    authorization: authorization && (isAuthority(actor) || isSecretary) ? authorization : null,
+    history: history.map(h=>({id:h.id,action:h.action,createdAt:h.createdAt,author:name(actors.find(a=>a.id===h.userId)?.profile??null),
+      reason:(h.newValue as {reason?:string}|null)?.reason??null})),
+    evidence: evidence.map((f) => ({ id: f.id, version: f.kind==='MINUTES'?minutes.length-minutes.indexOf(f):null, current: board.status==='CLOSED' && minutes[0]?.id===f.id, kind: f.kind, label: f.label, fileName: f.fileName, mimeType: f.mimeType, isSigned: f.isSigned, createdAt: f.createdAt, authorName: name(f.uploader.profile), document: f.kind === 'REPORT' ? f.snapshot : null })),
     uploadSettings: { maxSizeMb: Math.min(flow.attachments.maxSizeMb, 10), allowedMime: flow.attachments.allowedMime.filter((m) => ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(m)) },
   }
 }
@@ -182,18 +350,68 @@ export async function boardDetail(institutionId: string, actor: Actor, id: strin
 type InvitationPublication = { id: string; title: string; body: string; eventAt: Date; location: string; recipientIds: string[]; storedName: string }
 
 // Toda escritura toca la revisión de la carpeta: el cierre detecta informes o adjuntos concurrentes.
-async function saveEvidence(institutionId: string, actor: Actor, board: { id: string; revision: number }, file: { label: string; kind: string; buffer: Buffer; mimeType: string; fileName: string; snapshot?: unknown; isSigned?: boolean }, close?: { matrix: BoardSnapshot; conclusions: string }, notice?: InvitationPublication) {
+async function saveEvidence(institutionId: string, actor: Actor, board: { id: string; revision: number }, file: { label: string; kind: string; buffer: Buffer; mimeType: string; fileName: string; snapshot?: unknown; isSigned?: boolean }, close?: { matrix: BoardSnapshot; conclusions: string }, notice?: InvitationPublication, correction?: Correction) {
   const extension: Record<string, string> = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
   const storedName = `course-boards/${crypto.randomUUID()}.${extension[file.mimeType]}`
   await storage.save(storedName, file.buffer, file.mimeType)
   try {
     if (notice) await storage.save(`announcements/${notice.storedName}`, file.buffer, file.mimeType)
     return await prisma.$transaction(async (tx) => {
-      const changed = await tx.courseBoard.updateMany({
-        where: { id: board.id, institutionId, revision: board.revision, ...(file.kind === 'UPLOAD' ? {} : { status: 'OPEN' }) },
-        data: { revision: { increment: 1 }, ...(close ? { status: 'CLOSED', conclusions: close.conclusions, snapshot: json(close.matrix), closedAt: new Date(), closedBy: actor.userId } : {}) },
-      })
-      if (changed.count !== 1) throw new ConflictError('La junta cambió o ya fue cerrada. Actualiza la pantalla y vuelve a intentar')
+      if (correction) {
+        if (Date.parse(correction.grant.expiresAt) <= Date.now())
+          throw new ForbiddenError('La autorización caducó')
+        const inst = await tx.institution.findUniqueOrThrow({
+          where: { id: institutionId },
+          select: { settings: true },
+        })
+        const current = await tx.courseBoard.findUniqueOrThrow({
+          where: { id: board.id },
+          select: { parallelId: true, meeting: true },
+        })
+        requireSecretary(actor, { ...current, institution: inst })
+        const count = await tx.courseBoard.updateMany({
+          where: {
+            id: board.id,
+            institutionId,
+            status: 'CLOSED',
+            revision: board.revision,
+            minutesAuthorization: { equals: json(correction.grant) },
+          },
+          data: {
+            revision: { increment: 1 },
+            minutesAuthorization: Prisma.DbNull,
+            conclusions: correction.conclusions,
+            meeting: json({ ...(current.meeting as object), development: correction.development }),
+            snapshot: json((file.snapshot as { matrix: BoardSnapshot }).matrix),
+          },
+        })
+        if (!count.count) throw new ConflictError('La autorización cambió o ya se utilizó')
+      } else {
+        const changed = await tx.courseBoard.updateMany({
+          where: {
+            id: board.id,
+            institutionId,
+            revision: board.revision,
+            ...(file.kind === 'UPLOAD' ? {} : { status: 'OPEN' }),
+          },
+          data: {
+            revision: { increment: 1 },
+            ...(close
+              ? {
+                  status: 'CLOSED',
+                  conclusions: close.conclusions,
+                  snapshot: json(close.matrix),
+                  closedAt: new Date(),
+                  closedBy: actor.userId,
+                }
+              : {}),
+          },
+        })
+        if (changed.count !== 1)
+          throw new ConflictError(
+            'La junta cambió o ya fue cerrada. Actualiza la pantalla y vuelve a intentar',
+          )
+      }
       const evidence = await tx.courseBoardEvidence.create({ data: {
         boardId: board.id, kind: file.kind, label: file.label, storedName,
         fileName: file.fileName, mimeType: file.mimeType, fileSize: file.buffer.length,
@@ -210,7 +428,7 @@ async function saveEvidence(institutionId: string, actor: Actor, board: { id: st
         await tx.announcementRead.deleteMany({ where: { announcementId: notice.id } })
         await tx.announcementRsvp.deleteMany({ where: { announcementId: notice.id } })
       }
-      await tx.auditLog.create({ data: { institutionId, userId: actor.userId, action: notice ? 'course_board.publish_invitation' : close ? 'course_board.close' : 'course_board.evidence', resourceType: 'course_board', resourceId: board.id, newValue: { evidenceId: evidence.id, kind: file.kind, label: file.label } } })
+      await tx.auditLog.create({ data: { institutionId, userId: actor.userId, action: correction ? 'course_board.correct_minutes' : notice ? 'course_board.publish_invitation' : close ? 'course_board.close' : 'course_board.evidence', resourceType: 'course_board', resourceId: board.id, newValue: { evidenceId: evidence.id, kind: file.kind, label: file.label, ...(correction ? { previousId:correction.previousId,reason:correction.grant.reason,authorizedBy:correction.grant.authorizedBy } : {}) } } })
       return evidence
     })
   } catch (err) {
@@ -338,8 +556,9 @@ export async function closeBoard(institutionId: string, actor: Actor, id: string
   assertMeetingReady(matrix.meeting, 'MINUTES')
   matrix.chairName = board.chair ? name(board.chair.profile) : matrix.tutorName
   const reports = await prisma.courseBoardEvidence.findMany({ where: { boardId: id, kind: 'REPORT' }, select: { id: true, snapshot: true } })
-  const buffer = await buildBoardPdf(matrix, { conclusions: conclusions.trim(), chairName: matrix.chairName, reports: reports.map((r) => r.snapshot as unknown as BoardReportDocument) })
-  return saveEvidence(institutionId, actor, board, { label: 'Acta y consolidado de cierre', kind: 'MINUTES', buffer, mimeType: 'application/pdf', fileName: 'acta-junta.pdf', snapshot: { matrix, conclusions: conclusions.trim(), reports } }, { matrix, conclusions: conclusions.trim() })
+  const version = 1 + await prisma.courseBoardEvidence.count({ where: { boardId: id, kind: 'MINUTES' } })
+  const buffer = await buildBoardPdf(matrix, { version, conclusions: conclusions.trim(), chairName: matrix.chairName, reports: reports.map((r) => r.snapshot as unknown as BoardReportDocument) })
+  return saveEvidence(institutionId, actor, board, { label: 'Acta y consolidado de cierre', kind: 'MINUTES', buffer, mimeType: 'application/pdf', fileName: 'acta-junta.pdf', snapshot: { matrix, version, conclusions: conclusions.trim(), reports } }, { matrix, conclusions: conclusions.trim() })
 }
 
 export async function updateMeeting(institutionId: string, actor: Actor, id: string, body: unknown) {
@@ -377,15 +596,16 @@ export async function emitMeetingDocument(institutionId: string, actor: Actor, i
   return saveEvidence(institutionId, actor, board, { label: MEETING_TITLES[kind], kind, buffer, mimeType: 'application/pdf', fileName: kind === 'CALL' ? 'convocatoria.pdf' : 'asistencia.pdf', snapshot: { meeting: matrix.meeting, institutionName: matrix.institutionName, parallelName: matrix.parallelName, yearName: matrix.yearName, logoUrl: matrix.logoUrl } })
 }
 
-export async function reopenBoard(institutionId: string, actor: Actor, id: string) {
+export async function reopenBoard(institutionId: string, actor: Actor, id: string, reason: string, revision: number) {
   const { board } = await accessibleBoard(institutionId, actor, id)
   if (!isAuthority(actor)) throw new ForbiddenError('Solo la autoridad puede reabrir la junta')
-  if (board.status !== 'CLOSED') throw new ConflictError('La junta ya está abierta')
+  const motive = checkedReason(reason)
+  if (board.status !== 'CLOSED' || board.revision !== revision) throw new ConflictError('La junta cambió o ya está abierta')
   await prisma.$transaction(async (tx) => {
     await tx.courseBoardEvidence.updateMany({ where: { boardId: id, kind: 'GRADES_CONFIRMATION' }, data: { kind: 'PREVIOUS_CONFIRMATION' } })
-    const updated = await tx.courseBoard.updateMany({ where: { id, institutionId, status: 'CLOSED', revision: board.revision }, data: { status: 'OPEN', revision: { increment: 1 }, snapshot: Prisma.DbNull, closedAt: null, closedBy: null } })
+    const updated = await tx.courseBoard.updateMany({ where: { id, institutionId, status: 'CLOSED', revision: board.revision }, data: { status: 'OPEN', minutesAuthorization: Prisma.DbNull, revision: { increment: 1 }, snapshot: Prisma.DbNull, closedAt: null, closedBy: null } })
     if (!updated.count) throw new ConflictError('La junta cambió. Actualiza la pantalla')
-    await tx.auditLog.create({ data: { institutionId, userId: actor.userId, action: 'course_board.reopen', resourceType: 'course_board', resourceId: id } })
+    await tx.auditLog.create({ data: { institutionId, userId: actor.userId, action: 'course_board.reopen', newValue: {reason:motive}, resourceType: 'course_board', resourceId: id } })
   })
 }
 
