@@ -19,6 +19,8 @@ import {
   type CreateTeamMemberPayload,
   type UpdateTeamMemberPayload,
   type CreateAnnouncementPayload,
+  type PushTarget,
+  type SendPushPayload,
   type UpdateLeadPayload,
 } from '../api/platform.api'
 
@@ -467,6 +469,23 @@ export function useDeleteAnnouncement() {
       qc.invalidateQueries({ queryKey: platformKeys.announcements })
       toast.success('Aviso eliminado')
     },
+    onError: (err) => toast.error(getErrorMessage(err)),
+  })
+}
+
+// ─── Notificaciones directas ────────────────────────────────────────────────
+
+export function usePushRecipients(target: PushTarget) {
+  return useQuery({
+    queryKey: ['platform-push-recipients', target.institutionId ?? 'all', target.audience],
+    queryFn: () => platformApi.getPushRecipients(target),
+  })
+}
+
+export function useSendPlatformPush() {
+  return useMutation({
+    mutationFn: (data: SendPushPayload) => platformApi.sendPush(data),
+    onSuccess: ({ recipients }) => toast.success(`Enviando la notificación a ${recipients} usuario(s)`),
     onError: (err) => toast.error(getErrorMessage(err)),
   })
 }

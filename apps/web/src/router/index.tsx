@@ -815,6 +815,13 @@ export const router = createBrowserRouter([
           })),
       },
       {
+        path: 'push',
+        lazy: () =>
+          import('@/features/platform/pages/PlatformPushPage').then((m) => ({
+            Component: m.PlatformPushPage,
+          })),
+      },
+      {
         path: 'audit',
         lazy: () =>
           import('@/features/platform/pages/PlatformAuditPage').then((m) => ({

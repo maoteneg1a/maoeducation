@@ -235,6 +235,10 @@ export const platformApi = {
     platformPost<PlatformAnnouncement>('platform/announcements', data),
   deleteAnnouncement: (id: string) => platformDelete(`platform/announcements/${id}`),
 
+  getPushRecipients: (target: PushTarget) =>
+    platformGet<PushRecipients>('platform/push/recipients', { ...target }),
+  sendPush: (data: SendPushPayload) => platformPost<{ recipients: number }>('platform/push', data),
+
   getAlerts: () => platformGet<PlatformAlerts>('platform/alerts'),
   getAuditLogs: (filters: AuditFilters) =>
     platformGet<AuditLogPage>('platform/audit-logs', filters),
@@ -453,6 +457,27 @@ export interface CreateAnnouncementPayload {
   audience?: AnnouncementAudience
   startsAt?: string
   endsAt?: string | null
+}
+
+// ─── Notificaciones directas ────────────────────────────────────────────────
+
+export type PushAudience = 'all' | 'staff' | 'teachers' | 'families'
+
+export interface PushTarget {
+  /** Ausente = todas las instituciones activas. */
+  institutionId?: string
+  audience: PushAudience
+}
+
+export interface PushRecipients {
+  recipients: number
+  withWebPush: number
+  webPushEnabled: boolean
+}
+
+export interface SendPushPayload extends PushTarget {
+  title: string
+  body: string
 }
 
 // ─── Alertas ────────────────────────────────────────────────────────────────
