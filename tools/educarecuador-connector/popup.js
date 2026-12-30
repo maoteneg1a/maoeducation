@@ -40,7 +40,7 @@ async function loadPreparedGrades() {
   empty.hidden = true
   summary.hidden = false
   if (payload.items) {
-    summary.textContent = `${payload.items.length} materias preparadas: ${payload.items.map((item) => `${item.subject} ${item.level} ${item.parallel}`).join(' · ')}. Abre en el portal la lista de Calificación Ordinaria.`
+    summary.textContent = `${payload.items.length} materias preparadas: ${payload.items.map((item) => `${item.subject} ${item.level} ${item.parallel}`).join(' · ')}. Inicia sesión en el portal: la comparación empieza sola.`
   } else summary.innerHTML = `<strong>${payload.subject}</strong><br>Grado: ${payload.level}<br>Paralelo: ${payload.parallel}<br>${payload.grades.length} promedios finales del trimestre`
   scanButton.disabled = false
   applyButton.disabled = true
@@ -62,51 +62,8 @@ clearButton.addEventListener('click', async () => {
   await loadPreparedGrades()
 })
 
-function addList(container, title, className, rows, describe) {
-  if (!rows.length) return
-  const heading = document.createElement('strong')
-  heading.className = className
-  heading.textContent = `${rows.length} ${title}`
-  const list = document.createElement('ul')
-  for (const row of rows) {
-    const item = document.createElement('li')
-    item.textContent = describe(row)
-    list.append(item)
-  }
-  container.append(heading, list)
-}
-
-function showGrades(container, result, total) {
-  const correct = document.createElement('p')
-  correct.className = 'ok'
-  correct.textContent = `${result.unchanged.length} de ${total} notas coinciden con Auleka`
-  container.append(correct)
-  const student = (row) => `${row.name} (${row.dni})`
-  addList(container, result.applied ? 'no quedaron guardadas' : 'por cargar', result.applied ? 'bad' : 'warn', result.matches,
-    (row) => `${student(row)}: portal ${row.current || 'vacío'}, Auleka ${row.grade}${row.reason ? ` · ${row.reason}` : ''}`)
-  addList(container, 'con campo bloqueado', 'bad', result.blocked, (row) => `${student(row)}: portal ${row.current || 'vacío'}, Auleka ${row.grade}`)
-  addList(container, 'no encontrados en el portal', 'bad', result.missing, (row) => `${student(row)}: Auleka ${row.grade}`)
-  addList(container, 'del portal que no vienen de Auleka', 'warn', result.extra, (row) => `${row.name}: ${row.current || 'vacío'}`)
-}
-
-const pendingCount = (result) => result.matches.length + result.blocked.length + result.missing.length
-
 function showBatch(result) {
-  for (const subject of result.subjects) {
-    const pending = subject.ok ? pendingCount(subject) : 0
-    const details = document.createElement('details')
-    const title = document.createElement('summary')
-    title.className = !subject.ok ? 'bad' : pending ? 'warn' : 'ok'
-    title.textContent = `${subject.subject} ${subject.level} ${subject.parallel}: ${subject.ok ? `${subject.unchanged.length} de ${subject.total} coinciden` : subject.skipped ? 'omitida' : 'con error'}`
-    details.append(title)
-    if (subject.ok) showGrades(details, subject, subject.total)
-    else {
-      const reason = document.createElement('p')
-      reason.textContent = subject.error
-      details.append(reason)
-    }
-    results.append(details)
-  }
+  for (const subject of result.subjects) showSubject(results, subject)
   const complete = result.subjects.filter((subject) => subject.ok && !pendingCount(subject)).length
   applyButton.disabled = !result.subjects.some((subject) => subject.ok && subject.matches.length)
   status.textContent = `${complete} de ${result.subjects.length} materias coinciden por completo.` +
