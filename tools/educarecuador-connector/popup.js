@@ -1,4 +1,5 @@
 const PAYLOAD_KEY = 'aulekaEducarEcuadorPayload'
+const RESULT_KEY = 'aulekaEducarEcuadorResult'
 const empty = document.querySelector('#empty')
 const summary = document.querySelector('#summary')
 const results = document.querySelector('#results')
@@ -11,7 +12,7 @@ let preview = null
 
 chrome.runtime.onMessage.addListener((message) => {
   if (message?.type !== 'AULEKA_PROGRESS') return
-  status.textContent = `Guardando ${message.completed} de ${message.total}…`
+  status.textContent = message.text
 })
 
 async function activeTab() {
@@ -27,7 +28,7 @@ async function loadPreparedGrades() {
   payload = stored?.payload ?? null
   const expired = !stored?.savedAt || Date.now() - stored.savedAt > 24 * 60 * 60 * 1000
   if (!payload || expired) {
-    if (expired && stored) await chrome.storage.local.remove(PAYLOAD_KEY)
+    if (expired && stored) await chrome.storage.local.remove([PAYLOAD_KEY, RESULT_KEY])
     payload = null
     empty.hidden = false
     summary.hidden = true
@@ -44,49 +45,91 @@ async function loadPreparedGrades() {
   clearButton.hidden = false
   results.hidden = true
   status.textContent = 'Promedios recibidos directamente desde AULEKA.'
+  const last = (await chrome.storage.local.get(RESULT_KEY))[RESULT_KEY]
+  if (last && last.exportedAt === payload.exportedAt) {
+    preview = last.result
+    showResult(preview)
+  }
 }
 
 clearButton.addEventListener('click', async () => {
-  await chrome.storage.local.remove(PAYLOAD_KEY)
+  await chrome.storage.local.remove([PAYLOAD_KEY, RESULT_KEY])
   preview = null
   applyButton.disabled = true
   results.hidden = true
   await loadPreparedGrades()
 })
 
-scanButton.addEventListener('click', async () => {
-  try {
-    status.textContent = 'Buscando estudiantes en todas las páginas…'
-    const tab = await activeTab()
-    preview = await chrome.tabs.sendMessage(tab.id, { type: 'AULEKA_PREVIEW', payload })
-    if (!preview?.ok) throw new Error(preview?.error || 'No se pudo revisar la página')
-    results.hidden = false
-    results.innerHTML = `<strong>Contexto verificado</strong><br>${preview.academicContext.subjectHeading}<br><span class="warn">Confirma visualmente el paralelo ${payload.parallel}.</span><br><br><strong>Previsualización</strong><ul>
-      <li class="ok">${preview.matches.length} encontrados y editables</li>
-      <li class="warn">${preview.unchanged.length} ya tienen la misma nota</li>
-      <li class="bad">${preview.blocked.length} campos bloqueados</li>
-      <li class="bad">${preview.missing.length} no encontrados</li>
-    </ul>`
-    applyButton.disabled = preview.matches.length === 0
-    status.textContent = 'Revisa el resumen antes de confirmar.'
-  } catch (error) {
-    status.textContent = error.message
+function addList(title, className, rows, describe) {
+  if (!rows.length) return
+  const heading = document.createElement('strong')
+  heading.className = className
+  heading.textContent = `${rows.length} ${title}`
+  const list = document.createElement('ul')
+  for (const row of rows) {
+    const item = document.createElement('li')
+    item.textContent = describe(row)
+    list.append(item)
   }
-})
+  results.append(heading, list)
+}
 
-applyButton.addEventListener('click', async () => {
-  if (!confirm(`Se escribirán ${preview.matches.length} notas. ¿Continuar?`)) return
+function showResult(result) {
+  results.hidden = !result.ok
+  results.replaceChildren()
+  if (!result.ok) {
+    status.textContent = result.applied
+      ? `${result.error}. La carga quedó sin verificar: pulsa Previsualizar coincidencias para ver qué falta.`
+      : result.error
+    return
+  }
+  const correct = document.createElement('p')
+  correct.className = 'ok'
+  correct.textContent = `${result.unchanged.length} de ${payload.grades.length} notas coinciden con Auleka`
+  const parallel = document.createElement('p')
+  parallel.className = 'warn'
+  parallel.textContent = `${result.academicContext.subjectHeading}. Confirma visualmente el paralelo ${payload.parallel} y el trimestre.`
+  results.append(correct, parallel)
+  const student = (row) => `${row.name} (${row.dni})`
+  addList(result.applied ? 'no quedaron guardadas' : 'por cargar', result.applied ? 'bad' : 'warn', result.matches,
+    (row) => `${student(row)}: portal ${row.current || 'vacío'}, Auleka ${row.grade}${row.reason ? ` · ${row.reason}` : ''}`)
+  addList('con campo bloqueado', 'bad', result.blocked, (row) => `${student(row)}: portal ${row.current || 'vacío'}, Auleka ${row.grade}`)
+  addList('no encontrados en el portal', 'bad', result.missing, (row) => `${student(row)}: Auleka ${row.grade}`)
+  addList('del portal que no vienen de Auleka', 'warn', result.extra, (row) => `${row.name}: ${row.current || 'vacío'}`)
+
+  const pending = result.matches.length + result.blocked.length + result.missing.length
+  applyButton.disabled = result.matches.length === 0
+  if (result.applied) {
+    status.textContent = pending
+      ? `Quedan ${pending} notas por revisar. Mira la lista.`
+      : 'Todas las notas coinciden. Para confirmar lo guardado, recarga el portal y pulsa Previsualizar coincidencias.'
+  } else {
+    status.textContent = pending ? 'Revisa la lista antes de cargar.' : 'Todas las notas coinciden con Auleka.'
+  }
+}
+
+async function request(type, startText) {
+  scanButton.disabled = true
+  applyButton.disabled = true
   try {
-    applyButton.disabled = true
-    status.textContent = 'Cargando y verificando notas…'
+    status.textContent = startText
     const tab = await activeTab()
-    const response = await chrome.tabs.sendMessage(tab.id, { type: 'AULEKA_APPLY', payload })
-    if (!response?.ok) throw new Error(response?.error || 'La carga no pudo completarse')
-    status.textContent = `Listo: ${response.saved} notas procesadas y ${response.failed} con novedad.`
+    preview = await chrome.tabs.sendMessage(tab.id, { type, payload })
+    if (!preview) throw new Error('No se pudo revisar la página. Recárgala e inténtalo otra vez')
+    showResult(preview)
   } catch (error) {
     status.textContent = error.message
-    applyButton.disabled = false
+  } finally {
+    scanButton.disabled = false
   }
+}
+
+scanButton.addEventListener('click', () => request('AULEKA_PREVIEW', 'Comparando todas las páginas…'))
+
+applyButton.addEventListener('click', () => {
+  const count = preview?.matches?.length
+  if (!confirm(`Se escribirán ${count ?? 'las'} notas distintas y luego se compararán todas. ¿Continuar?`)) return
+  void request('AULEKA_APPLY', 'Cargando y verificando notas…')
 })
 
 loadPreparedGrades().catch((error) => { status.textContent = error.message })
